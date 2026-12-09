@@ -507,11 +507,13 @@ pull_with_backoff "qmcgaw/ddns-updater:latest"
 
 # 10b. Off-site bucket test and, with --restore, the restore itself: both run in a
 # one-off app container before the stack starts, so a restored vault is in place
-# before anything can serve or seed one.
+# before anything can serve or seed one. Every `compose run` gets -T and no input:
+# under `curl ... | bash` this script IS the input, and compose run reads its
+# input by default, so it would swallow the rest of the installer.
 BACKUP_STATUS=""
 if [ -n "${BACKUP_S3_ENDPOINT:-}" ]; then
   echo -n "[BACKUP] Testing the off-site bucket (write, read back, remove a test object)... "
-  if CHECK_OUT=$(${COMPOSE_EXEC} run --rm --no-deps app node server.js remote-check 2>&1); then
+  if CHECK_OUT=$(${COMPOSE_EXEC} run -T --rm --no-deps app node server.js remote-check 2>&1 < /dev/null); then
     echo -e "${GREEN}[OK]${NC}"
     BACKUP_STATUS="checked OK"
   else
@@ -530,9 +532,9 @@ fi
 if [ "$RESTORE" -eq 1 ]; then
   echo ""
   echo -e "${BLUE}────── Restore from the off-site bucket ──────${NC}"
-  ${COMPOSE_EXEC} run --rm --no-deps app node server.js remote-history 2>&1 | grep -vE '^ *(Container|Network|Volume) ' | sed 's/^/  /'
+  ${COMPOSE_EXEC} run -T --rm --no-deps app node server.js remote-history 2>&1 < /dev/null | grep -vE '^ *(Container|Network|Volume) ' | sed 's/^/  /'
   ask RESTORE_REV "Revision to restore (Enter for the newest): "
-  if ! ${COMPOSE_EXEC} run --rm --no-deps app node server.js restore-remote ${RESTORE_REV}; then
+  if ! ${COMPOSE_EXEC} run -T --rm --no-deps app node server.js restore-remote ${RESTORE_REV} < /dev/null; then
     echo -e "${RED}[RESTORE] Failed, so nothing was started. The message above says why.${NC}"
     exit 1
   fi
