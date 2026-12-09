@@ -48,11 +48,11 @@ To completely remove all containers, images, volumes, firewall rules, and saved 
 
 `--purge` removes whichever image tag you installed, so it works the same on either channel.
 
-> **Warning:** `--purge` permanently deletes your encrypted note database at `data/store.json`. Because the vault is end-to-end encrypted, there is no way to recover it afterwards. Copy `data/store.json` elsewhere first if you want to keep it.
+> **Warning:** `--purge` permanently deletes your encrypted note database at `data/store.json`, and its history in `data/backups/`. Because the vault is end-to-end encrypted, there is no way to recover it afterwards. Copy `data/store.json` elsewhere first if you want to keep it.
 
 Run `install.sh --help` for the full option list.
 
-> **Note:** Database CLI export, import, and backup management utilities will be introduced in an upcoming release.
+> **Note:** The server keeps a history of your vault automatically (see [Vault history](#vault-history)). Export and restore from inside the app will follow in an upcoming release.
 
 ---
 
@@ -114,6 +114,7 @@ LucID combines zero-trust client cryptography with transport-layer security:
 
 - **100% free and open source.** No paid tiers, no locked features, no tracking, no telemetry.
 - **Client-side E2EE.** Native Web Crypto API (`crypto.subtle`) encrypts your data locally before anything is transmitted.
+- **Live sync between tabs and devices.** A change saved anywhere shows in every other open tab and device the moment it lands, with no reload and no polling. A note changed in two places at once is merged line by line; only when both changed the same lines are you asked which version to keep, and nothing is lost meanwhile. See [Live sync](#live-sync).
 - **Multi-format in-browser document import engine.** 100% client-side RAM parsing and Markdown conversion for 12 document formats (`.md`, `.txt`, `.markdown`, `.docx`, `.doc`, `.pptx`, `.pdf`, `.html`, `.htm`, `.xml`, `.csv`, `.json`) prior to zero-trust AES-256-GCM vault encryption. Word, PowerPoint, PDF and CSV are converted by anydoc (WebAssembly, fetched from your own host only the first time it is needed), with the CSV separator and text encoding detected from the file itself. HTML is stripped of everything that could load something before it becomes a note, so opening an imported page fetches nothing. A post-import summary on the import glyph shows every file's outcome and can file the whole batch into any folder, or a new one, in one click.
 - **Eight standalone OKLCH themes.** Dusk Ember (dark), Amber Hour (twilight), Warm Linen (light), Dracula, and four Catppuccin palette flavors (Latte, Frappé, Macchiato, Mocha) grouped in a flyout menu with theme-adaptive scrollbars.
 - **Eight locally-served font sets.** Geist (default), IBM Plex, Source Code Pro, Inter, Monospace Terminal, Cascadia Code, Nunito, and Roboto Slab: 12 `@fontsource` packages served from host origin, zero external CDN requests.
@@ -179,6 +180,8 @@ The application backend's CPU peaks are its own healthcheck, which runs `wget` a
 | Container Writable Layers (3 × 4.1 kB) | **12.3 KB** | Overlay2 Diff Layers |
 | Build Cache | **0 B** | Docker Build Cache |
 
+> Measured on 2.21.0, before the vault history existed. From 2.22.0 the data directory also holds the [vault history](#vault-history) in `data/backups/`, which grows with what is edited and is capped by its retention.
+
 ---
 
 ## Security & Architecture
@@ -204,7 +207,9 @@ sequenceDiagram
     Caddy->>Caddy: Automatic Let's Encrypt TLS provisioning
     Caddy->>Server: Reverse proxy to app:3000 on the compose network (sole ingress)
     Server->>Server: Write refused (401) unless the token's SHA-256 matches the vault's
-    Server->>Storage: Atomic write, temp file then fsync then rename
+    Server->>Server: Write refused (412) if the vault changed since the browser read it, the browser merges and retries
+    Server->>Storage: Atomic write, temp file then fsync then rename, the new state recorded in the vault history
+    Server-->>User: Every other open tab and device receives the changed records, still ciphertext, on its live stream
     Storage-->>User: On unlock, ciphertext is returned and decrypted in-browser
 ```
 
@@ -217,6 +222,7 @@ sequenceDiagram
 | Tags | Encrypted (AES-256-GCM) |
 | Folder names | Encrypted (AES-256-GCM) |
 | Pinned flags | Encrypted (AES-256-GCM) |
+| The other version of a note changed on the same lines in two places, until you choose | Encrypted (AES-256-GCM) |
 | Master passphrase | Never transmitted and never stored, anywhere |
 | Record IDs and timestamps | Plaintext. Randomly generated or timestamp-derived, so they describe nothing |
 | KDF parameters (salt, iterations) | Plaintext by design. A salt is not a secret and must be readable to derive your key |
@@ -239,10 +245,12 @@ While unlocked, the two non-extractable keys, one for encryption and one for wri
 - No third-party CDNs. All runtime libraries are vendored and version-pinned, so no external host can inject code into the app origin.
 - Authenticated writes. Every vault write must carry the token derived from your passphrase; the server stores only its hash and refuses anything else, so knowing the address is not enough to change or empty a vault. Cross-origin writes are rejected as well, and services bind to loopback so Caddy is the only route in. Reading the encrypted vault is not authenticated.
 - Writes are atomic. The vault is written to a temporary file, fsynced, then renamed, so an interrupted write cannot truncate it. A vault file that cannot be parsed is preserved rather than replaced.
+- Writes are reversible. Every state of the vault is recorded in the [vault history](#vault-history), with generational retention.
+- Stale writes are refused, never applied. Every write names the vault state it was built on (`If-Match` carrying the `ETag` the browser read). If the vault changed in between, through another tab, another device or a restore, the server refuses the write with `412`; the browser then merges both sides record by record, and a note changed on both sides line by line, and saves again. A write that names no state is refused with `428`. A save sends only the records it changed, and a change list can only add, change or remove the records it names: it can never drop a record its writer did not know about.
 
 ### What the server logs
 
-One line per API request on stdout (`docker logs lucid-app`): timestamp, method, path, status and duration. A vault write additionally records how many notes, folders and tags it carried and the newest `updatedAt` among them. Nothing else is read from the body, and no note title, body, tag or folder name can appear in the log, because they are ciphertext by the time they reach the server. The log exists so that "I came back and my changes were gone" can be traced to a client that never wrote, a server that refused, or a write that carried older content than the one before it.
+One line per API request on stdout (`docker logs lucid-app`): timestamp, method, path, status and duration. A vault write additionally records how many notes, folders and tags it carried (for a change list, `notes=+1/-0`: records changed or added, and removed, per list, with `tags=same` when the tag library was not sent), the newest `updatedAt` among them, and whether the vault history recorded the new state (`history=ok`, `failed`, or `off` when history is disabled). A live stream (`GET /api/events`) is logged once, when it closes, with how many changes it delivered. Nothing else is read from the body, and no note title, body, tag or folder name can appear in the log, because they are ciphertext by the time they reach the server. The log exists so that "I came back and my changes were gone" can be traced to a client that never wrote, a server that refused, or a write that carried older content than the one before it.
 
 > **Recovery:** there is no backdoor and no reset. If you lose your master passphrase your notes are unrecoverable. That is the direct consequence of true zero-knowledge encryption.
 > **Note:** LucID's cryptography has not been independently audited. See [SECURITY.md](SECURITY.md) for the full threat model and for how to report a vulnerability.
@@ -395,6 +403,33 @@ Set `DATA_DIR` to keep the vault outside the repository, for example `DATA_DIR=/
 | `DATA_DIR` | `./data` | Where the encrypted vault is stored |
 | `CORS_ORIGIN` | unset | Comma-separated origins allowed to call the API. Leave unset unless you deliberately serve the UI from a different origin |
 | `VERSION` | package version | Overrides the version reported at `/api/version` |
+| `BACKUP_DIR` | `DATA_DIR/backups` | Where the vault history is kept. Any path or mount; `off` disables history |
+| `BACKUP_KEEP_RECENT` | `20` | Most recent states always kept |
+| `BACKUP_KEEP_HOURS` | `48` | Newest state per hour, for this many hours |
+| `BACKUP_KEEP_DAYS` | `30` | Newest state per day, for this many days |
+| `BACKUP_KEEP_WEEKS` | `52` | Newest state per week, for this many weeks |
+
+### Vault history
+
+Every state the vault has been in is recorded under `data/backups/`, so a save that went wrong, from a client bug, a stale tab or a mistaken bulk delete, can be undone. Each note, folder and tag is stored once in `objects/`, named by the SHA-256 of its content, and each state is a small manifest in `manifests/` listing the objects it is made of, so a state costs only what changed. `data/store.json` stays the live vault in the same format as always, so older releases and any backup tool already pointed at it keep working. Everything in the history is the same ciphertext as the vault, needs the same passphrase, and is served by no endpoint.
+
+The newest 20 states are always kept. As states age, the newest per hour is kept for 48 hours, per day for 30 days and per week for 52 weeks, and the live state is never removed. A stored record that no kept state needs is deleted, and nothing else in the directory is touched. Because only changed records are stored, the history grows with what you edit rather than with the size of the vault, and retention caps it at about 150 states. To keep it off this disk, set `BACKUP_DIR` to another disk, a NAS or any mount that leaves the machine. A history failure never blocks a save; it shows as `history=failed` on the request log line, in the in-app server panel or in `docker logs`.
+
+**Restoring a state** from the command line, until restore ships inside the app. Run these in your LucID directory (`~/lucid` when installed with `install.sh`):
+
+1. Close every browser tab that has LucID open. A tab left open merges its own unsaved changes into the restored vault on its next save, which is rarely what a restore is for.
+2. Stop the app: `docker compose stop app`.
+3. List the states: `docker compose run --rm app node server.js history`.
+4. Restore one: `docker compose run --rm app node server.js restore <rev>`. The vault it replaces is recorded first, so the restore can itself be undone, and a state whose stored records no longer add up to what was recorded is refused.
+5. Start the app: `docker compose start app`, then open LucID and unlock as usual.
+
+### Live sync
+
+Every unlocked LucID tab you can see holds one open connection to the server (`GET /api/events`, Server-Sent Events). Nothing is sent on it until the vault changes: when any tab or device saves, the server sends every other open tab the records that changed, still encrypted, the moment the save lands, and each tab decrypts and merges them into what it shows. Nothing polls. A hidden tab lets go of its connection and catches up in one step when you show it again; a tab whose connection dropped (sleep, a network change, a server restart) reconnects by itself and does the same. Catching up uses the [vault history](#vault-history), so with history off, or after more changes than it keeps, the tab reads the whole vault once instead.
+
+A note changed in two places at the same time is merged line by line, the way version control merges a file: different lines from each side all land in the one note. Only when both sides changed the same lines differently does LucID keep your text and carry the other version with the note, encrypted, with a bar above the editor to **Show the other version**, **Use the other version** or **Keep mine**. The choice follows the note to every device until it is made.
+
+Nothing needs configuring. The bundled Caddy passes the stream through as it is. Behind nginx, the server already sends `X-Accel-Buffering: no`; any other reverse proxy must not buffer `text/event-stream` responses. While a connection is open the server sends a comment line every 25 seconds so proxies do not close it for being silent. If a proxy holds the stream back anyway, saves still work exactly as before; tabs then see each other's changes on their next save instead of at once.
 
 ---
 
@@ -441,6 +476,8 @@ Set `DATA_DIR` to keep the vault outside the repository, for example `DATA_DIR=/
 
 ### Phase 3: Export and vault backup mechanics (under consideration)
 
+- [x] **Server-side vault history.** Every state of the vault is recorded in a content-addressed store with generational retention, at a path of your choice, restorable from the command line (`v2.22.0`).
+- [x] **Live sync between tabs and devices.** Changes stream to every open tab as they are saved, saves send only what changed, and a note changed in two places merges line by line (`v2.22.0`).
 - [ ] **Encrypted vault backup and restore (`.lucid`).** Export full encrypted vault backups for personal cloud storage such as Nextcloud, S3, Dropbox, or a NAS, with in-browser restore.
 - [ ] **Word Document Export (`.doc` / `.docx`).** In-browser Markdown-to-Word conversion using `marked.js` HTML output wrapped in Microsoft Office MIME headers for direct `.doc` download, preserving LucID's zero-trust E2EE boundary.
 - [x] **In-Browser Document & Migration Import Engine (`.doc`, `.docx`, `.pptx`, `.pdf`, `.html`, `.xml`, `.csv`, `.json`).** 100% client-side conversion into Markdown before client-side encryption: Word, PowerPoint, PDF and CSV by anydoc, HTML by turndown, XML and JSON in-house (`v2.15.0`, rebuilt in `v2.21.0`).
