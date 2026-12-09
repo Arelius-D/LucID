@@ -2056,10 +2056,35 @@ function absorbInUseTags() {
   state.tagLibrary = [...all].sort((a, b) => a.localeCompare(b));
 }
 
+// The note that was open when the page was last used, remembered per browser, so
+// a new tab, a reload or a browser restart opens it again instead of the first
+// note in the vault (which is the newest one, since new notes go on top). Only
+// the id is stored: ids are random and describe nothing, the same reason the open
+// folders may live in localStorage (saveTreeState). An id from another vault, or
+// of a note deleted since, matches nothing and the first live note is used.
+const OPEN_NOTE_KEY = "lucid-open-note";
+
+function rememberOpenNote(id) {
+  try {
+    localStorage.setItem(OPEN_NOTE_KEY, id);
+  } catch (e) {}
+}
+
+function rememberedOpenNoteId() {
+  try {
+    return localStorage.getItem(OPEN_NOTE_KEY);
+  } catch (e) {
+    return null;
+  }
+}
+
 function selectFirstLiveNote() {
   const live = state.notes.filter((n) => !n.trashed);
   const current = live.find((n) => n.id === state.activeNoteId);
-  const pick = current || live[0] || null;
+  const remembered = current
+    ? null
+    : live.find((n) => n.id === rememberedOpenNoteId());
+  const pick = current || remembered || live[0] || null;
   state.activeNoteId = pick ? pick.id : null;
   state.activeFolderId = pick ? pick.folderId : null;
 }
@@ -3690,6 +3715,7 @@ function renderActiveNote() {
       '<div class="empty-state empty-state-pane">Select or create a note to start writing</div>';
     return;
   }
+  rememberOpenNote(note.id);
 
   const content = note.content || ""; // plaintext in state after unlock
 

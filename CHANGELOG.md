@@ -12,6 +12,8 @@ The format is based on Keep a Changelog, and this project adheres to Semantic Ve
 
 ### Fixed
 
+- **A new tab opens the note you had open**: the app never remembered which note was open, so every new tab, reload or browser restart opened the first note in the vault's list, which is the most recently created or imported note, whatever had been open before. The open note is now remembered in the browser, like the folders left expanded, and opened again. If that note has been deleted since, or the browser opens a different vault, the first note opens as before. Only the note's id is stored, which is random and describes nothing.
+
 ---
 
 ## [2.22.0] - 2026-12-09
