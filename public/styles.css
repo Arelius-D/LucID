@@ -1472,6 +1472,16 @@ select:focus-visible,
   display: flex;
   align-items: center;
 }
+/* Off-site backup status: one quiet line, danger-coloured only when copies are
+   not reaching the bucket. */
+.server-panel .server-backup-line {
+  font-size: var(--text-xs);
+  color: var(--text-secondary);
+  padding: 0 var(--space-2xs);
+}
+.server-panel .server-backup-line.error {
+  color: var(--danger);
+}
 .server-panel .server-log {
   font-family: var(--font-mono, ui-monospace, monospace);
   font-size: var(--text-xs);

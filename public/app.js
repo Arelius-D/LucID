@@ -6203,6 +6203,39 @@ document.addEventListener("DOMContentLoaded", async () => {
         logEl.textContent = "Log unavailable: server unreachable.";
       }
     };
+    // One line above the log: whether off-site copies are reaching the bucket.
+    // The server reports times and counts only, never the bucket or its keys.
+    const renderBackupStatus = async () => {
+      const el = serverPanel.querySelector(".server-backup-line");
+      if (!el) return;
+      let text = "Off-site backup: status unavailable";
+      let bad = false;
+      try {
+        const res = await fetch(apiPath("api/backup"), { cache: "no-store" });
+        if (!res.ok) throw new Error("HTTP " + res.status);
+        const { offsite } = await res.json();
+        if (!offsite || offsite.problem === "not configured" || (!offsite.configured && !offsite.problem)) {
+          text = "Off-site backup: off";
+        } else if (!offsite.configured) {
+          text = `Off-site backup: not running, ${offsite.problem}`;
+          bad = true;
+        } else if (offsite.lastError) {
+          text = `Off-site backup failing: ${offsite.lastError}`;
+          bad = true;
+        } else if (offsite.lastOk) {
+          const when = new Date(offsite.lastOk).toLocaleTimeString();
+          text = offsite.behind
+            ? `Off-site backup: last copy ${when}, ${offsite.behind} state(s) on the way`
+            : `Off-site backup: up to date, last copy ${when}`;
+        } else {
+          text = "Off-site backup: starting";
+        }
+      } catch (e) {
+        bad = true;
+      }
+      el.textContent = text;
+      el.classList.toggle("error", bad);
+    };
     const openServerPanel = async () => {
       closeContextMenu(); // one floating panel at a time, like the menus
       serverPanel.innerHTML = "";
@@ -6220,6 +6253,10 @@ document.addEventListener("DOMContentLoaded", async () => {
       });
       syncCorner.appendChild(forceSyncBtn);
       serverPanel.appendChild(syncCorner);
+      const backupLine = document.createElement("div");
+      backupLine.className = "server-backup-line";
+      serverPanel.appendChild(backupLine);
+      renderBackupStatus();
       const logEl = document.createElement("pre");
       logEl.className = "server-log";
       serverPanel.appendChild(logEl);
@@ -6246,7 +6283,10 @@ document.addEventListener("DOMContentLoaded", async () => {
       // never grows in any direction, and the scrollback stays reachable.
       serverPanel.style.height = "";
       serverPanel.style.height = serverPanel.offsetHeight + "px";
-      logPollTimer = setInterval(renderServerLog, 2000);
+      logPollTimer = setInterval(() => {
+        renderServerLog();
+        renderBackupStatus();
+      }, 2000);
     };
     const toggleServerPanel = () => {
       if (serverPanel.classList.contains("hidden")) openServerPanel();

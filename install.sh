@@ -52,9 +52,11 @@ fi
 # container image are taken from. main -> :latest, dev -> :dev.
 BRANCH="main"
 PURGE=0
+RESTORE=0
 while [ $# -gt 0 ]; do
   case "$1" in
     --purge|-p|--clean|--remove|-r) PURGE=1 ;;
+    --restore)                      RESTORE=1 ;;
     --dev|-d|dev)                   BRANCH="dev" ;;
     --main|-m|main|--stable)        BRANCH="main" ;;
     --branch|-b)                    shift; [ -n "${1:-}" ] || { echo "install.sh: --branch needs a name" >&2; exit 2; }; BRANCH="$1" ;;
@@ -71,12 +73,16 @@ while [ $# -gt 0 ]; do
       echo "  --branch NAME      any branch;    image tag matches the branch name"
       echo ""
       echo "ACTION"
+      echo "  --restore          before starting, restore the vault from your off-site"
+      echo "                     backup bucket (for a new or rebuilt host)"
       echo "  --purge, -p        stop and remove containers, images, volumes, data, ufw rules"
+      echo "                     (an off-site backup bucket is never touched)"
       echo "  -h, --help         this text"
       echo ""
       echo "EXAMPLES"
       echo "  install.sh                 install stable"
       echo "  install.sh --dev           install the dev branch and :dev image"
+      echo "  install.sh --restore       install and bring the vault back from the bucket"
       echo "  install.sh --purge         complete teardown"
       exit 0
       ;;
@@ -144,7 +150,10 @@ if [ "$PURGE" -eq 1 ]; then
   echo -n "[TEARDOWN] Cleaning local directory (${INSTALL_DIR})... "
   rm -rf "${INSTALL_DIR}" 2>/dev/null || true
   echo -e "${GREEN}[OK]${NC}"
-  
+  echo "[TEARDOWN] An off-site backup bucket, if you set one up, is NOT touched: your"
+  echo "           backups stay there. Delete them in your storage provider's console"
+  echo "           if you want them gone."
+
   echo ""
   echo -e "${RED}═══════════════════════════════════════════════════════════${NC}"
   echo -e "${RED}  LucID environment has been completely uninstalled.${NC}"
@@ -266,6 +275,9 @@ echo -e "${GREEN}[OK]${NC}"
 # 7. Interactive / Environment DuckDNS DDNS Setup
 ENV_DUCK_DOMAIN="${DUCKDNS_DOMAIN}"
 ENV_DUCK_TOKEN="${DUCKDNS_TOKEN}"
+# Off-site backup settings given in the environment win over .env, like DuckDNS's.
+S3_KEYS="BACKUP_S3_ENDPOINT BACKUP_S3_BUCKET BACKUP_S3_ACCESS_KEY_ID BACKUP_S3_SECRET_ACCESS_KEY BACKUP_S3_REGION BACKUP_S3_PREFIX"
+for k in $S3_KEYS; do printf -v "ENV_$k" '%s' "${!k:-}"; done
 
 if [ -f ".env" ]; then
   # Load existing .env if present
@@ -355,6 +367,72 @@ if [ ! -f "${DDNS_DIR}/config.json" ]; then
 EOF
 fi
 
+# 7b. Off-site backup (optional): any S3-compatible bucket the user already has.
+# LucID keeps a history of the vault on this host; a bucket elsewhere is what
+# survives losing the host. Nothing is created at the provider: the user brings
+# the endpoint, bucket and an access key from their own account.
+for k in $S3_KEYS; do
+  env_k="ENV_$k"
+  if [ -n "${!env_k}" ]; then printf -v "$k" '%s' "${!env_k}"; fi
+done
+
+# Reads one answer from the terminal (from /dev/tty when the script is piped into
+# bash), with all whitespace removed. "secret" hides what is typed.
+ask() {
+  local reply="" src="/dev/stdin"
+  [ -c /dev/tty ] && src="/dev/tty"
+  if [ "${3:-}" = "secret" ]; then
+    read -r -s -p "$2" reply < "$src" || true
+    echo ""
+  else
+    read -r -p "$2" reply < "$src" || true
+  fi
+  printf -v "$1" '%s' "$(printf '%s' "$reply" | tr -d '[:space:]')"
+}
+
+# Sets KEY in .env, replacing an earlier value, single-quoted so compose and bash
+# read a secret literally.
+env_set() {
+  local tmp
+  tmp="$(mktemp)"
+  { grep -v "^$1=" .env 2>/dev/null || true; printf "%s='%s'\n" "$1" "$2"; } > "$tmp"
+  mv "$tmp" .env
+}
+
+if [ -z "${BACKUP_S3_ENDPOINT:-}" ] && { [ -t 0 ] || [ -c /dev/tty ]; }; then
+  echo ""
+  echo -e "${BLUE}────── Off-site Backup (optional) ──────${NC}"
+  echo "LucID keeps a history of your vault on this host. To survive losing the host,"
+  echo "it can also copy every save, still encrypted, to a bucket you already have on"
+  echo "S3-compatible storage: Cloudflare R2, AWS S3, Backblaze B2, Wasabi, MinIO, ..."
+  WANT_S3="n"
+  if [ "$RESTORE" -eq 1 ]; then
+    echo "--restore: enter the bucket your backups are in."
+    WANT_S3="y"
+  else
+    ask WANT_S3 "Back up off-site to an S3-compatible bucket? (y/N): "
+  fi
+  if [[ "${WANT_S3}" =~ ^[Yy]$ ]]; then
+    ask BACKUP_S3_ENDPOINT "  - S3 endpoint (Cloudflare R2: https://<ACCOUNT_ID>.r2.cloudflarestorage.com): "
+    ask BACKUP_S3_BUCKET "  - Bucket name: "
+    ask BACKUP_S3_ACCESS_KEY_ID "  - Access Key ID: "
+    ask BACKUP_S3_SECRET_ACCESS_KEY "  - Secret Access Key (not shown): " secret
+    ask BACKUP_S3_REGION "  - Region (Enter for auto, which Cloudflare R2 uses): "
+  fi
+fi
+
+if [ -n "${BACKUP_S3_ENDPOINT:-}" ]; then
+  for k in $S3_KEYS; do
+    if [ -n "${!k:-}" ]; then env_set "$k" "${!k}"; fi
+  done
+  # .env now holds the bucket's secret key next to the DuckDNS token: owner only.
+  chmod 600 .env
+  echo -e "[BACKUP] Off-site backup to bucket ${GREEN}${BACKUP_S3_BUCKET}${NC} at ${GREEN}${BACKUP_S3_ENDPOINT}${NC}"
+elif [ "$RESTORE" -eq 1 ]; then
+  echo -e "${RED}[ERROR] --restore needs the bucket your backups are in. Run it in a terminal, or set BACKUP_S3_ENDPOINT, BACKUP_S3_BUCKET, BACKUP_S3_ACCESS_KEY_ID and BACKUP_S3_SECRET_ACCESS_KEY.${NC}"
+  exit 1
+fi
+
 # 8. Fetch repository deployment files directly via git clone or curl fallback
 if command -v git >/dev/null 2>&1; then
   echo -n "[FETCH] Fetching deployment files from branch ${BRANCH} via Git... "
@@ -426,6 +504,40 @@ grep -q '^LUCID_GID=' .env 2>/dev/null || echo "LUCID_GID=${LUCID_GID}" >> .env
 pull_with_backoff "assarelius/lucid:${IMAGE_TAG}"
 pull_with_backoff "caddy:latest"
 pull_with_backoff "qmcgaw/ddns-updater:latest"
+
+# 10b. Off-site bucket test and, with --restore, the restore itself: both run in a
+# one-off app container before the stack starts, so a restored vault is in place
+# before anything can serve or seed one.
+BACKUP_STATUS=""
+if [ -n "${BACKUP_S3_ENDPOINT:-}" ]; then
+  echo -n "[BACKUP] Testing the off-site bucket (write, read back, remove a test object)... "
+  if CHECK_OUT=$(${COMPOSE_EXEC} run --rm --no-deps app node server.js remote-check 2>&1); then
+    echo -e "${GREEN}[OK]${NC}"
+    BACKUP_STATUS="checked OK"
+  else
+    echo -e "${RED}[FAILED]${NC}"
+    printf '%s\n' "${CHECK_OUT}" | grep -E '^(Off-site|Check)' | sed 's/^/  /'
+    BACKUP_STATUS="FAILED: see above"
+    if [ "$RESTORE" -eq 1 ]; then
+      echo -e "${RED}[RESTORE] The bucket cannot be read, so nothing was restored and nothing was started.${NC}"
+      echo "  Correct the BACKUP_S3_ values in ${INSTALL_DIR}/.env, then run: ./install.sh --restore"
+      exit 1
+    fi
+    echo -e "  ${YELLOW}LucID runs without off-site backup until this is fixed: correct the BACKUP_S3_ values in ${INSTALL_DIR}/.env, then run ./install.sh again.${NC}"
+  fi
+fi
+
+if [ "$RESTORE" -eq 1 ]; then
+  echo ""
+  echo -e "${BLUE}────── Restore from the off-site bucket ──────${NC}"
+  ${COMPOSE_EXEC} run --rm --no-deps app node server.js remote-history 2>&1 | grep -vE '^ *(Container|Network|Volume) ' | sed 's/^/  /'
+  ask RESTORE_REV "Revision to restore (Enter for the newest): "
+  if ! ${COMPOSE_EXEC} run --rm --no-deps app node server.js restore-remote ${RESTORE_REV}; then
+    echo -e "${RED}[RESTORE] Failed, so nothing was started. The message above says why.${NC}"
+    exit 1
+  fi
+  echo -e "[RESTORE] ${GREEN}[OK]${NC} Unlock it in the browser with the vault's passphrase."
+fi
 
 # 11. Launch Container Stack
 echo ""
@@ -500,6 +612,11 @@ else
   echo -e "  ${BOLD}${YELLOW}[URL]  Direct IP Access (No HTTPS/E2EE - Domain required for remote E2EE):${NC}"
   echo -e "         ${YELLOW}http://${DETECTED_IP}:${PORT}${NC}"
   echo ""
+fi
+if [ -n "${BACKUP_S3_ENDPOINT:-}" ]; then
+  echo -e "  [BACKUP] Off-site backup:      ${GREEN}bucket ${BACKUP_S3_BUCKET}${NC} (${BACKUP_STATUS})"
+else
+  echo -e "  [BACKUP] Off-site backup:      ${YELLOW}off${NC} (run ./install.sh again to add a bucket)"
 fi
 echo -e "  [DIR]  Installed directory:    ${GREEN}${INSTALL_DIR}${NC}"
 echo -e "  [IP]   Server public IP:       ${GREEN}${DETECTED_IP}${NC}"

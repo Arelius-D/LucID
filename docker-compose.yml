@@ -8,6 +8,15 @@ services:
       - "127.0.0.1:58243:3000"
     volumes:
       - ./data:/app/data
+    # Off-site backup to an S3-compatible bucket (Cloudflare R2, AWS S3, Backblaze
+    # B2, ...). install.sh writes these to .env; left empty, off-site backup is off.
+    environment:
+      - BACKUP_S3_ENDPOINT=${BACKUP_S3_ENDPOINT:-}
+      - BACKUP_S3_BUCKET=${BACKUP_S3_BUCKET:-}
+      - BACKUP_S3_ACCESS_KEY_ID=${BACKUP_S3_ACCESS_KEY_ID:-}
+      - BACKUP_S3_SECRET_ACCESS_KEY=${BACKUP_S3_SECRET_ACCESS_KEY:-}
+      - BACKUP_S3_REGION=${BACKUP_S3_REGION:-}
+      - BACKUP_S3_PREFIX=${BACKUP_S3_PREFIX:-}
     # The app writes one line per API request; cap what Docker keeps of it.
     logging:
       driver: json-file
