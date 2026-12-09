@@ -48,11 +48,11 @@ To completely remove all containers, images, volumes, firewall rules, and saved 
 
 `--purge` removes whichever image tag you installed, so it works the same on either channel.
 
-> **Warning:** `--purge` permanently deletes your encrypted note database at `data/store.json`, and its history in `data/backups/`. Because the vault is end-to-end encrypted, there is no way to recover it afterwards. Copy `data/store.json` elsewhere first if you want to keep it.
+> **Warning:** `--purge` permanently deletes your encrypted note database at `data/store.json`, and its history in `data/backups/`. Unless you use [off-site backup](#off-site-backup), there is no way to recover it afterwards: copy `data/store.json` elsewhere first if you want to keep it. An off-site backup bucket is never touched by `--purge`.
 
 Run `install.sh --help` for the full option list.
 
-> **Note:** The server keeps a history of your vault automatically (see [Vault history](#vault-history)). Export and restore from inside the app will follow in an upcoming release.
+> **Note:** The server keeps a history of your vault automatically, and can copy it to a bucket you own so it survives losing the host (see [Vault history](#vault-history) and [Off-site backup](#off-site-backup)). Restoring from inside the app will follow in an upcoming release.
 
 ---
 
@@ -115,6 +115,7 @@ LucID combines zero-trust client cryptography with transport-layer security:
 - **100% free and open source.** No paid tiers, no locked features, no tracking, no telemetry.
 - **Client-side E2EE.** Native Web Crypto API (`crypto.subtle`) encrypts your data locally before anything is transmitted.
 - **Live sync between tabs and devices.** A change saved anywhere shows in every other open tab and device the moment it lands, with no reload and no polling. A note changed in two places at once is merged line by line; only when both changed the same lines are you asked which version to keep, and nothing is lost meanwhile. See [Live sync](#live-sync).
+- **Off-site backup and restore.** Every save, still encrypted, is copied within seconds to a bucket you already have on S3-compatible storage (Cloudflare R2, AWS S3, Backblaze B2 and others), with the same history and retention as the server. A new host gets the vault back with one command, `install.sh --restore`. See [Off-site backup](#off-site-backup).
 - **Multi-format in-browser document import engine.** 100% client-side RAM parsing and Markdown conversion for 12 document formats (`.md`, `.txt`, `.markdown`, `.docx`, `.doc`, `.pptx`, `.pdf`, `.html`, `.htm`, `.xml`, `.csv`, `.json`) prior to zero-trust AES-256-GCM vault encryption. Word, PowerPoint, PDF and CSV are converted by anydoc (WebAssembly, fetched from your own host only the first time it is needed), with the CSV separator and text encoding detected from the file itself. HTML is stripped of everything that could load something before it becomes a note, so opening an imported page fetches nothing. A post-import summary on the import glyph shows every file's outcome and can file the whole batch into any folder, or a new one, in one click.
 - **Eight standalone OKLCH themes.** Dusk Ember (dark), Amber Hour (twilight), Warm Linen (light), Dracula, and four Catppuccin palette flavors (Latte, Frappé, Macchiato, Mocha) grouped in a flyout menu with theme-adaptive scrollbars.
 - **Eight locally-served font sets.** Geist (default), IBM Plex, Source Code Pro, Inter, Monospace Terminal, Cascadia Code, Nunito, and Roboto Slab: 12 `@fontsource` packages served from host origin, zero external CDN requests.
@@ -245,12 +246,12 @@ While unlocked, the two non-extractable keys, one for encryption and one for wri
 - No third-party CDNs. All runtime libraries are vendored and version-pinned, so no external host can inject code into the app origin.
 - Authenticated writes. Every vault write must carry the token derived from your passphrase; the server stores only its hash and refuses anything else, so knowing the address is not enough to change or empty a vault. Cross-origin writes are rejected as well, and services bind to loopback so Caddy is the only route in. Reading the encrypted vault is not authenticated.
 - Writes are atomic. The vault is written to a temporary file, fsynced, then renamed, so an interrupted write cannot truncate it. A vault file that cannot be parsed is preserved rather than replaced.
-- Writes are reversible. Every state of the vault is recorded in the [vault history](#vault-history), with generational retention.
+- Writes are reversible. Every state of the vault is recorded in the [vault history](#vault-history), with generational retention, and can be copied off the host to a bucket you own ([off-site backup](#off-site-backup)).
 - Stale writes are refused, never applied. Every write names the vault state it was built on (`If-Match` carrying the `ETag` the browser read). If the vault changed in between, through another tab, another device or a restore, the server refuses the write with `412`; the browser then merges both sides record by record, and a note changed on both sides line by line, and saves again. A write that names no state is refused with `428`. A save sends only the records it changed, and a change list can only add, change or remove the records it names: it can never drop a record its writer did not know about.
 
 ### What the server logs
 
-One line per API request on stdout (`docker logs lucid-app`): timestamp, method, path, status and duration. A vault write additionally records how many notes, folders and tags it carried (for a change list, `notes=+1/-0`: records changed or added, and removed, per list, with `tags=same` when the tag library was not sent), the newest `updatedAt` among them, and whether the vault history recorded the new state (`history=ok`, `failed`, or `off` when history is disabled). A live stream (`GET /api/events`) is logged once, when it closes, with how many changes it delivered. Nothing else is read from the body, and no note title, body, tag or folder name can appear in the log, because they are ciphertext by the time they reach the server. The log exists so that "I came back and my changes were gone" can be traced to a client that never wrote, a server that refused, or a write that carried older content than the one before it.
+One line per API request on stdout (`docker logs lucid-app`): timestamp, method, path, status and duration. A vault write additionally records how many notes, folders and tags it carried (for a change list, `notes=+1/-0`: records changed or added, and removed, per list, with `tags=same` when the tag library was not sent), the newest `updatedAt` among them, and whether the vault history recorded the new state (`history=ok`, `failed`, or `off` when history is disabled). A live stream (`GET /api/events`) is logged once, when it closes, with how many changes it delivered. Off-site backup logs one line per copy run that moved anything (`off-site backup ok: …`) and one per failure (`off-site backup FAILED: …`, with when it retries). Nothing else is read from the body, and no note title, body, tag or folder name can appear in the log, because they are ciphertext by the time they reach the server. The log exists so that "I came back and my changes were gone" can be traced to a client that never wrote, a server that refused, or a write that carried older content than the one before it.
 
 > **Recovery:** there is no backdoor and no reset. If you lose your master passphrase your notes are unrecoverable. That is the direct consequence of true zero-knowledge encryption.
 > **Note:** LucID's cryptography has not been independently audited. See [SECURITY.md](SECURITY.md) for the full threat model and for how to report a vulnerability.
@@ -334,6 +335,13 @@ services:
       - "127.0.0.1:58243:3000"
     volumes:
       - ./data:/app/data
+    environment:
+      - BACKUP_S3_ENDPOINT=${BACKUP_S3_ENDPOINT:-}
+      - BACKUP_S3_BUCKET=${BACKUP_S3_BUCKET:-}
+      - BACKUP_S3_ACCESS_KEY_ID=${BACKUP_S3_ACCESS_KEY_ID:-}
+      - BACKUP_S3_SECRET_ACCESS_KEY=${BACKUP_S3_SECRET_ACCESS_KEY:-}
+      - BACKUP_S3_REGION=${BACKUP_S3_REGION:-}
+      - BACKUP_S3_PREFIX=${BACKUP_S3_PREFIX:-}
 
   caddy:
     image: caddy:latest
@@ -408,6 +416,11 @@ Set `DATA_DIR` to keep the vault outside the repository, for example `DATA_DIR=/
 | `BACKUP_KEEP_HOURS` | `48` | Newest state per hour, for this many hours |
 | `BACKUP_KEEP_DAYS` | `30` | Newest state per day, for this many days |
 | `BACKUP_KEEP_WEEKS` | `52` | Newest state per week, for this many weeks |
+| `BACKUP_S3_ENDPOINT` | unset | S3-compatible endpoint for [off-site backup](#off-site-backup), for example `https://<ACCOUNT_ID>.r2.cloudflarestorage.com`. Unset means off-site backup is off |
+| `BACKUP_S3_BUCKET` | unset | The bucket backups go to |
+| `BACKUP_S3_ACCESS_KEY_ID`, `BACKUP_S3_SECRET_ACCESS_KEY` | unset | The access key. It needs to read, write and list objects in that bucket; without permission to delete, old copies are simply kept |
+| `BACKUP_S3_REGION` | `auto` | The signing region: `auto` for Cloudflare R2, the bucket's own region for AWS |
+| `BACKUP_S3_PREFIX` | `lucid` | Folder inside the bucket. Each vault needs its own |
 
 ### Vault history
 
@@ -422,6 +435,35 @@ The newest 20 states are always kept. As states age, the newest per hour is kept
 3. List the states: `docker compose run --rm app node server.js history`.
 4. Restore one: `docker compose run --rm app node server.js restore <rev>`. The vault it replaces is recorded first, so the restore can itself be undone, and a state whose stored records no longer add up to what was recorded is refused.
 5. Start the app: `docker compose start app`, then open LucID and unlock as usual.
+
+### Off-site backup
+
+The vault history undoes a bad save, but it sits on the same disk as the vault. Off-site backup copies it to a bucket you already have on S3-compatible storage (Cloudflare R2, AWS S3, Backblaze B2, Wasabi, a self-hosted MinIO or Garage), so a dead disk, a stolen machine or a burnt-down house costs you nothing. LucID does not create the account or the bucket. It needs four values from your provider:
+
+| Value | Where Cloudflare R2 shows it |
+| :--- | :--- |
+| Endpoint | `https://<ACCOUNT_ID>.r2.cloudflarestorage.com`, on the R2 overview page. A bucket in the EU jurisdiction uses `https://<ACCOUNT_ID>.eu.r2.cloudflarestorage.com` |
+| Bucket | the name you gave the bucket |
+| Access Key ID and Secret Access Key | shown once, when you create an R2 API token with **Object Read & Write** on that bucket |
+| Region | leave it empty: R2 uses `auto` |
+
+`install.sh` asks for them after the DuckDNS question, keeps them in `.env` (readable only by you) and tests the bucket before LucID starts, by writing, reading back and removing a test object. To add a bucket to an existing install, run `install.sh` again. To change one, edit the `BACKUP_S3_` values in `.env` and run `docker compose up -d`. `docker compose run --rm app node server.js remote-check` tests the bucket at any time.
+
+From then on, every state the history records is copied to the bucket within seconds, in the same layout (`<prefix>/objects/` and `<prefix>/manifests/`): the records first and the state's manifest last, each upload write-once and checksummed, so nothing in the bucket is ever overwritten. Only what changed is uploaded, and retention follows the history, so the bucket holds the states the server holds. Everything uploaded is ciphertext. A small `vault.json` in the bucket names the vault the backups belong to, and a different vault pointed at the same bucket and prefix is refused rather than mixed in: give each vault its own `BACKUP_S3_PREFIX`. When the bucket cannot be reached, saving goes on as normal and the copies catch up once it is back. The server panel behind the cloud badge shows the last successful copy, or why copies are failing.
+
+**Protecting the backups from a hacked host.** The key in `.env` can write to the bucket, so whoever took over the host could use it to delete your backups. A bucket lock rule stops that (on Cloudflare R2: the bucket, Settings, Bucket lock rules, for example 30 days), and so does a key that may write but not delete, where your provider offers one. LucID treats a refused deletion as intended and keeps the old copy.
+
+**Restoring on a new host.** On any machine with Docker, run the installer with `--restore`:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/Arelius-D/LucID/main/install.sh | bash -s -- --restore
+```
+
+It asks the usual questions and the bucket's four values, lists the states in the bucket, and restores the one you choose, the newest by default, before LucID starts. Every record is checked against the hash it is named by, a state that does not add up exactly is refused, and the whole history comes back with it. Unlock with the vault's passphrase, as before. The new host carries on backing up to the same place.
+
+In an existing install, `docker compose run --rm app node server.js remote-history` lists the states in the bucket, and `docker compose run --rm app node server.js restore-remote <rev>` restores one. Stop the app and close every tab first, as for a restore from the local history.
+
+A vault is kilobytes to a few megabytes, and a save uploads one or two small objects, which stays well inside free tiers such as Cloudflare R2's (10 GB stored and a million uploads a month, downloads free).
 
 ### Live sync
 
@@ -478,6 +520,7 @@ Nothing needs configuring. The bundled Caddy passes the stream through as it is.
 
 - [x] **Server-side vault history.** Every state of the vault is recorded in a content-addressed store with generational retention, at a path of your choice, restorable from the command line (`v2.22.0`).
 - [x] **Live sync between tabs and devices.** Changes stream to every open tab as they are saved, saves send only what changed, and a note changed in two places merges line by line (`v2.22.0`).
+- [x] **Off-site backup and restore.** Every state of the vault copied to an S3-compatible bucket you own (Cloudflare R2, AWS S3, Backblaze B2 and others), and a new host restored from it with `install.sh --restore` (`v2.23.0`).
 - [ ] **Encrypted vault backup and restore (`.lucid`).** Export full encrypted vault backups for personal cloud storage such as Nextcloud, S3, Dropbox, or a NAS, with in-browser restore.
 - [ ] **Word Document Export (`.doc` / `.docx`).** In-browser Markdown-to-Word conversion using `marked.js` HTML output wrapped in Microsoft Office MIME headers for direct `.doc` download, preserving LucID's zero-trust E2EE boundary.
 - [x] **In-Browser Document & Migration Import Engine (`.doc`, `.docx`, `.pptx`, `.pdf`, `.html`, `.xml`, `.csv`, `.json`).** 100% client-side conversion into Markdown before client-side encryption: Word, PowerPoint, PDF and CSV by anydoc, HTML by turndown, XML and JSON in-house (`v2.15.0`, rebuilt in `v2.21.0`).
