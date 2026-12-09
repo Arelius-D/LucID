@@ -4,4 +4,5 @@ npm-debug.log
 data/store.json
 data/*.corrupt-*
 data/*.tmp-*
+data/backups/
 !data/.gitkeep

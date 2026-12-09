@@ -130,6 +130,17 @@ const state = {
   // ciphertext a second time produced ENC:-prefixed "tags" that the library
   // then kept forever (the union never forgets).
   vaultPlain: false,
+  // The server's ETag for the vault this tab last read or wrote. Every save sends
+  // it back as If-Match, so a save built on an older vault is refused instead of
+  // silently overwriting what another tab, device or restore wrote meanwhile.
+  etag: null,
+  // What the server held at that ETag, as plaintext signatures per record plus the
+  // order of each list: the common ancestor that changes from elsewhere are merged
+  // against (see mergeServerState), and what a save's change list is built from.
+  syncBase: null,
+  // Id of the note whose other version (a clash kept by the merge) is on screen
+  // instead of this tab's own; null when the note shows its own text.
+  conflictView: null,
 };
 
 // --- API PATH ---
@@ -538,6 +549,7 @@ async function restoreKeyFromSession() {
         state.folders = plain.folders;
         state.notes = plain.notes;
         state.tagLibrary = plain.tags;
+        adoptSyncBase(src, plain);
         state.vaultPlain = true;
         return true;
       }
@@ -647,6 +659,12 @@ async function decryptVaultIntoState(raw, key) {
         n.trashed === undefined
           ? false
           : (await decryptText(n.trashed, key)) === "y",
+      // The other version of a note changed in two places on the same lines,
+      // kept until the user chooses (see mergeNoteVersions). Encrypted whole.
+      conflict:
+        typeof n.conflict === "string"
+          ? JSON.parse(await decryptText(n.conflict, key))
+          : undefined,
     });
   }
   // The tag library rides encrypted like every other user string. A tag exists
@@ -657,20 +675,159 @@ async function decryptVaultIntoState(raw, key) {
   return { folders, notes, tags };
 }
 
+// ─── STABLE CIPHERTEXT ─────────────────────────────
+// Every save used to re-encrypt every field of every record with a fresh IV, so
+// every byte of the vault changed on every save, even for notes nobody touched.
+// Nothing downstream could then tell what actually changed: the server history
+// stored a full new copy of each record per save, and two copies of the vault
+// could not be merged. Now each record's ciphertext is kept together with the
+// plaintext it was made from, and reused for as long as that plaintext is the
+// same. Only what changed is encrypted again, always with a fresh IV, so no IV is
+// ever used for two different plaintexts.
+//
+// The cache holds plaintext signatures, so it lives exactly as long as the key:
+// it is replaced whenever a vault is decrypted into memory and wiped on lock.
+const cipherCache = { notes: new Map(), folders: new Map(), tags: new Map() };
+
+function clearSyncCaches() {
+  cipherCache.notes.clear();
+  cipherCache.folders.clear();
+  cipherCache.tags.clear();
+}
+
+// Deterministic JSON (object keys sorted, undefined dropped): equal plaintext
+// always gives an equal signature, whatever order a record's keys were set in.
+function canonicalJson(value) {
+  if (Array.isArray(value)) {
+    return "[" + value.map((v) => (v === undefined ? "null" : canonicalJson(v))).join(",") + "]";
+  }
+  if (value && typeof value === "object") {
+    return (
+      "{" +
+      Object.keys(value)
+        .sort()
+        .filter((k) => value[k] !== undefined)
+        .map((k) => JSON.stringify(k) + ":" + canonicalJson(value[k]))
+        .join(",") +
+      "}"
+    );
+  }
+  return JSON.stringify(value);
+}
+
+// The plaintext identity of a record. Flags are normalised the way decryption
+// produces them (an absent pinned or trashed reads as false), so a record that
+// went through a save and a reload compares equal to itself. isEncrypted is
+// dropped: it describes the transport, not the content.
+function noteSig(n) {
+  return canonicalJson({
+    ...n,
+    isEncrypted: undefined,
+    tags: n.tags || [],
+    pinned: !!n.pinned,
+    trashed: !!n.trashed,
+  });
+}
+
+function folderSig(f) {
+  return canonicalJson({ ...f, trashed: !!f.trashed });
+}
+
+function isEncString(v) {
+  return typeof v === "string" && v.startsWith("ENC:");
+}
+
+// After a vault is decrypted into memory: record what the server holds as the
+// merge base, and keep the server's own ciphertext for every record that is FULLY
+// encrypted, so saving an untouched record sends back exactly what is stored. A
+// record with any plaintext field (the first-run seed) is never reused: it is
+// encrypted fresh on the next save, as before.
+function adoptSyncBase(raw, plain) {
+  clearSyncCaches();
+  const base = {
+    notes: new Map(),
+    folders: new Map(),
+    tags: new Set(plain.tags || []),
+    order: {
+      notes: (plain.notes || []).map((n) => n.id),
+      folders: (plain.folders || []).map((f) => f.id),
+    },
+  };
+  (plain.folders || []).forEach((f, i) => {
+    const sig = folderSig(f);
+    base.folders.set(f.id, sig);
+    const r = (raw.folders || [])[i];
+    if (
+      r &&
+      r.id === f.id &&
+      isEncString(r.name) &&
+      (r.trashed === undefined || isEncString(r.trashed))
+    ) {
+      cipherCache.folders.set(f.id, { sig, enc: r });
+    }
+  });
+  (plain.notes || []).forEach((n, i) => {
+    const sig = noteSig(n);
+    base.notes.set(n.id, sig);
+    const r = (raw.notes || [])[i];
+    if (
+      r &&
+      r.id === n.id &&
+      isEncString(r.title) &&
+      isEncString(r.content) &&
+      Array.isArray(r.tags) &&
+      r.tags.every(isEncString) &&
+      (r.pinned === undefined || isEncString(r.pinned)) &&
+      (r.trashed === undefined || isEncString(r.trashed)) &&
+      (r.conflict === undefined || isEncString(r.conflict))
+    ) {
+      cipherCache.notes.set(n.id, { sig, enc: r });
+    }
+  });
+  (plain.tags || []).forEach((t, i) => {
+    const r = (raw.tags || [])[i];
+    if (isEncString(r)) cipherCache.tags.set(t, r);
+  });
+  state.syncBase = base;
+}
+
+// Returns the encrypted vault plus the plaintext signatures of exactly what was
+// encrypted, which become the merge base once the server has accepted them. Each
+// record is copied before the first await, so a record that changes while the
+// vault is being encrypted is sent, and signed, as one consistent state.
 async function encryptVaultFromState(key) {
+  const sigs = { notes: new Map(), folders: new Map(), tags: new Set() };
   const folders = [];
-  for (const f of state.folders) {
-    folders.push({
+  for (const live of state.folders) {
+    const f = { ...live };
+    const sig = folderSig(f);
+    sigs.folders.set(f.id, sig);
+    const cached = cipherCache.folders.get(f.id);
+    if (cached && cached.sig === sig) {
+      folders.push(cached.enc);
+      continue;
+    }
+    const enc = {
       ...f,
       name: await encryptText(f.name || "", key),
       trashed: await encryptText(f.trashed ? "y" : "n", key),
-    });
+    };
+    cipherCache.folders.set(f.id, { sig, enc });
+    folders.push(enc);
   }
   const notes = [];
-  for (const n of state.notes) {
+  for (const live of state.notes) {
+    const n = { ...live, tags: [...(live.tags || [])] };
+    const sig = noteSig(n);
+    sigs.notes.set(n.id, sig);
+    const cached = cipherCache.notes.get(n.id);
+    if (cached && cached.sig === sig) {
+      notes.push(cached.enc);
+      continue;
+    }
     const tags = [];
-    for (const t of n.tags || []) tags.push(await encryptText(t, key));
-    notes.push({
+    for (const t of n.tags) tags.push(await encryptText(t, key));
+    const enc = {
       ...n,
       title: await encryptText(n.title || "", key),
       content: await encryptText(n.content || "", key),
@@ -684,8 +841,14 @@ async function encryptVaultFromState(key) {
       // property to rely on — 'y'/'n' is equal-length for any encoding.)
       pinned: await encryptText(n.pinned ? "y" : "n", key),
       trashed: await encryptText(n.trashed ? "y" : "n", key),
+      // Always set, so the object spread above can never carry it in clear.
+      conflict: n.conflict
+        ? await encryptText(JSON.stringify(n.conflict), key)
+        : undefined,
       isEncrypted: true,
-    });
+    };
+    cipherCache.notes.set(n.id, { sig, enc });
+    notes.push(enc);
   }
   // Library = every declared tag plus every tag actually in use, so a vault
   // written by an older version gains its library on first save here.
@@ -693,9 +856,19 @@ async function encryptVaultFromState(key) {
   state.notes.forEach((n) => (n.tags || []).forEach((t) => library.add(t)));
   const tags = [];
   for (const t of [...library].sort((a, b) => a.localeCompare(b))) {
-    tags.push(await encryptText(t, key));
+    sigs.tags.add(t);
+    let enc = cipherCache.tags.get(t);
+    if (!enc) {
+      enc = await encryptText(t, key);
+      cipherCache.tags.set(t, enc);
+    }
+    tags.push(enc);
   }
-  return { folders, notes, tags };
+  // Records that left the vault leave the cache with it.
+  for (const id of [...cipherCache.notes.keys()]) if (!sigs.notes.has(id)) cipherCache.notes.delete(id);
+  for (const id of [...cipherCache.folders.keys()]) if (!sigs.folders.has(id)) cipherCache.folders.delete(id);
+  for (const t of [...cipherCache.tags.keys()]) if (!sigs.tags.has(t)) cipherCache.tags.delete(t);
+  return { folders, notes, tags, sigs };
 }
 
 // ─── PERSISTENCE ───────────────────────────────────
@@ -708,6 +881,9 @@ async function loadRawStore() {
   const res = await fetch(apiPath("api/store"), { cache: "no-store" });
   if (!res.ok) throw new Error("HTTP " + res.status);
   const data = await res.json();
+  // The state this read returned; the next save says it was built on it. A server
+  // older than the revision guard sends none, and saves then go without If-Match.
+  setEtag(res.headers.get("ETag"));
   state.rawStore = data;
   state.schemaVersion = data.schemaVersion || 1;
   state.kdf = data.kdf || null;
@@ -934,7 +1110,128 @@ function saveTreeState() {
   } catch (e) {}
 }
 
-async function saveStore() {
+// ─── SAVING ────────────────────────────────────────
+// A save and a change arriving from elsewhere both rewrite the vault in memory,
+// and each assumes the other is not halfway through it. They run one at a time,
+// in the order they were asked for.
+let syncChain = Promise.resolve();
+function syncExclusive(task) {
+  const run = syncChain.then(task, task);
+  syncChain = run.then(
+    () => {},
+    () => {},
+  );
+  return run;
+}
+
+function saveStore() {
+  return syncExclusive(saveStoreNow);
+}
+
+// The server's ETag without its quotes: the name of one vault state, as the
+// change stream uses it.
+function bareEtag(etag) {
+  return String(etag || "")
+    .replace(/^W\//, "")
+    .replace(/^"|"$/g, "");
+}
+
+// States this tab has held, newest last. A change from elsewhere that leads to
+// one of them is old news: this tab already has everything that change carried.
+const HELD_STATES_MAX = 32;
+const heldStates = [];
+function setEtag(etag) {
+  state.etag = etag || null;
+  const bare = bareEtag(etag);
+  if (!bare) return;
+  heldStates.push(bare);
+  if (heldStates.length > HELD_STATES_MAX) heldStates.shift();
+}
+
+// The change list that turns the server's state (the sync base) into this tab's,
+// in the shape PATCH /api/store takes (server.js listDelta): per list the records
+// that are new or changed, the ids that are gone, and the order when it changed.
+// Records this tab did not touch are not sent at all.
+function buildChangeList(enc, base) {
+  const delta = {};
+  for (const key of ["folders", "notes"]) {
+    const records = enc[key];
+    const ids = records.map((r) => r.id);
+    const kept = new Set(ids);
+    const before = base.order[key];
+    const d = {};
+    const put = records.filter((r) => enc.sigs[key].get(r.id) !== base[key].get(r.id));
+    const remove = before.filter((id) => !kept.has(id));
+    if (put.length) d.put = put;
+    if (remove.length) d.remove = remove;
+    if (before.length !== ids.length || before.some((id, i) => id !== ids[i])) {
+      d.order = ids;
+    }
+    if (Object.keys(d).length) delta[key] = d;
+  }
+  const tags = enc.sigs.tags;
+  if (tags.size !== base.tags.size || [...tags].some((t) => !base.tags.has(t))) {
+    delta.tags = enc.tags;
+  }
+  return delta;
+}
+
+// The same function as server.js applyListDelta, so a state rebuilt here from a
+// change list is exactly the one the server wrote. Only remove deletes a record;
+// one the order does not name is kept, on top.
+function applyListDelta(list, d) {
+  if (!d) return list;
+  const byId = new Map(list.map((r) => [r.id, r]));
+  for (const id of d.remove || []) byId.delete(id);
+  const known = new Set(list.map((r) => r.id));
+  const added = [];
+  for (const r of d.put || []) {
+    if (!known.has(r.id)) added.push(r.id);
+    byId.set(r.id, r);
+  }
+  let ids;
+  if (Array.isArray(d.order)) {
+    const named = new Set(d.order);
+    ids = [...added, ...list.map((r) => r.id)]
+      .filter((id) => !named.has(id))
+      .concat(d.order);
+  } else {
+    ids = [...added, ...list.map((r) => r.id)];
+  }
+  const seen = new Set();
+  const out = [];
+  for (const id of ids) {
+    if (seen.has(id) || !byId.has(id)) continue;
+    seen.add(id);
+    out.push(byId.get(id));
+  }
+  return out;
+}
+
+function applyVaultDelta(raw, delta) {
+  const next = { ...raw };
+  for (const key of ["folders", "notes"]) {
+    if (delta[key]) next[key] = applyListDelta(raw[key] || [], delta[key]);
+  }
+  if (Array.isArray(delta.tags)) next.tags = delta.tags;
+  if (delta.meta) Object.assign(next, delta.meta);
+  return next;
+}
+
+// After a save is accepted, what this tab sent is what the server holds.
+function baseFromSave(enc) {
+  return {
+    notes: enc.sigs.notes,
+    folders: enc.sigs.folders,
+    tags: enc.sigs.tags,
+    order: {
+      notes: enc.notes.map((r) => r.id),
+      folders: enc.folders.map((r) => r.id),
+    },
+  };
+}
+
+async function saveStoreNow() {
   // Fail closed, twice: never write without a key, and never re-encrypt a
   // vault that is not plaintext in memory (a save inside the derive→decrypt
   // window did exactly that). Loud on purpose: the stack names the trigger.
@@ -953,52 +1250,725 @@ async function saveStore() {
   }
   try {
     showSave("Syncing changes to vault", "saving");
-    const { folders, notes, tags } = await encryptVaultFromState(
-      state.encryptionKey,
-    );
-    const res = await fetch(apiPath("api/store"), {
-      method: "POST",
-      headers: {
+    let mergeNote = "";
+    // A save refused as stale (412) is merged with what the server holds now and
+    // sent again. Twice is enough for anything short of another writer saving
+    // continuously; past that the save fails visibly rather than looping.
+    for (let attempt = 0; ; attempt++) {
+      const enc = await encryptVaultFromState(state.encryptionKey);
+      const headers = {
         "Content-Type": "application/json",
         Authorization: "Bearer " + state.writeToken,
-      },
-      body: JSON.stringify({
+      };
+      if (state.etag) headers["If-Match"] = state.etag;
+      const full = {
         schemaVersion: SCHEMA_VERSION,
         kdf: state.kdf,
-        folders,
-        notes,
-        tags,
+        folders: enc.folders,
+        notes: enc.notes,
+        tags: enc.tags,
         authVerifier: state.authVerifier,
-      }),
-    });
-    if (res.status === 401) {
-      // The vault on the server has a different write token recorded. Retrying
-      // cannot change that, so it gets its own message instead of "sync error".
-      console.error("saveStore refused: write token does not match the vault");
-      showSave(
-        "Sync refused: the server holds a different write key for this vault",
-        "error",
-      );
-      return false;
+      };
+      // Once the vault on the server is set up, a save sends only what changed
+      // since the state it was built on. The first save of a new vault sends the
+      // whole vault, because it is the one that sets the vault's key metadata.
+      const changeList =
+        state.rawStore &&
+        state.rawStore.authVerifier &&
+        state.syncBase &&
+        state.syncBase.order &&
+        state.etag
+          ? buildChangeList(enc, state.syncBase)
+          : null;
+      const res = await fetch(apiPath("api/store"), {
+        method: changeList ? "PATCH" : "POST",
+        headers,
+        body: JSON.stringify(changeList || full),
+      });
+      if (res.status === 401) {
+        // The vault on the server has a different write token recorded. Retrying
+        // cannot change that, so it gets its own message instead of "sync error".
+        console.error("saveStore refused: write token does not match the vault");
+        showSave(
+          "Sync refused: the server holds a different write key for this vault",
+          "error",
+        );
+        return false;
+      }
+      if (res.status === 428) {
+        // The server requires If-Match and this page sent none: it was loaded
+        // from a server older than the revision guard. Only a reload fixes that.
+        showSave(
+          "Sync refused: this page is older than the server. Copy any unsaved text, then reload",
+          "error",
+        );
+        return false;
+      }
+      if (res.status === 412) {
+        if (attempt >= 2) throw new Error("the vault kept changing while merging");
+        const merged = await mergeServerChanges();
+        if (merged.replaced) {
+          showSave(
+            "Sync refused: the vault on the server was replaced. Lock and unlock to load it; this tab's latest changes were not saved",
+            "error",
+          );
+          return false;
+        }
+        mergeNote = merged.note;
+        continue;
+      }
+      if (!res.ok) throw new Error("HTTP " + res.status);
+      setEtag(res.headers.get("ETag"));
+      state.syncBase = baseFromSave(enc);
+      // Mirror what the server now holds. rawStore is what an unlock decrypts and
+      // what a change from elsewhere is applied to, so it must never fall behind
+      // this tab's last successful save.
+      state.rawStore = changeList
+        ? applyVaultDelta(state.rawStore, changeList)
+        : full;
+      showSave(mergeNote ? "Synced to vault · " + mergeNote : "Synced to vault", "");
+      return true;
     }
-    if (!res.ok) throw new Error("HTTP " + res.status);
-    // Mirror what the server now holds. rawStore is what an unlock decrypts,
-    // so it must never fall behind this tab's last successful save.
-    state.rawStore = {
-      schemaVersion: SCHEMA_VERSION,
-      kdf: state.kdf,
-      folders,
-      notes,
-      tags,
-      authVerifier: state.authVerifier,
-    };
-    showSave("Synced to vault", "");
-    return true;
   } catch (err) {
     console.error("saveStore failed:", err);
     showSave("Sync error: changes were not saved to the vault", "error");
     return false;
   }
+}
+
+// ─── MERGING ───────────────────────────────────────
+// Changes made elsewhere (another tab, another device, a restore) reach this tab
+// in two ways: live, as a change list on the event stream (see LIVE SYNC), or as
+// a refused save (412), when a save was built on a state the server has since
+// moved past. Either way they are merged with this tab's own changes, record by
+// record, against the state both started from (state.syncBase). Only this browser
+// can do it, because only it can read the records:
+//   changed on one side only          that side's version
+//   changed the same way on both      kept once
+//   a note changed on both sides      merged field by field, and its text line
+//                                     by line (mergeText). Where both changed the
+//                                     same lines, this tab's text stays and the
+//                                     other version is kept with the note until
+//                                     the user chooses (the bar above the editor)
+//   deleted on one side, edited on    the edit wins: losing an edit is worse
+//   the other                         than undoing a delete
+//   a folder changed on both          this tab's version
+// A vault with a different key (re-initialised, or a different vault restored)
+// is never merged into: that is reported, and nothing is written.
+function mergeRecords(base, local, server, sigOf, resolve) {
+  const localById = new Map(local.map((r) => [r.id, r]));
+  const serverById = new Map(server.map((r) => [r.id, r]));
+  let conflicts = 0;
+  // True when the result holds something the server does not have yet, so the
+  // caller knows a save is due.
+  let localAhead = false;
+  const decide = (id) => {
+    const l = localById.get(id);
+    const s = serverById.get(id);
+    const b = base.get(id);
+    const lSig = l ? sigOf(l) : undefined;
+    const sSig = s ? sigOf(s) : undefined;
+    if (sSig === b) {
+      // The server did not touch it; whatever this tab did is still to be saved.
+      if (lSig !== b) localAhead = true;
+      return l || null;
+    }
+    if (lSig === b) return s || null; // only the server changed it
+    if (lSig === sSig) return l || null; // the same change on both sides
+    if (!l) return s; // deleted here, edited there
+    localAhead = true;
+    if (!s) return l; // deleted there, edited here
+    const merged = resolve(b, l, s);
+    if (merged.conflict) conflicts++;
+    return merged.keep;
+  };
+  const fromElsewhere = []; // records new from elsewhere go on top, like any new record
+  const rest = [];
+  for (const l of local) {
+    const keep = decide(l.id);
+    if (keep) rest.push(keep);
+  }
+  for (const s of server) {
+    if (localById.has(s.id)) continue;
+    const keep = decide(s.id);
+    if (keep) fromElsewhere.push(keep);
+  }
+  return { list: [...fromElsewhere, ...rest], conflicts, localAhead };
+}
+
+// A set merged against its common ancestor: removed on either side is removed,
+// added on either side is added. Used for a note's tags and the tag library.
+function mergeSet(base, local, server) {
+  const b = new Set(base);
+  const l = new Set(local);
+  const s = new Set(server);
+  const seen = new Set();
+  const out = [];
+  for (const item of [...local, ...server]) {
+    if (seen.has(item)) continue;
+    seen.add(item);
+    if (b.has(item) ? l.has(item) && s.has(item) : l.has(item) || s.has(item)) {
+      out.push(item);
+    }
+  }
+  return out;
+}
+
+// ─── MERGING TEXT ──────────────────────────────────
+// A three-way merge of a note's text, line by line, the way version control
+// merges a file. Each side is compared with the text both started from; where
+// only one side changed some lines, that change is taken; where both sides added
+// lines at the same place, both additions are kept, this tab's first; where both
+// changed the same lines differently, the merge does not guess and reports a
+// clash instead (mergeNoteVersions keeps both versions for the user).
+//
+// diffLines is Myers' O(ND) diff: the hunks that turn a into b. A pair of texts
+// that differ in more than DIFF_MAX_EDITS lines is treated as one changed block,
+// which the merge then reports as a clash unless the other side left it alone.
+const DIFF_MAX_EDITS = 1000;
+
+function diffLines(a, b) {
+  let start = 0;
+  while (start < a.length && start < b.length && a[start] === b[start]) start++;
+  let endA = a.length;
+  let endB = b.length;
+  while (endA > start && endB > start && a[endA - 1] === b[endB - 1]) {
+    endA--;
+    endB--;
+  }
+  const n = endA - start;
+  const m = endB - start;
+  if (!n && !m) return [];
+  const whole = [{ oStart: start, oLen: n, sStart: start, sLen: m }];
+  if (!n || !m) return whole;
+  const max = n + m;
+  const offset = max + 1;
+  const v = new Int32Array(2 * max + 3);
+  const trace = [];
+  let found = -1;
+  for (let d = 0; d <= Math.min(max, DIFF_MAX_EDITS) && found < 0; d++) {
+    // The diagonals as they stood before step d, for backtracking.
+    trace.push(v.slice(offset - d - 1, offset + d + 2));
+    for (let k = -d; k <= d; k += 2) {
+      let x =
+        k === -d || (k !== d && v[offset + k - 1] < v[offset + k + 1])
+          ? v[offset + k + 1]
+          : v[offset + k - 1] + 1;
+      let y = x - k;
+      while (x < n && y < m && a[start + x] === b[start + y]) {
+        x++;
+        y++;
+      }
+      v[offset + k] = x;
+      if (x >= n && y >= m) {
+        found = d;
+        break;
+      }
+    }
+  }
+  if (found < 0) return whole;
+  const pairs = []; // matching lines, as [index in a, index in b], from the end
+  let x = n;
+  let y = m;
+  for (let d = found; d > 0; d--) {
+    const snap = trace[d];
+    const at = (k) => snap[k + d + 1];
+    const k = x - y;
+    const prevK = k === -d || (k !== d && at(k - 1) < at(k + 1)) ? k + 1 : k - 1;
+    const prevX = at(prevK);
+    const prevY = prevX - prevK;
+    while (x > prevX && y > prevY) {
+      x--;
+      y--;
+      pairs.push([x, y]);
+    }
+    x = prevX;
+    y = prevY;
+  }
+  while (x > 0 && y > 0) {
+    x--;
+    y--;
+    pairs.push([x, y]);
+  }
+  pairs.reverse();
+  const hunks = [];
+  let ai = 0;
+  let bi = 0;
+  for (const [i, j] of pairs) {
+    if (i > ai || j > bi) {
+      hunks.push({ oStart: start + ai, oLen: i - ai, sStart: start + bi, sLen: j - bi });
+    }
+    ai = i + 1;
+    bi = j + 1;
+  }
+  if (ai < n || bi < m) {
+    hunks.push({ oStart: start + ai, oLen: n - ai, sStart: start + bi, sLen: m - bi });
+  }
+  return hunks;
+}
+
+function mergeText(base, local, server) {
+  if (local === server) return { clean: true, text: local };
+  if (local === base) return { clean: true, text: server };
+  if (server === base) return { clean: true, text: local };
+  const o = base.split("\n");
+  const sides = { a: local.split("\n"), b: server.split("\n") };
+  const hunks = [
+    ...diffLines(o, sides.a).map((h) => ({ ...h, side: "a" })),
+    ...diffLines(o, sides.b).map((h) => ({ ...h, side: "b" })),
+  ].sort(
+    (p, q) =>
+      p.oStart - q.oStart ||
+      (p.oLen ? 1 : 0) - (q.oLen ? 1 : 0) || // an insertion before a change at the same line
+      (p.side === "a" ? 0 : 1) - (q.side === "a" ? 0 : 1),
+  );
+  const out = [];
+  const append = (lines) => {
+    for (const line of lines) out.push(line);
+  };
+  let pos = 0;
+  let i = 0;
+  while (i < hunks.length) {
+    const group = [hunks[i]];
+    const regionStart = hunks[i].oStart;
+    let regionEnd = regionStart + hunks[i].oLen;
+    i++;
+    // Hunks that touch the same lines of the base belong together. Two pure
+    // insertions at the same line do too, so they can be compared.
+    while (i < hunks.length) {
+      const h = hunks[i];
+      const overlaps = h.oStart < regionEnd;
+      const samePoint = !h.oLen && regionStart === regionEnd && h.oStart === regionStart;
+      if (!overlaps && !samePoint) break;
+      group.push(h);
+      regionEnd = Math.max(regionEnd, h.oStart + h.oLen);
+      i++;
+    }
+    append(o.slice(pos, regionStart));
+    const textOf = (side) => {
+      const hs = group.filter((h) => h.side === side);
+      if (!hs.length) return o.slice(regionStart, regionEnd);
+      const first = hs[0];
+      const last = hs[hs.length - 1];
+      return sides[side].slice(
+        first.sStart - (first.oStart - regionStart),
+        last.sStart + last.sLen + (regionEnd - (last.oStart + last.oLen)),
+      );
+    };
+    const hasA = group.some((h) => h.side === "a");
+    const hasB = group.some((h) => h.side === "b");
+    if (hasA && hasB) {
+      const ta = textOf("a");
+      const tb = textOf("b");
+      if (ta.length === tb.length && ta.every((line, j) => line === tb[j])) {
+        append(ta);
+      } else if (regionStart === regionEnd) {
+        append(ta); // both added lines at the same place: keep both
+        append(tb);
+      } else {
+        return { clean: false };
+      }
+    } else {
+      append(textOf(hasA ? "a" : "b"));
+    }
+    pos = regionEnd;
+  }
+  append(o.slice(pos));
+  return { clean: true, text: out.join("\n") };
+}
+
+// One note changed on both sides. Field by field: whichever side changed a field
+// wins it, tags merge as a set, the text merges line by line. If the text clashes
+// (both sides changed the same lines), this tab's text stays and the other
+// version is kept on the note, encrypted with it, until the user picks one.
+function mergeNoteVersions(baseSig, local, server) {
+  const base = baseSig ? JSON.parse(baseSig) : {};
+  const same = (x, y) =>
+    canonicalJson(x === undefined ? null : x) === canonicalJson(y === undefined ? null : y);
+  const pick = (field, norm = (v) => v) =>
+    same(norm(local[field]), norm(base[field])) ? server[field] : local[field];
+  const flag = (v) => !!v;
+  const merged = { ...local };
+  merged.folderId = pick("folderId");
+  merged.pinned = !!pick("pinned", flag);
+  merged.trashed = !!pick("trashed", flag);
+  merged.tags = mergeSet(base.tags || [], local.tags || [], server.tags || []);
+  merged.conflict = pick("conflict");
+  merged.updatedAt =
+    (local.updatedAt || "") >= (server.updatedAt || "") ? local.updatedAt : server.updatedAt;
+  const text = mergeText(base.content || "", local.content || "", server.content || "");
+  if (text.clean) {
+    merged.content = text.text;
+    merged.title = same(local.title, base.title)
+      ? server.title
+      : same(server.title, base.title)
+        ? local.title
+        : extractTitleFromContent(text.text);
+    return { keep: merged, conflict: false };
+  }
+  merged.content = local.content;
+  merged.title = local.title;
+  merged.conflict = {
+    title: server.title || "",
+    content: server.content || "",
+    updatedAt: server.updatedAt || new Date().toISOString(),
+  };
+  return { keep: merged, conflict: true };
+}
+
+function isSameVault(v) {
+  return !!(
+    v &&
+    v.authVerifier === state.authVerifier &&
+    v.kdf &&
+    state.kdf &&
+    v.kdf.salt === state.kdf.salt
+  );
+}
+
+// Merges a server state into this tab: `data` is that state as the server holds
+// it (ciphertext), `server` its plaintext, `etag` its name.
+function mergeServerState(data, server, etag) {
+  // Synchronous from here: nothing can change state between reading this tab's
+  // records and replacing them. Anything typed but not yet committed is taken in
+  // first, so it counts as this tab's change.
+  commitEditorToNote(state.activeNoteId);
+  const base = state.syncBase;
+  const activeBefore = state.notes.find((n) => n.id === state.activeNoteId);
+  const activeBeforeSig = activeBefore ? noteSig(activeBefore) : null;
+
+  const notes = mergeRecords(base.notes, state.notes, server.notes, noteSig, mergeNoteVersions);
+  const folders = mergeRecords(base.folders, state.folders, server.folders, folderSig, (b, l) => ({
+    keep: l,
+  }));
+  const tags = mergeSet([...base.tags], state.tagLibrary || [], server.tags || []);
+
+  state.notes = notes.list;
+  state.folders = folders.list;
+  state.tagLibrary = tags.sort((a, b) => a.localeCompare(b));
+  // The server's vault is the new common ancestor, and its ciphertext is what an
+  // untouched record is sent back as.
+  adoptSyncBase(data, server);
+  setEtag(etag);
+  state.rawStore = data;
+  const rehomed = adoptOrphanNotes(); // a note whose folder went elsewhere still needs a home
+  absorbInUseTags();
+  state.notes.forEach((n) => state.decryptedTitleCache.set(n.id, n.title || "Untitled"));
+  retargetActiveAfterTrash();
+  refreshAfterMerge(activeBefore, activeBeforeSig);
+
+  const serverTags = new Set(server.tags || []);
+  const tagsAhead =
+    state.tagLibrary.length !== serverTags.size ||
+    state.tagLibrary.some((t) => !serverTags.has(t));
+  return {
+    conflicts: notes.conflicts,
+    localAhead: notes.localAhead || folders.localAhead || rehomed || tagsAhead,
+  };
+}
+
+// Re-renders after a merge without disturbing the editor more than the merge did.
+// The open note's text is patched in place (replaceEditorText), so the caret and
+// the scroll position stay where they were; a full render would rewrite the
+// textarea and throw the caret to the end mid-word.
+function refreshAfterMerge(activeBefore, activeBeforeSig) {
+  const activeAfter = state.notes.find((n) => n.id === state.activeNoteId);
+  if (
+    state.trashPreviewId ||
+    !activeAfter ||
+    !activeBefore ||
+    activeAfter.id !== activeBefore.id
+  ) {
+    renderAll();
+    return;
+  }
+  if (noteSig(activeAfter) !== activeBeforeSig) {
+    if (state.conflictView === activeAfter.id) {
+      renderActiveNote();
+    } else {
+      replaceEditorText(activeAfter.content || "");
+      renderPreview(activeAfter.content || "");
+    }
+    renderTOC();
+    renderMetrics();
+    renderTags();
+  }
+  renderExplorer();
+  renderTrashPanel();
+  renderConflictBar();
+}
+
+// Replaces the editor's text with as small an edit as possible: only the part
+// between the longest common start and end is rewritten, and the browser moves
+// the caret and selection along with the text around it.
+function replaceEditorText(text) {
+  const ta = document.getElementById("markdown-textarea");
+  if (!ta || ta.value === text) return;
+  const old = ta.value;
+  const max = Math.min(old.length, text.length);
+  let start = 0;
+  while (start < max && old.charCodeAt(start) === text.charCodeAt(start)) start++;
+  let end = 0;
+  while (
+    end < max - start &&
+    old.charCodeAt(old.length - 1 - end) === text.charCodeAt(text.length - 1 - end)
+  ) {
+    end++;
+  }
+  const scroll = ta.scrollTop;
+  if (typeof ta.setRangeText === "function") {
+    ta.setRangeText(text.slice(start, text.length - end), start, old.length - end, "preserve");
+  } else {
+    ta.value = text;
+  }
+  ta.scrollTop = scroll;
+}
+
+function mergeMessage(conflicts) {
+  return conflicts
+    ? `merged changes from elsewhere; ${conflicts} note${conflicts === 1 ? " was" : "s were"} changed on the same lines in two places, both versions kept: choose in the bar above the note`
+    : "merged changes from elsewhere";
+}
+
+// Reads the whole vault from the server and merges it in. Used when a save is
+// refused as stale, and when a change from elsewhere cannot be applied from what
+// this tab holds.
+async function mergeServerChanges() {
+  const key = state.encryptionKey;
+  if (!key || !state.syncBase) throw new Error("nothing to merge against");
+  const res = await fetch(apiPath("api/store"), { cache: "no-store" });
+  if (!res.ok) throw new Error("HTTP " + res.status);
+  const etag = res.headers.get("ETag") || null;
+  const data = await res.json();
+  if (!isSameVault(data)) return { replaced: true };
+  const server = await decryptVaultIntoState(data, key);
+  const merged = mergeServerState(data, server, etag);
+  return { replaced: false, ...merged, note: mergeMessage(merged.conflicts) };
+}
+
+// ─── LIVE SYNC ─────────────────────────────────────
+// While the vault is unlocked and the tab is visible, the tab holds one open
+// connection to GET /api/events, and the server sends each change made elsewhere
+// down it the moment the change lands (server.js liveStreams). Nothing polls. The
+// tab connects when it unlocks or is shown, and disconnects when it locks or is
+// hidden; a hidden tab catches up the moment it is shown again. After a lost
+// connection it reconnects after a pause that doubles each time, up to 30 s, or at
+// once when the browser reports the network back. Every connection names the
+// state this tab holds, so the server sends exactly what it missed.
+let liveSource = null;
+let liveRetryTimer = null;
+let liveRetryDelay = 1000;
+const LIVE_RETRY_MAX_MS = 30000;
+
+function startLiveSync() {
+  if (liveSource || !state.encryptionKey || typeof EventSource === "undefined") return;
+  if (document.visibilityState === "hidden") return;
+  clearTimeout(liveRetryTimer);
+  liveRetryTimer = null;
+  const since = bareEtag(state.etag);
+  const es = new EventSource(
+    apiPath("api/events") + (since ? "?since=" + encodeURIComponent(since) : ""),
+  );
+  liveSource = es;
+  es.addEventListener("open", () => {
+    liveRetryDelay = 1000;
+  });
+  es.addEventListener("change", (e) => {
+    let change;
+    try {
+      change = JSON.parse(e.data);
+    } catch (err) {
+      return;
+    }
+    syncExclusive(() => applyServerChange(change)).catch((err) => {
+      console.error("Applying a change from elsewhere failed:", err);
+      showSave("Sync error: a change made elsewhere could not be applied", "error");
+    });
+  });
+  es.addEventListener("error", () => {
+    // Reconnected from here rather than by the browser, so the new request names
+    // the state this tab holds now, not the one it held when it first connected.
+    es.close();
+    if (liveSource === es) liveSource = null;
+    scheduleLiveReconnect();
+  });
+}
+
+function scheduleLiveReconnect() {
+  if (liveRetryTimer || !state.encryptionKey) return;
+  if (document.visibilityState === "hidden") return; // being shown reconnects
+  if (navigator.onLine === false) return; // the online event reconnects
+  liveRetryTimer = setTimeout(() => {
+    liveRetryTimer = null;
+    startLiveSync();
+  }, liveRetryDelay);
+  liveRetryDelay = Math.min(liveRetryDelay * 2, LIVE_RETRY_MAX_MS);
+}
+
+function stopLiveSync() {
+  clearTimeout(liveRetryTimer);
+  liveRetryTimer = null;
+  if (liveSource) {
+    liveSource.close();
+    liveSource = null;
+  }
+}
+
+function vaultReplacedElsewhere() {
+  stopLiveSync();
+  showSave(
+    "Sync stopped: the vault on the server was replaced. Lock and unlock to load it",
+    "error",
+  );
+}
+
+// The plaintext of the state a change list leads to. Only the records it carries
+// are decrypted. Every other record is unchanged since the sync base, and the
+// base's signature of a record is that record's plaintext. Returns null when the
+// base cannot account for a record; the caller then reads the whole vault.
+async function plainFromChange(data, change) {
+  const base = state.syncBase;
+  const fresh = await decryptVaultIntoState(
+    {
+      folders: (change.folders && change.folders.put) || [],
+      notes: (change.notes && change.notes.put) || [],
+      tags: data.tags || [],
+    },
+    state.encryptionKey,
+  );
+  const rebuild = (list, decrypted, sigs) => {
+    const byId = new Map(decrypted.map((r) => [r.id, r]));
+    const out = [];
+    for (const r of list || []) {
+      const plain = byId.get(r.id) || (sigs.has(r.id) ? JSON.parse(sigs.get(r.id)) : null);
+      if (!plain) return null;
+      out.push(plain);
+    }
+    return out;
+  };
+  const folders = rebuild(data.folders, fresh.folders, base.folders);
+  const notes = rebuild(data.notes, fresh.notes, base.notes);
+  if (!folders || !notes) return null;
+  return { folders, notes, tags: fresh.tags };
+}
+
+// One change from the stream. Applied from what this tab holds when it starts at
+// this tab's state; ignored when it leads to a state this tab already has or has
+// moved past; otherwise this tab missed something and reads the whole vault.
+async function applyServerChange(change) {
+  if (!state.encryptionKey || !state.vaultPlain || !state.syncBase) return;
+  const current = bareEtag(state.etag);
+  if (!change || !change.to || change.to === current) return;
+  if (change.from === current && !change.full) {
+    if (change.meta && !isSameVault(change.meta)) {
+      vaultReplacedElsewhere();
+      return;
+    }
+    const data = state.rawStore ? applyVaultDelta(state.rawStore, change) : null;
+    const server = data ? await plainFromChange(data, change) : null;
+    if (server) {
+      const merged = mergeServerState(data, server, '"' + change.to + '"');
+      if (merged.localAhead) requestSave();
+      return;
+    }
+  } else if (heldStates.includes(change.to)) {
+    return;
+  }
+  const merged = await mergeServerChanges();
+  if (merged.replaced) {
+    vaultReplacedElsewhere();
+    return;
+  }
+  if (merged.localAhead) requestSave();
+}
+
+// ─── CHANGED ON THE SAME LINES IN TWO PLACES ───────
+// Such a note keeps this tab's text and carries the other version (note.conflict,
+// encrypted with the note) until the user chooses. The bar above the editor says
+// so and offers the ways out. Nothing is decided for the user, and nothing is lost
+// meanwhile: the other version travels with the note to every device.
+function conflictedActiveNote() {
+  if (state.trashPreviewId) return null;
+  const note = state.notes.find((n) => n.id === state.activeNoteId);
+  return note && !note.trashed && note.conflict ? note : null;
+}
+
+function formatWhen(iso) {
+  const d = new Date(iso);
+  return Number.isNaN(d.getTime())
+    ? ""
+    : d.toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
+}
+
+function renderConflictBar() {
+  const bar = document.getElementById("conflict-bar");
+  if (!bar) return;
+  const note = conflictedActiveNote();
+  if (!note) {
+    state.conflictView = null;
+    bar.classList.add("hidden");
+    bar.textContent = "";
+    return;
+  }
+  const id = note.id;
+  const showingOther = state.conflictView === id;
+  const when = formatWhen(note.conflict.updatedAt);
+  const text = document.createElement("span");
+  text.className = "conflict-bar-text";
+  text.textContent = showingOther
+    ? `You are looking at the other version${when ? ", saved " + when : ""}. It is read-only.`
+    : `This note was also changed in another tab or on another device${when ? " (" + when + ")" : ""}, on the same lines as here. You are looking at your version.`;
+  const button = (label, action) => {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "conflict-bar-btn";
+    b.textContent = label;
+    b.addEventListener("click", () => action(id));
+    return b;
+  };
+  bar.replaceChildren(
+    text,
+    button(showingOther ? "Back to mine" : "Show the other version", toggleConflictView),
+    button("Use the other version", useOtherVersion),
+    button("Keep mine", keepMyVersion),
+  );
+  bar.classList.remove("hidden");
+}
+
+// Each action first saves what this tab typed, so the editor never shows
+// anything else while an edit is unsaved.
+async function toggleConflictView(id) {
+  await flushPendingSave();
+  state.conflictView = state.conflictView === id ? null : id;
+  renderActiveNote();
+  renderTOC();
+  renderMetrics();
+  renderConflictBar();
+}
+
+async function useOtherVersion(id) {
+  await flushPendingSave();
+  const note = state.notes.find((n) => n.id === id);
+  if (!note || !note.conflict) return;
+  note.content = note.conflict.content || "";
+  note.title = note.conflict.title || extractTitleFromContent(note.content);
+  delete note.conflict;
+  note.updatedAt = new Date().toISOString();
+  state.conflictView = null;
+  state.decryptedTitleCache.set(note.id, note.title || "Untitled");
+  renderAll();
+  requestSave();
+}
+
+async function keepMyVersion(id) {
+  await flushPendingSave();
+  const note = state.notes.find((n) => n.id === id);
+  if (!note || !note.conflict) return;
+  delete note.conflict;
+  note.updatedAt = new Date().toISOString();
+  state.conflictView = null;
+  renderAll();
+  requestSave();
 }
 
 // ─── COALESCED PERSISTENCE ─────────────────────────
@@ -1334,6 +2304,7 @@ function renderAll() {
   renderMetrics();
   renderTags();
   renderTrashPanel();
+  renderConflictBar();
   updateVaultShield();
 }
 
@@ -2677,6 +3648,13 @@ function renderActiveNote() {
   const preview = document.getElementById("markdown-preview");
   const splitContainer = document.getElementById("editor-split");
 
+  // Leaving a note's other version (see below): the editor is editable again
+  // unless the note being rendered decides otherwise.
+  if (textarea.classList && textarea.classList.contains("showing-other")) {
+    textarea.classList.remove("showing-other");
+    textarea.readOnly = false;
+  }
+
   // Trash preview: a selected trashed note renders READ-ONLY in the preview pane
   // so it can be identified before restoring - the editor never loads it, so no
   // edit path exists. The user's own view mode (including split orientation) is
@@ -2725,10 +3703,21 @@ function renderActiveNote() {
       '<div class="empty-state locked-note">This note could not be decrypted with the current passphrase. It is shown read-only so its stored content is not overwritten.</div>';
     return;
   }
-  textarea.readOnly = false;
+  // A note changed on the same lines in two places can show its other version
+  // instead of this tab's text. Read-only, so nothing typed can land in it.
+  if (
+    state.conflictView &&
+    (state.conflictView !== note.id || !note.conflict)
+  ) {
+    state.conflictView = null;
+  }
+  const showingOther = state.conflictView === note.id;
+  const shown = showingOther ? note.conflict.content || "" : content;
+  textarea.readOnly = showingOther;
+  if (showingOther && textarea.classList) textarea.classList.add("showing-other");
 
-  textarea.value = content;
-  renderPreview(content);
+  textarea.value = shown;
+  renderPreview(shown);
 }
 
 function renderPreview(md) {
@@ -3936,9 +4925,20 @@ window.addEventListener("unhandledrejection", (e) =>
 );
 
 // Tab hidden / navigating away: run the pending save now rather than losing it
-// to the debounce window. visibilitychange still permits async work.
+// to the debounce window. visibilitychange still permits async work. A hidden tab
+// also lets go of its live connection, and takes it up again when shown: it then
+// gets everything it missed in one change.
 document.addEventListener("visibilitychange", () => {
-  if (document.visibilityState === "hidden") drainSaves();
+  if (document.visibilityState === "hidden") {
+    drainSaves();
+    stopLiveSync();
+  } else {
+    startLiveSync();
+  }
+});
+window.addEventListener("online", () => {
+  liveRetryDelay = 1000;
+  startLiveSync();
 });
 window.addEventListener("pagehide", () => {
   drainSaves();
@@ -4935,6 +5935,13 @@ document.addEventListener("DOMContentLoaded", async () => {
         state.authVerifier = await encryptText(AUTH_MAGIC_SENTINEL, derived);
         state.encryptionKey = derived;
         state.vaultPlain = true; // the seed is plaintext by construction
+        // The server holds the plaintext seed: that is the merge base, and none
+        // of it is ciphertext to reuse, so the first save encrypts everything.
+        adoptSyncBase(state.rawStore || {}, {
+          folders: state.folders,
+          notes: state.notes,
+          tags: state.tagLibrary,
+        });
         await saveStore();
       } else {
         // Returning user: decrypt the stored vault into memory as plaintext.
@@ -4947,6 +5954,7 @@ document.addEventListener("DOMContentLoaded", async () => {
         state.folders = plain.folders;
         state.notes = plain.notes;
         state.tagLibrary = plain.tags;
+        adoptSyncBase(src, plain);
         state.vaultPlain = true;
         // J-12: refresh the title cache from the now-PLAINTEXT notes. fetchStore
         // primed it before unlock, when every title was still ciphertext, and
@@ -4963,6 +5971,7 @@ document.addEventListener("DOMContentLoaded", async () => {
       updateVaultShield();
       renderAll();
       reportInterruptedImport();
+      startLiveSync();
     } catch (err) {
       if (err && err.message === "SECURE_CONTEXT_REQUIRED") {
         lockError.textContent =
@@ -5032,6 +6041,7 @@ document.addEventListener("DOMContentLoaded", async () => {
 
   // ── Vault lock: shared routine for the manual button AND idle auto-lock ──
   async function lockVault() {
+    stopLiveSync(); // nothing from elsewhere is merged into a vault that is locking
     await drainSaves(); // J-02 + coalescer: neither a debounced edit nor a flying write may outrun the lock
     clearSessionKey(); // wipes the stored CryptoKeys + session token
     state.encryptionKey = null;
@@ -5040,6 +6050,11 @@ document.addEventListener("DOMContentLoaded", async () => {
     // The snapshot is stale from here on; unlock re-reads it from the server.
     // Nulled so nothing can decrypt an old copy by accident.
     state.rawStore = null;
+    // The ciphertext cache and the merge base both carry plaintext signatures:
+    // they go with the key.
+    clearSyncCaches();
+    state.syncBase = null;
+    state.conflictView = null;
     document.getElementById("app").classList.add("hidden");
     lockScreen.classList.remove("hidden");
     lockInput.value = "";
@@ -5245,6 +6260,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     updateVaultShield();
     renderAll();
     reportInterruptedImport();
+    startLiveSync();
   } else {
     lockScreen.classList.remove("hidden");
     updateLockScreenUI();

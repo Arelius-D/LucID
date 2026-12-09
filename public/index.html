@@ -638,6 +638,15 @@
           </div>
         </header>
 
+        <!-- Shown only while the open note was changed on the same lines here and
+           elsewhere: says so, and offers the choice. Filled by renderConflictBar. -->
+        <div
+          id="conflict-bar"
+          class="conflict-bar hidden"
+          role="status"
+          aria-live="polite"
+        ></div>
+
         <!-- AUTO-FIT EDITOR/PREVIEW PANE -->
         <div id="editor-split" class="editor-split mode-editor">
           <div class="editor-pane">
