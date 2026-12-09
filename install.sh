@@ -376,16 +376,26 @@ for k in $S3_KEYS; do
   if [ -n "${!env_k}" ]; then printf -v "$k" '%s' "${!env_k}"; fi
 done
 
-# Reads one answer from the terminal (from /dev/tty when the script is piped into
-# bash), with all whitespace removed. "secret" hides what is typed.
+# Reads one answer from the terminal, with all whitespace removed; "secret" hides
+# what is typed. Under `curl ... | bash` stdin is this script, so it is read only
+# when it is itself a terminal. With no terminal at all (an unattended install)
+# nothing is read and the answer is empty, which every caller treats as its
+# default.
+has_tty() { (: < /dev/tty) 2>/dev/null; }
 ask() {
-  local reply="" src="/dev/stdin"
-  [ -c /dev/tty ] && src="/dev/tty"
-  if [ "${3:-}" = "secret" ]; then
-    read -r -s -p "$2" reply < "$src" || true
-    echo ""
-  else
-    read -r -p "$2" reply < "$src" || true
+  local reply="" src=""
+  if has_tty; then
+    src="/dev/tty"
+  elif [ -t 0 ]; then
+    src="/dev/stdin"
+  fi
+  if [ -n "$src" ]; then
+    if [ "${3:-}" = "secret" ]; then
+      read -r -s -p "$2" reply < "$src" || true
+      echo ""
+    else
+      read -r -p "$2" reply < "$src" || true
+    fi
   fi
   printf -v "$1" '%s' "$(printf '%s' "$reply" | tr -d '[:space:]')"
 }
@@ -399,7 +409,7 @@ env_set() {
   mv "$tmp" .env
 }
 
-if [ -z "${BACKUP_S3_ENDPOINT:-}" ] && { [ -t 0 ] || [ -c /dev/tty ]; }; then
+if [ -z "${BACKUP_S3_ENDPOINT:-}" ] && { has_tty || [ -t 0 ]; }; then
   echo ""
   echo -e "${BLUE}────── Off-site Backup (optional) ──────${NC}"
   echo "LucID keeps a history of your vault on this host. To survive losing the host,"
@@ -534,6 +544,7 @@ if [ "$RESTORE" -eq 1 ]; then
   echo -e "${BLUE}────── Restore from the off-site bucket ──────${NC}"
   ${COMPOSE_EXEC} run -T --rm --no-deps app node server.js remote-history 2>&1 < /dev/null | grep -vE '^ *(Container|Network|Volume) ' | sed 's/^/  /'
   ask RESTORE_REV "Revision to restore (Enter for the newest): "
+  if [ -z "${RESTORE_REV}" ]; then echo "[RESTORE] Restoring the newest state."; fi
   if ! ${COMPOSE_EXEC} run -T --rm --no-deps app node server.js restore-remote ${RESTORE_REV} < /dev/null; then
     echo -e "${RED}[RESTORE] Failed, so nothing was started. The message above says why.${NC}"
     exit 1
