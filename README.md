@@ -10,7 +10,7 @@
 
 ## 1-Line Instant Installation
 
-Run this single command on your Linux host, server, or VPS to audit ports, configure UFW rules, integrate your DuckDNS domain, and launch LucID inside a clean `~/lucid` directory:
+Run this single command on your Linux host, server, or VPS to audit ports, configure UFW rules, integrate your DuckDNS domain, optionally connect [off-site backup](#off-site-backup), and launch LucID inside a clean `~/lucid` directory:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/Arelius-D/LucID/main/install.sh | bash
@@ -24,7 +24,7 @@ The installer defaults to the stable release. You can pick which branch to deplo
 | :--- | :--- | :--- |
 | `install.sh` | `main` | `assarelius/lucid:latest` |
 | `install.sh --dev` | `dev` | `assarelius/lucid:dev` |
-| `install.sh --branch NAME` | `NAME` | `assarelius/lucid:NAME` |
+| `install.sh --branch NAME` | `NAME` | `assarelius/lucid:NAME`, which exists only if you publish it: CI publishes `main` and `dev` |
 
 To install the development channel in one line, fetch the installer from the same branch you intend to deploy:
 
@@ -84,11 +84,11 @@ curl -fsSL https://raw.githubusercontent.com/Arelius-D/LucID/main/install.sh | b
 
 For the development channel, fetch the installer from the `dev` branch instead and append `-s -- --dev`.
 
-Enter `y` when prompted for DuckDNS, then supply your domain and token. The installer detects your public IP and configures `ddns-updater` to keep DuckDNS synced automatically.
+Enter `y` when prompted for DuckDNS, then supply your domain and token. The installer detects your public IP and configures `ddns-updater` to keep DuckDNS synced automatically. It then offers [off-site backup](#off-site-backup) to a bucket you already have; skip it if you have none, and connect one later in the app.
 
 ### Step 3: Open LucID in your browser
 
-Open `https://your-subdomain.duckdns.org`, set your master passphrase, and start writing.
+Open `https://your-subdomain.duckdns.org`, set your master passphrase, and start writing. Moving a vault from another host instead? Choose **Restore from a backup instead** on that first screen (see [Off-site backup](#off-site-backup)).
 
 > **HTTPS is required.** The browser's Web Crypto API is only available in a secure context. Served over plain HTTP to a bare IP address, encryption is unavailable and LucID will refuse to unlock. Always access LucID through the bundled Caddy reverse proxy or your own TLS setup.
 
@@ -105,7 +105,7 @@ Most note applications force a tradeoff between data privacy and remote access:
 
 LucID combines zero-trust client cryptography with transport-layer security:
 
-- **Zero-trust data at rest.** Note titles, note contents, tags, folder names, and pinned states are all encrypted inside your browser using AES-256-GCM, with keys derived via PBKDF2-HMAC-SHA256 at 600,000 iterations using a random per-vault salt. The server receives only ciphertext. It never sees your master passphrase or any readable content.
+- **Zero-trust data at rest.** Note titles, note contents, tags, folder names, and pinned and trashed states are all encrypted inside your browser using AES-256-GCM, with keys derived via PBKDF2-HMAC-SHA256 at 600,000 iterations using a random per-vault salt. The server receives only ciphertext. It never sees your master passphrase or any readable content.
 - **In-transit protection.** TLS over HTTPS encrypts every exchange on the network, on top of the payload encryption already applied in the browser.
 
 ---
@@ -115,13 +115,13 @@ LucID combines zero-trust client cryptography with transport-layer security:
 - **100% free and open source.** No paid tiers, no locked features, no tracking, no telemetry.
 - **Client-side E2EE.** Native Web Crypto API (`crypto.subtle`) encrypts your data locally before anything is transmitted.
 - **Live sync between tabs and devices.** A change saved anywhere shows in every other open tab and device the moment it lands, with no reload and no polling. A note changed in two places at once is merged line by line; only when both changed the same lines are you asked which version to keep, and nothing is lost meanwhile. See [Live sync](#live-sync).
-- **Off-site backup and restore.** Every save, still encrypted, is copied within seconds to a bucket you already have on S3-compatible storage (Cloudflare R2, AWS S3, Backblaze B2 and others), with the same history and retention as the server. Connect the bucket and restore any earlier state from inside the app; a new host gets the vault back from its lock screen, or with one command, `install.sh --restore`. See [Off-site backup](#off-site-backup).
+- **Off-site backup and restore.** Every save, still encrypted, is copied within seconds to a bucket you already have on S3-compatible storage (Cloudflare R2, AWS S3, Backblaze B2 and others), with the same history and retention as the server. Connect the bucket and restore any earlier state from inside the app, and see it working on the cloud badge; a new host gets the vault back from its lock screen, or with one command, `install.sh --restore`. See [Off-site backup](#off-site-backup).
 - **Multi-format in-browser document import engine.** 100% client-side RAM parsing and Markdown conversion for 12 document formats (`.md`, `.txt`, `.markdown`, `.docx`, `.doc`, `.pptx`, `.pdf`, `.html`, `.htm`, `.xml`, `.csv`, `.json`) prior to zero-trust AES-256-GCM vault encryption. Word, PowerPoint, PDF and CSV are converted by anydoc (WebAssembly, fetched from your own host only the first time it is needed), with the CSV separator and text encoding detected from the file itself. HTML is stripped of everything that could load something before it becomes a note, so opening an imported page fetches nothing. A post-import summary on the import glyph shows every file's outcome and can file the whole batch into any folder, or a new one, in one click.
 - **Eight standalone OKLCH themes.** Dusk Ember (dark), Amber Hour (twilight), Warm Linen (light), Dracula, and four Catppuccin palette flavors (Latte, Frappé, Macchiato, Mocha) grouped in a flyout menu with theme-adaptive scrollbars.
-- **Eight locally-served font sets.** Geist (default), IBM Plex, Source Code Pro, Inter, Monospace Terminal, Cascadia Code, Nunito, and Roboto Slab: 12 `@fontsource` packages served from host origin, zero external CDN requests.
+- **Eight locally-served font sets.** Geist + Geist Mono (default), IBM Plex Sans + IBM Plex Mono, Source Sans 3 + Source Code Pro, Inter + JetBrains Mono, Meslo / Inconsolata Terminal, Cascadia Code, Nunito, and Roboto Slab: 12 `@fontsource` packages served from host origin, zero external CDN requests.
 - **Full-text decrypted search.** Typing searches note titles, tags, and decrypted note contents simultaneously, with a flat-list dedicated search view.
 - **Print & PDF export.** Integrated print button renders note preview into a clean, un-styled printable layout for native browser Save-as-PDF without app chrome.
-- **Markdown & batch ZIP export.** Single-note `.md` Markdown download with UTF-8 BOM and zero-dependency folder batch `.zip` export.
+- **Markdown & batch ZIP export.** Single-note `.md` Markdown download and zero-dependency folder batch `.zip` export.
 - **Focus mode.** True fullscreen view hiding OS/browser chrome and side panels for distraction-free writing.
 - **Trash can recovery.** Soft-deletion for notes and folders with read-only trashed preview, drag-and-drop restore, or manual empty trash.
 - **Tag library & picker.** Vault-level tag library with toggleable tag picker menu for single or multi-tag assignment without typos.
@@ -136,20 +136,29 @@ LucID combines zero-trust client cryptography with transport-layer security:
 
 ## Empirical Production System Footprint
 
-Measured on the live production host (Ubuntu 26.04.1 LTS) by sampling the running stack every 5 seconds for 20 minutes: **240 samples**. Values are run averages with observed peaks, not a single-moment snapshot.
+Measured on 2026-12-10 on the reference host, a plain-Docker VPS (Ubuntu 26.04.1 LTS), by sampling the running stack every 5 seconds for 20 minutes: **240 samples**. Values are run averages with observed peaks, not a single-moment snapshot.
 
-**These are at-rest figures.** No browser session was open and no notes were read or written for the duration of the run, so the stack is doing what a self-hosted notes app does for the overwhelming majority of its uptime: sitting deployed, holding a TLS certificate, keeping a DNS record current, and waiting. That is the number that matters for a service you leave running on a VPS or a home server all year. Encryption and decryption happen in your browser, not on the server, so opening a vault costs your device CPU and costs the host almost nothing beyond serving a few static files.
+**At rest and busy, in the same run.** The host runs three LucID instances. Two sat at rest on 2.22.0: deployed, holding a TLS certificate, keeping a DNS record current, and waiting, which is what a self-hosted notes app does for most of its uptime. The third ran 2.23.0 through a deliberately busy session for all 20 minutes, driven over HTTPS through Caddy by two devices running the real app against one vault, which grew from 52 to 61 notes:
+
+- one device typing: a save every 2 seconds for a minute, then a 30-second pause, throughout;
+- the other device editing another note every 30 seconds, with both receiving each other's changes on their live streams;
+- a new note every 2 minutes, and one moved to the trash every 5 minutes;
+- a fresh device opening the app every 5 minutes: the page, its scripts and stylesheets, and the vault;
+- [off-site backup](#off-site-backup) to a Cloudflare R2 bucket, so every save was also copied off the host.
+
+The server accepted **530 saves**; **13** more were refused as stale while both devices wrote at once, merged and saved again, and none was lost. It delivered **1,058 changes** live and ran **408 off-site copies**, all of which succeeded, with nothing left to copy at the end. Encryption and decryption happen in the browser, so even this costs the host little.
 
 ### 1. Active Container Memory & CPU Usage
 
 | Component | Avg CPU % | Peak CPU % | Avg cgroup RAM | Peak cgroup RAM | Host Process RSS RAM | Status |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| Application Backend (`assarelius/lucid:latest`) | **0.09%** | **7.00%** | **21.51 MiB** | **21.84 MiB** | **73.30 MB** | `Up (healthy)` |
-| Caddy Reverse Proxy (`caddy:latest`) | **0.00%** | **0.33%** | **12.01 MiB** | **12.50 MiB** | **45.49 MB** | `Up` (no healthcheck) |
-| Dynamic DNS Updater (`qmcgaw/ddns-updater:latest`) | **0.16%** | **9.39%** | **6.09 MiB** | **9.14 MiB** | **17.40 MB** | `Up (healthy)` |
-| **Total Active Container Stack** | **0.25%** | | **39.61 MiB** | | **136.19 MB** | **All Running** |
+| Application Backend, at rest (`assarelius/lucid:latest`, 2.22.0) | **0.03%** | **6.24%** | **22.34 MiB** | **22.77 MiB** | **74.46 MB** | `Up (healthy)` |
+| Application Backend, busy session (2.23.0) | **2.65%** | **15.36%** | **51.85 MiB** | **59.43 MiB** | **109.08 MB** | `Up (healthy)` |
+| Caddy Reverse Proxy (`caddy:latest`), serving the busy session | **0.21%** | **3.28%** | **14.96 MiB** | **16.16 MiB** | **49.33 MB** | `Up` (no healthcheck) |
+| Dynamic DNS Updater (`qmcgaw/ddns-updater:latest`) | **0.19%** | **9.12%** | **6.03 MiB** | **9.31 MiB** | **17.04 MB** | `Up (healthy)` |
+| **Total, one install through the busy session** | **3.05%** | | **72.84 MiB** | | **175.45 MB** | **All Running** |
 
-The application backend's CPU peaks are its own healthcheck, which runs `wget` against `/health` once a minute: the peaks repeat every 60 seconds, and its request log shows no request reaching it during the run. Averaged over the whole run, checks included, it used **0.09% CPU**.
+CPU is a percentage of one core. At rest, the application backend's peaks are its own healthcheck, which runs `wget` against `/health` once a minute: they repeat every 60 seconds, and its request log shows no request reaching it during the run. Under the busy session its peaks are the saves themselves, each one recorded in the [vault history](#vault-history) and copied off-site.
 
 > Caddy carries no healthcheck deliberately. An HTTP probe against port 80 follows Caddy's automatic HTTPS redirect and then fails the TLS handshake against localhost, reporting `unhealthy` while Caddy is serving correctly, and the admin endpoint that would give a clean probe is switched off. See `SECURITY.md`.
 
@@ -157,13 +166,13 @@ The application backend's CPU peaks are its own healthcheck, which runs `wget` a
 
 | Process / Daemon | Avg Host RSS | Peak Host RSS | Role |
 | :--- | :--- | :--- | :--- |
-| `dockerd` | **107.71 MB** | 108.12 MB | Docker Engine System Daemon |
-| `containerd` | **53.82 MB** | 54.19 MB | Container Runtime Daemon |
-| `containerd-shim-runc-v2` | **69.80 MB** | 71.13 MB | Container Process Shims (one per container) |
-| `docker-proxy` | **41.64 MB** | 41.64 MB | Network Port Forwarding Proxy |
-| **Total Infrastructure Overhead** | **272.97 MB** | | Docker Engine Baseline |
+| `dockerd` | **111.59 MB** | 123.93 MB | Docker Engine System Daemon |
+| `containerd` | **55.10 MB** | 55.76 MB | Container Runtime Daemon |
+| `containerd-shim-runc-v2` | **71.15 MB** | 72.58 MB | Container Process Shims (one per container) |
+| `docker-proxy` | **40.61 MB** | 40.61 MB | Network Port Forwarding Proxy |
+| **Total Infrastructure Overhead** | **278.45 MB** | | Docker Engine Baseline |
 
-**Grand total, application stack plus Docker engine: 409.16 MB Host RSS.**
+**Grand total, one install through the busy session plus the Docker engine: 453.90 MB Host RSS.**
 
 > This host runs six containers: three LucID instances, Caddy, the DDNS updater and an unrelated web server. The shim and `docker-proxy` rows cover all six, so a single install's engine overhead is lower than shown.
 
@@ -173,15 +182,15 @@ The application backend's CPU peaks are its own healthcheck, which runs `wget` a
 
 | Asset | Size | Category |
 | :--- | :--- | :--- |
-| Application Deployment Directory | **180 KB** | Configuration & Local Storage |
-| Application Container Image (`assarelius/lucid:latest`) | **287 MB** on disk, **74.2 MB** compressed | Docker Container Image |
-| Caddy Reverse Proxy Image (`caddy:latest`) | **92 MB** on disk, **24.8 MB** compressed | Docker Container Image |
-| Dynamic DNS Updater Image (`qmcgaw/ddns-updater:latest`) | **19.6 MB** on disk, **5.54 MB** compressed | Docker Container Image |
-| TLS Certificate & ACME Config Cache (`lucid_caddy_data`, `lucid_caddy_config`) | **35.28 KB** | Named Docker Volumes |
+| Data directory after the busy session | **2.1 MB**: the vault, **198 KB** for 61 notes, and its history, **1.9 MB** for the 20 states retention keeps | Configuration & Local Storage |
+| Application Container Image (`assarelius/lucid`) | **288 MB** on disk, **71.2 MB** compressed | Docker Container Image |
+| Caddy Reverse Proxy Image (`caddy:latest`) | **92 MB** on disk, **23.6 MB** compressed | Docker Container Image |
+| Dynamic DNS Updater Image (`qmcgaw/ddns-updater:latest`) | **19.5 MB** on disk, **5.28 MB** compressed | Docker Container Image |
+| TLS Certificate & ACME Config Cache (`lucid_caddy_data`, `lucid_caddy_config`) | **35.27 KB** | Named Docker Volumes |
 | Container Writable Layers (3 × 4.1 kB) | **12.3 KB** | Overlay2 Diff Layers |
 | Build Cache | **0 B** | Docker Build Cache |
 
-> Measured on 2.21.0, before the vault history existed. From 2.22.0 the data directory also holds the [vault history](#vault-history) in `data/backups/`, which grows with what is edited and is capped by its retention.
+> The history grows with what is edited, not with time: twenty states of a busy session took 1.9 MB, and retention keeps at most about 150. The off-site bucket holds the same records.
 
 ---
 
@@ -199,10 +208,11 @@ sequenceDiagram
     participant Caddy as Caddy TLS Reverse Proxy (caddy:latest)
     participant Server as Express Backend (published host-loopback only)
     participant Storage as Encrypted Vault (data/store.json)
+    participant Bucket as Your S3 bucket (off-site backup)
 
     User->>Crypto: Master passphrase (never leaves the browser, never stored)
     Crypto->>Crypto: PBKDF2-SHA256, 600,000 iterations, random per-vault salt
-    Crypto->>Crypto: AES-256-GCM encrypt titles, bodies, tags, folder names, pinned flags
+    Crypto->>Crypto: AES-256-GCM encrypt titles, bodies, tags, folder names, pinned and trashed flags
     Crypto->>Crypto: HMAC-SHA256 write token from a second key derived from the passphrase
     Crypto->>Caddy: HTTPS request carrying ciphertext only
     Caddy->>Caddy: Automatic Let's Encrypt TLS provisioning
@@ -210,6 +220,7 @@ sequenceDiagram
     Server->>Server: Write refused (401) unless the token's SHA-256 matches the vault's
     Server->>Server: Write refused (412) if the vault changed since the browser read it, the browser merges and retries
     Server->>Storage: Atomic write, temp file then fsync then rename, the new state recorded in the vault history
+    Server->>Bucket: When connected, the new state copied off-site within seconds, still ciphertext
     Server-->>User: Every other open tab and device receives the changed records, still ciphertext, on its live stream
     Storage-->>User: On unlock, ciphertext is returned and decrypted in-browser
 ```
@@ -223,11 +234,14 @@ sequenceDiagram
 | Tags | Encrypted (AES-256-GCM) |
 | Folder names | Encrypted (AES-256-GCM) |
 | Pinned flags | Encrypted (AES-256-GCM) |
+| Trashed flags | Encrypted (AES-256-GCM) |
 | The other version of a note changed on the same lines in two places, until you choose | Encrypted (AES-256-GCM) |
 | Master passphrase | Never transmitted and never stored, anywhere |
-| Record IDs and timestamps | Plaintext. Randomly generated or timestamp-derived, so they describe nothing |
+| Record IDs and timestamps | Plaintext. IDs are random and describe nothing; timestamps say when a record was created and changed |
 | KDF parameters (salt, iterations) | Plaintext by design. A salt is not a secret and must be readable to derive your key |
 | Write-token hash | Plaintext SHA-256 of a passphrase-derived token. It authorises writes and cannot decrypt anything |
+| Off-site copies, in your bucket | The same ciphertext as the vault, plus a `vault.json` naming which vault they belong to |
+| Off-site storage keys (`.env`, `data/offsite.json`, `data/offsite.env`) | Plaintext on the host, the files LucID writes readable only by their owner. Never sent to a browser |
 
 ### Key derivation
 
@@ -241,19 +255,20 @@ While unlocked, the two non-extractable keys, one for encryption and one for wri
 
 ### Hardening
 
-- Rendered Markdown is sanitised with DOMPurify before display, and a strict Content-Security-Policy (`script-src 'self' 'wasm-unsafe-eval'`) blocks inline execution, so note content can never run code that could reach your key. `'wasm-unsafe-eval'` only lets the document converter's WebAssembly compile; `eval()` stays blocked.
+- Rendered Markdown is sanitised with DOMPurify before display, and a strict Content-Security-Policy (`script-src 'self' 'wasm-unsafe-eval'`, plus the hash of the one inline script, which sets the theme before the page paints) blocks every other inline script, so note content can never run code that could reach your key. `'wasm-unsafe-eval'` only lets the document converter's WebAssembly compile; `eval()` stays blocked.
 - Imported documents are converted in the browser. An HTML page is parsed inertly and stripped of images, media, frames, embeds, stylesheets, forms and every attribute that carries an address before it becomes a note, so opening an imported page makes the browser fetch nothing.
 - No third-party CDNs. All runtime libraries are vendored and version-pinned, so no external host can inject code into the app origin.
-- Authenticated writes. Every vault write must carry the token derived from your passphrase; the server stores only its hash and refuses anything else, so knowing the address is not enough to change or empty a vault. Cross-origin writes are rejected as well, and services bind to loopback so Caddy is the only route in. Reading the encrypted vault is not authenticated.
+- Authenticated writes. Every vault write must carry the token derived from your passphrase; the server stores only its hash and refuses anything else, so knowing the address is not enough to change or empty a vault. Connecting off-site storage, listing the saved states and restoring one need the same token. Cross-origin writes are rejected as well, and services bind to loopback so Caddy is the only route in. Reading the encrypted vault is not authenticated.
 - Writes are atomic. The vault is written to a temporary file, fsynced, then renamed, so an interrupted write cannot truncate it. A vault file that cannot be parsed is preserved rather than replaced.
 - Writes are reversible. Every state of the vault is recorded in the [vault history](#vault-history), with generational retention, and can be copied off the host to a bucket you own ([off-site backup](#off-site-backup)).
 - Stale writes are refused, never applied. Every write names the vault state it was built on (`If-Match` carrying the `ETag` the browser read). If the vault changed in between, through another tab, another device or a restore, the server refuses the write with `412`; the browser then merges both sides record by record, and a note changed on both sides line by line, and saves again. A write that names no state is refused with `428`. A save sends only the records it changed, and a change list can only add, change or remove the records it names: it can never drop a record its writer did not know about.
 
 ### What the server logs
 
-One line per API request on stdout (`docker logs lucid-app`): timestamp, method, path, status and duration. A vault write additionally records how many notes, folders and tags it carried (for a change list, `notes=+1/-0`: records changed or added, and removed, per list, with `tags=same` when the tag library was not sent), the newest `updatedAt` among them, and whether the vault history recorded the new state (`history=ok`, `failed`, or `off` when history is disabled). A live stream (`GET /api/events`) is logged once, when it closes, with how many changes it delivered. Off-site backup logs one line per copy run that moved anything (`off-site backup ok: …`) and one per failure (`off-site backup FAILED: …`, with when it retries), and connecting storage, disconnecting it and restoring a state log one line each, naming the bucket or the revision. Nothing else is read from the body, and no note title, body, tag or folder name can appear in the log, because they are ciphertext by the time they reach the server. The log exists so that "I came back and my changes were gone" can be traced to a client that never wrote, a server that refused, or a write that carried older content than the one before it.
+One line per API request on stdout (`docker logs lucid-app`): timestamp, method, path, status and duration. A vault write additionally records how many notes, folders and tags it carried (for a change list, `notes=+1/-0`: records changed or added, and removed, per list, with `tags=same` when the tag library was not sent), the newest `updatedAt` among them, and whether the vault history recorded the new state (`history=ok`, `failed`, or `off` when history is disabled). A live stream (`GET /api/events`) is logged once, when it closes, with how many changes it delivered. Off-site backup logs one line per copy run that moved anything (`off-site backup ok: …`) and one per failure (`off-site backup FAILED: …`, with when it retries), and connecting storage, disconnecting it and restoring a state log one line each, naming the bucket or the revision. A storage test that fails logs the provider's full answer (`off-site storage not connected: …`), never a key. Nothing else is read from a vault write's body, and no note title, body, tag or folder name can appear in the log, because they are ciphertext by the time they reach the server. The log exists so that "I came back and my changes were gone" can be traced to a client that never wrote, a server that refused, or a write that carried older content than the one before it.
 
-> **Recovery:** there is no backdoor and no reset. If you lose your master passphrase your notes are unrecoverable. That is the direct consequence of true zero-knowledge encryption.
+> **Recovery:** there is no backdoor and no reset. If you lose your master passphrase your notes are unrecoverable. That is the direct consequence of true zero-knowledge encryption. Backups do not change this: they hold the same ciphertext and need the same passphrase.
+>
 > **Note:** LucID's cryptography has not been independently audited. See [SECURITY.md](SECURITY.md) for the full threat model and for how to report a vulnerability.
 
 ---
@@ -342,6 +357,11 @@ services:
       - BACKUP_S3_SECRET_ACCESS_KEY=${BACKUP_S3_SECRET_ACCESS_KEY:-}
       - BACKUP_S3_REGION=${BACKUP_S3_REGION:-}
       - BACKUP_S3_PREFIX=${BACKUP_S3_PREFIX:-}
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
 
   caddy:
     image: caddy:latest
@@ -373,20 +393,24 @@ volumes:
   caddy_config:
 ```
 
+It needs three files next to it, which the installer writes: the `Caddyfile` from this repository, `.env` with `DOMAIN_NAME` set to your domain (plus any `BACKUP_S3_` values), and `ddns-data/config.json` for DDNS Updater. To run it by hand, download the `Caddyfile` first: without it, Docker creates a folder by that name and Caddy cannot start. Drop the `ddns-updater` service if your address never changes.
+
 ---
 
 ### Option 3: Docker CLI
 
 ```bash
+mkdir -p data
 docker run -d \
   --name lucid \
+  --user "$(id -u):$(id -g)" \
   -p 127.0.0.1:58243:3000 \
   -v $(pwd)/data:/app/data \
   --restart unless-stopped \
   assarelius/lucid:latest
 ```
 
-Bound to loopback so the API is reachable only through the TLS reverse proxy you put in front of it. Vault writes require the passphrase-derived write token; reading the encrypted vault does not. Remember that Web Crypto requires HTTPS.
+Create `data` first and run the app as your own user, as the compose file does: a folder Docker creates for you is owned by root, and the app could not write its vault there. Bound to loopback so the API is reachable only through the TLS reverse proxy you put in front of it. Vault writes require the passphrase-derived write token; reading the encrypted vault does not. Remember that Web Crypto requires HTTPS.
 
 ---
 
@@ -399,7 +423,7 @@ npm ci --omit=dev
 npm start
 ```
 
-Set `DATA_DIR` to keep the vault outside the repository, for example `DATA_DIR=/var/lib/lucid npm start`.
+Use Node.js 24 LTS, the version the container image runs. Set `DATA_DIR` to keep the vault outside the repository, for example `DATA_DIR=/var/lib/lucid npm start`.
 
 ---
 
@@ -424,7 +448,7 @@ Set `DATA_DIR` to keep the vault outside the repository, for example `DATA_DIR=/
 
 ### Vault history
 
-Every state the vault has been in is recorded under `data/backups/`, so a save that went wrong, from a client bug, a stale tab or a mistaken bulk delete, can be undone. Each note, folder and tag is stored once in `objects/`, named by the SHA-256 of its content, and each state is a small manifest in `manifests/` listing the objects it is made of, so a state costs only what changed. `data/store.json` stays the live vault in the same format as always, so older releases and any backup tool already pointed at it keep working. Everything in the history is the same ciphertext as the vault, needs the same passphrase, and is served by no endpoint.
+Every state the vault has been in is recorded under `data/backups/`, so a save that went wrong, from a client bug, a stale tab or a mistaken bulk delete, can be undone. Each note, folder and tag is stored once in `objects/`, named by the SHA-256 of its content, and each state is a small manifest in `manifests/` listing the objects it is made of, so a state costs only what changed. `data/store.json` stays the live vault in the same format as always, so older releases and any backup tool already pointed at it keep working. Everything in the history is the same ciphertext as the vault and needs the same passphrase. No endpoint serves its records: the app's restore list shows each state's time and counts, to whoever holds the vault's write key.
 
 The newest 20 states are always kept. As states age, the newest per hour is kept for 48 hours, per day for 30 days and per week for 52 weeks, and the live state is never removed. A stored record that no kept state needs is deleted, and nothing else in the directory is touched. Because only changed records are stored, the history grows with what you edit rather than with the size of the vault, and retention caps it at about 150 states. To keep it off this disk, set `BACKUP_DIR` to another disk, a NAS or any mount that leaves the machine. A history failure never blocks a save; it shows as `history=failed` on the request log line, in the in-app server panel or in `docker logs`.
 
@@ -484,7 +508,7 @@ A vault is kilobytes to a few megabytes, and a save uploads one or two small obj
 
 ### Live sync
 
-Every unlocked LucID tab you can see holds one open connection to the server (`GET /api/events`, Server-Sent Events). Nothing is sent on it until the vault changes: when any tab or device saves, the server sends every other open tab the records that changed, still encrypted, the moment the save lands, and each tab decrypts and merges them into what it shows. Nothing polls. A hidden tab lets go of its connection and catches up in one step when you show it again; a tab whose connection dropped (sleep, a network change, a server restart) reconnects by itself and does the same. Catching up uses the [vault history](#vault-history), so with history off, or after more changes than it keeps, the tab reads the whole vault once instead.
+Every unlocked LucID tab you can see holds one open connection to the server (`GET /api/events`, Server-Sent Events). Apart from the off-site backup status, sent when it opens and whenever it changes, nothing is sent on it until the vault changes: when any tab or device saves, the server sends every other open tab the records that changed, still encrypted, the moment the save lands, and each tab decrypts and merges them into what it shows. Nothing polls. A hidden tab lets go of its connection and catches up in one step when you show it again; a tab whose connection dropped (sleep, a network change, a server restart) reconnects by itself and does the same. Catching up uses the [vault history](#vault-history), so with history off, or after more changes than it keeps, the tab reads the whole vault once instead.
 
 A note changed in two places at the same time is merged line by line, the way version control merges a file: different lines from each side all land in the one note. Only when both sides changed the same lines differently does LucID keep your text and carry the other version with the note, encrypted, with a bar above the editor to **Show the other version**, **Use the other version** or **Keep mine**. The choice follows the note to every device until it is made.
 
@@ -527,18 +551,18 @@ Nothing needs configuring. The bundled Caddy passes the stream through as it is.
 - [x] Dynamic auto-lock posture indicator (keyhole / shield / X eviction warning) (`v2.6.0`).
 - [x] 8 Standalone OKLCH themes including Dracula & Catppuccin palette (Latte, Frappé, Macchiato, Mocha) (`v2.7.0`).
 - [x] **PDF export.** In-browser print engine and formatted PDF generator (`v2.6.0`).
-- [x] **UTF-8 BOM Markdown & batch ZIP export.** Single note `.md` download with UTF-8 BOM and zero-dependency folder batch `.zip` export (`v2.8.0`).
+- [x] **Markdown & batch ZIP export.** Single note `.md` download and zero-dependency folder batch `.zip` export (`v2.8.0`).
 - [x] Interactive dual-zone font size stepper (`lin-computing`) with 4 relational `rem` scale presets (`v2.10.0`).
 - [x] Dynamic context menu viewport collision detection with automatic upward flipping (`v2.10.0`).
 - [x] Bi-directional synchronized scrolling & cursor line auto-tracking between Editor and Preview (`v2.11.0`).
 - [x] Right-click editor formatting context menu, clipboard actions, and cross-platform formatting shortcuts (`v2.12.0`).
 
-### Phase 3: Export and vault backup mechanics (under consideration)
+### Phase 3: Export and vault backup mechanics (in progress)
 
-- [x] **Server-side vault history.** Every state of the vault is recorded in a content-addressed store with generational retention, at a path of your choice, restorable from the command line (`v2.22.0`).
+- [x] **Server-side vault history.** Every state of the vault is recorded in a content-addressed store with generational retention, at a path of your choice, restorable from the command line (`v2.22.0`) and in the app (`v2.23.0`).
 - [x] **Live sync between tabs and devices.** Changes stream to every open tab as they are saved, saves send only what changed, and a note changed in two places merges line by line (`v2.22.0`).
-- [x] **Off-site backup and restore.** Every state of the vault copied to an S3-compatible bucket you own (Cloudflare R2, AWS S3, Backblaze B2 and others), and a new host restored from it with `install.sh --restore` (`v2.23.0`).
-- [ ] **Encrypted vault backup and restore (`.lucid`).** Export full encrypted vault backups for personal cloud storage such as Nextcloud, S3, Dropbox, or a NAS, with in-browser restore.
+- [x] **Off-site backup and restore.** Every state of the vault copied to an S3-compatible bucket you own (Cloudflare R2, AWS S3, Backblaze B2 and others), connected and restored in the app, and a new host restored from it on its lock screen or with `install.sh --restore` (`v2.23.0`).
+- [ ] **Encrypted vault export and import (`.lucid`).** The whole encrypted vault as one file, to keep anywhere (a USB stick, Nextcloud, Dropbox, a NAS), and restored from that file in the browser.
 - [ ] **Word Document Export (`.doc` / `.docx`).** In-browser Markdown-to-Word conversion using `marked.js` HTML output wrapped in Microsoft Office MIME headers for direct `.doc` download, preserving LucID's zero-trust E2EE boundary.
 - [x] **In-Browser Document & Migration Import Engine (`.doc`, `.docx`, `.pptx`, `.pdf`, `.html`, `.xml`, `.csv`, `.json`).** 100% client-side conversion into Markdown before client-side encryption: Word, PowerPoint, PDF and CSV by anydoc, HTML by turndown, XML and JSON in-house (`v2.15.0`, rebuilt in `v2.21.0`).
 - [ ] **Zero-Trust Ephemeral Note Sharing.** Encrypt individual notes in-browser using temporary fragment keys (`#key`) for secure public sharing without giving the server decryption access.
@@ -570,10 +594,11 @@ LucID is built on excellent open-source work:
 - [DOMPurify](https://github.com/cure53/DOMPurify) by [Cure53](https://cure53.de/) for HTML sanitisation.
 - [marked](https://github.com/markedjs/marked) for Markdown parsing.
 - [turndown](https://github.com/mixmark-io/turndown) by [@mixmark-io](https://github.com/mixmark-io) for HTML-to-Markdown conversion.
-- [turndown-plugin-gfm](https://github.com/laurent22/joplin-turndown-plugin-gfm) by [@laurent22](https://github.com/laurent22) (Joplin) for HTML table conversion.
+- [turndown-plugin-gfm](https://github.com/laurent22/joplin-turndown-plugin-gfm) by [@laurent22](https://github.com/laurent22) (Joplin) for tables, strikethrough and task lists in HTML conversion.
 - [anydoc](https://github.com/firecrawl/anydoc) by [Firecrawl](https://github.com/firecrawl) for in-browser Word, PowerPoint, PDF and CSV conversion.
 - [highlight.js](https://github.com/highlightjs/highlight.js) for syntax highlighting.
 - [Blade Iconsax](https://github.com/saade/blade-iconsax) by [@saade](https://github.com/saade) for the Iconsax Linear vector UI icons.
+- [Fontsource](https://fontsource.org/) for the self-hostable packages of the eight font sets, and the designers of those typefaces.
 - [Caddy](https://github.com/caddyserver/caddy) for zero-touch Let's Encrypt TLS provisioning.
 - [DDNS Updater](https://github.com/qdm12/ddns-updater) by [@qmcgaw](https://github.com/qmcgaw) for automated multi-provider dynamic DNS syncing.
 
