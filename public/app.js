@@ -81,6 +81,10 @@ const ICONS = {
   // corner opened for its arrows.
   driver2: `<svg class="icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M6 6.25v2M10 6.25v2M9 22h6c5 0 7-2 7-7V9c0-5-2-7-7-7H9C4 2 2 4 2 9v6c0 5 2 7 7 7zM6 16v2M10 16v2M14 7.25h4M14 17h4M2 12h20"/></svg>`,
   driverRefresh: `<svg class="icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M6 6.25v2M22 12V9c0-5-2-7-7-7H9C4 2 2 4 2 9v6c0 5 2 7 7 7h3M10 6.25v2M6 16v2M10 16v2M14 7.25h4M2 12h20"/><path d="M21.56 20.33a3.24 3.24 0 01-2.81 1.62c-1.79 0-2.89-1.8-2.89-1.8m.07-3.06c.56-.98 1.61-1.63 2.82-1.63 2.17 0 3.25 1.8 3.25 1.8m0-2.01v2h-2m-2.14 2.89h-2V22"/></svg>`,
+  // The passphrase field's reveal pair (inline in index.html), for the fields the
+  // app builds: the secret access key on the lock screen.
+  eye: `<svg class="icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M15.58 12c0 1.98-1.6 3.58-3.58 3.58S8.42 13.98 8.42 12s1.6-3.58 3.58-3.58 3.58 1.6 3.58 3.58z"/><path d="M12 20.27c3.53 0 6.82-2.08 9.11-5.68.9-1.41.9-3.78 0-5.19-2.29-3.6-5.58-5.68-9.11-5.68-3.53 0-6.82 2.08-9.11 5.68-.9 1.41-.9 3.78 0 5.19 2.29 3.6 5.58 5.68 9.11 5.68z"/></svg>`,
+  eyeSlash: `<svg class="icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M14.53 9.47l-5.06 5.06a3.576 3.576 0 115.06-5.06z"/><path d="M17.82 5.77C16.07 4.45 14.07 3.73 12 3.73c-3.53 0-6.82 2.08-9.11 5.68-.9 1.41-.9 3.78 0 5.19.79 1.24 1.71 2.31 2.71 3.17M8.42 19.53c1.14.48 2.35.74 3.58.74 3.53 0 6.82-2.08 9.11-5.68.9-1.41.9-3.78 0-5.19-.33-.52-.69-1.01-1.06-1.47M15.51 12.7a3.565 3.565 0 01-2.82 2.82M9.47 14.53L2 22M22 2l-7.47 7.47"/></svg>`,
   printer: `<svg class="icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M7.25 7h9.5V5c0-2-.75-3-3-3h-3.5c-2.25 0-3 1-3 3v2zM16 15v4c0 2-1 3-3 3h-2c-2 0-3-1-3-3v-4h8z"/><path d="M21 10v5c0 2-1 3-3 3h-2v-3H8v3H6c-2 0-3-1-3-3v-5c0-2 1-3 3-3h12c2 0 3 1 3 3zM17 15H7M7 11h3"/></svg>`,
   box: `<svg class="icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M3.17 7.44L12 12.55l8.77-5.08M12 21.61v-9.07"/><path d="M9.93 2.48L4.59 5.45c-1.21.67-2.2 2.35-2.2 3.73v5.65c0 1.38.99 3.06 2.2 3.73l5.34 2.97c1.14.63 3.01.63 4.15 0l5.34-2.97c1.21-.67 2.2-2.35 2.2-3.73V9.18c0-1.38-.99-3.06-2.2-3.73l-5.34-2.97c-1.15-.64-3.01-.64-4.15 0z"/><path d="M17 13.24V9.58L7.51 4.1"/></svg>`,
   computing: `<svg class="icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M21.97 15V9c0-5-2-7-7-7h-6c-5 0-7 2-7 7v6c0 5 2 7 7 7h6c5 0 7-2 7-7zM19.72 3.25L3.27 19.7"/><path d="M16.06 18v-5M18.5 15.5h-5M10.5 7.5h-5"/></svg>`,
@@ -465,12 +469,20 @@ function buildOffsiteFields(target, preset) {
   return { fields, values };
 }
 
-// States are often seconds apart, so their times carry the seconds.
+// States are often seconds apart, so their times carry the seconds. The year is
+// left out when it is this year's, so a row fits on one line.
 function formatStateTime(iso) {
   const d = new Date(iso);
-  return Number.isNaN(d.getTime())
-    ? ""
-    : d.toLocaleString(undefined, { dateStyle: "medium", timeStyle: "medium" });
+  if (Number.isNaN(d.getTime())) return "";
+  if (d.getFullYear() !== new Date().getFullYear())
+    return d.toLocaleString(undefined, { dateStyle: "medium", timeStyle: "medium" });
+  return d.toLocaleString(undefined, {
+    day: "numeric",
+    month: "short",
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+  });
 }
 
 // A state from before the vault was set up: the starter notes. Listed, never
@@ -501,6 +513,8 @@ function buildBackupStateRow(s, where, onPick) {
     span.textContent = text;
     row.appendChild(span);
   }
+  // A narrow list cuts the detail short; the tooltip carries all of it.
+  row.title = parts.map((p) => p[1]).join(" · ");
   if (onPick) {
     row.type = "button";
     row.addEventListener("click", onPick);
@@ -1234,20 +1248,27 @@ function refreshLockGate() {
 // passphrase fields.
 let lockRestoring = false;
 
+// The lock card's one status line: where you are, or what went wrong. One line,
+// ever (cut short with the whole text in its tooltip), so the card never grows.
+function setLockStatus(icon, text, bad) {
+  const statusIcon = document.getElementById("lock-status-icon");
+  const statusText = document.getElementById("lock-status-text");
+  const lockStatus = document.getElementById("lock-status");
+  if (statusIcon) statusIcon.innerHTML = ICONS[icon] || "";
+  if (statusText) statusText.textContent = text;
+  if (lockStatus) {
+    lockStatus.classList.toggle("bad", !!bad);
+    lockStatus.title = text;
+  }
+}
+const LOCK_RESTORE_STATUS = ["driverRefresh", "Restore your vault from a backup"];
+
 function updateLockScreenUI() {
   const lockInputs = document.getElementById("lock-inputs");
   const lockConfirmInput = document.getElementById("lock-passphrase-confirm");
   const lockBtn = document.getElementById("lock-unlock-btn");
   const lockFooter = document.getElementById("lock-footer");
-  const statusIcon = document.getElementById("lock-status-icon");
-  const statusText = document.getElementById("lock-status-text");
-  const lockStatus = document.getElementById("lock-status");
-
-  const setStatus = (icon, text, bad) => {
-    if (statusIcon) statusIcon.innerHTML = ICONS[icon] || "";
-    if (statusText) statusText.textContent = text;
-    if (lockStatus) lockStatus.classList.toggle("bad", !!bad);
-  };
+  const setStatus = setLockStatus;
 
   // Restoring from a backup is a first-run choice: a vault that exists, or a
   // server that does not answer, ends it.
@@ -1284,8 +1305,7 @@ function updateLockScreenUI() {
     if (lockCard) lockCard.classList.add("is-onboarding");
     // First run: the footer's warning belongs here, where the irreversible
     // choice is actually made.
-    if (lockRestoring)
-      setStatus("driverRefresh", "Restore your vault from a backup", false);
+    if (lockRestoring) setStatus(...LOCK_RESTORE_STATUS, false);
     else
       setStatus(
         "passwordCheck",
@@ -6287,44 +6307,58 @@ document.addEventListener("DOMContentLoaded", async () => {
   // settings the vault was backed up with, tested by the server before it keeps
   // them. Then the bucket's states, newest first. The one chosen becomes the
   // vault, and the card asks for that vault's passphrase.
+  //
+  // All of it happens inside the first-run frame (.lock-stage): the restore view
+  // lies over the space the passphrase fields, message row, button and warning
+  // keep, so the card never changes size or moves. Progress and failures go to
+  // the status line, as everything else on this card does.
   const lockRestore = document.getElementById("lock-restore");
   const lockRestoreToggle = document.getElementById("lock-restore-toggle");
-  const restoreFromBucket = async (s, list, result) => {
+  const restoreStatus = (text, bad) =>
+    setLockStatus(LOCK_RESTORE_STATUS[0], text || LOCK_RESTORE_STATUS[1], !!bad);
+  const restoreFromBucket = async (s, list) => {
     for (const b of list.querySelectorAll("button")) b.disabled = true;
-    showBackupResult(result, `Restoring revision ${s.rev}…`, "");
+    restoreStatus(`Restoring revision ${s.rev}…`);
     try {
       await backupRequest("POST", "api/backup/restore", { from: "offsite", rev: s.rev });
       lockRestoring = false;
       await fetchStore(); // the vault exists now: the card turns to unlocking it
-      const statusText = document.getElementById("lock-status-text");
-      if (statusText && state.authVerifier)
-        statusText.textContent = "Vault restored: enter its passphrase";
+      if (state.authVerifier) setLockStatus("lock", "Vault restored: enter its passphrase", false);
       if (lockInput) lockInput.focus();
     } catch (err) {
-      showBackupResult(result, err.message, "error");
+      restoreStatus(err.message, true);
       for (const b of list.querySelectorAll("button")) b.disabled = false;
     }
   };
-  // The bucket's states, newest first, under one line naming the bucket. Every
-  // one is in the bucket, so the rows do not say where.
-  const lockRestoreList = (target, result) => {
+  // The bucket's states, newest first, in a list of fixed height that scrolls:
+  // three states or three hundred, the card stays as it is. The line above names
+  // the bucket, and its storage glyph goes back to the form.
+  const lockRestoreList = (target) => {
     const view = document.createElement("div");
-    view.className = "backup-form";
-    const where = document.createElement("p");
-    where.className = "backup-note";
+    view.className = "lock-restore-list";
+    const head = document.createElement("div");
+    head.className = "lock-restore-where";
+    const where = document.createElement("span");
     where.textContent = offsiteWhere(target);
-    const list = document.createElement("div");
-    list.className = "backup-state-list";
-    list.textContent = "Reading backups…";
-    view.append(where, result, list);
+    where.title = `Bucket ${target.bucket}, folder ${target.prefix}/, at ${target.endpoint}`;
+    head.appendChild(where);
     if (target.source !== "installer") {
       const other = document.createElement("button");
       other.type = "button";
-      other.className = "lock-alt-btn";
-      other.textContent = "Use other storage";
-      other.addEventListener("click", () => renderLockRestore(true));
-      view.appendChild(other);
+      other.className = "icon-btn";
+      other.title = "Use other storage";
+      other.setAttribute("aria-label", "Use other storage");
+      other.innerHTML = ICONS.driver2;
+      other.addEventListener("click", () => {
+        restoreStatus();
+        renderLockRestore(true);
+      });
+      head.appendChild(other);
     }
+    const list = document.createElement("div");
+    list.className = "backup-state-list";
+    list.textContent = "Reading backups…";
+    view.append(head, list);
     backupRequest("GET", "api/backup/states")
       .then((data) => {
         list.textContent = "";
@@ -6335,39 +6369,142 @@ document.addEventListener("DOMContentLoaded", async () => {
           list.appendChild(
             s.unclaimed
               ? buildBackupStateRow(s, UNCLAIMED_STATE)
-              : buildBackupStateRow(s, "", () => restoreFromBucket(s, list, result)),
+              : buildBackupStateRow(s, "", () => restoreFromBucket(s, list)),
           );
         const newest = list.querySelector("button");
         if (newest) newest.focus();
       })
       .catch((err) => {
         list.textContent = "";
-        showBackupResult(result, err.message, "error");
+        restoreStatus(err.message, true);
       });
     return view;
   };
-  // Where the backups are: the fields, filled from data/offsite.env when the
-  // host's owner left the settings there, so finding them is one press.
-  const lockRestoreForm = (target, preset, result) => {
+  // The storage form, read top to bottom inside the first-run frame: two rows of
+  // fields where the passphrase fields are, the settings most never need (region,
+  // folder) folded into one line under them, then Find Backups. The chevron opens
+  // that line into their two fields in the same space, so the button never moves.
+  // Fields carry the card's own style: centred, the placeholder as their label.
+  // Filled from data/offsite.env when the host's owner left the settings there, so
+  // finding the backups is one press.
+  const LOCK_STORAGE_ROWS = [
+    ["endpoint", "bucket"],
+    ["accessKeyId", "secretAccessKey"],
+  ];
+  const LOCK_STORAGE_MORE = ["region", "prefix"];
+  const LOCK_STORAGE_WIDE = new Set(["endpoint"]); // twice its neighbour's width
+  const OFFSITE_FIELD = Object.fromEntries(OFFSITE_FIELDS.map((f) => [f.name, f]));
+  const lockRestoreForm = (target, preset) => {
     const view = document.createElement("form");
-    view.className = "backup-form";
+    view.className = "lock-restore-form";
     view.noValidate = true; // the server tests the settings and says what is wrong
-    const { fields, values } = buildOffsiteFields(target, preset);
+    const inputs = {};
+    const field = (name) => {
+      const f = OFFSITE_FIELD[name];
+      const input = document.createElement("input");
+      input.id = "offsite-" + name;
+      input.className = "lock-input" + (LOCK_STORAGE_WIDE.has(name) ? " is-wide" : "");
+      input.type = f.type || "text";
+      input.autocomplete = f.type === "password" ? "new-password" : "off";
+      input.spellcheck = false;
+      input.setAttribute("aria-label", f.label);
+      if (f.secret) {
+        input.placeholder = target
+          ? "Unchanged"
+          : preset && preset.keys[name]
+            ? `From ${preset.file}`
+            : f.label;
+      } else {
+        input.placeholder = f.label;
+        input.value = (target ? f.from(target) : preset && preset.values[name]) || "";
+      }
+      inputs[name] = input;
+      if (f.type !== "password") return input;
+      // The secret gets the passphrase field's reveal eye.
+      const wrap = document.createElement("div");
+      wrap.className = "lock-input-wrap has-reveal";
+      const reveal = document.createElement("button");
+      reveal.type = "button";
+      reveal.className = "lock-reveal";
+      reveal.innerHTML = `<span class="icon-eye">${ICONS.eye}</span><span class="icon-eye-slash">${ICONS.eyeSlash}</span>`;
+      const label = (shown) => {
+        const text = shown ? "Hide secret" : "Show secret";
+        reveal.title = text;
+        reveal.setAttribute("aria-label", text);
+      };
+      label(false);
+      reveal.addEventListener("click", () => {
+        const show = input.type === "password";
+        input.type = show ? "text" : "password";
+        reveal.classList.toggle("revealed", show);
+        label(show);
+        input.focus();
+      });
+      wrap.append(input, reveal);
+      return wrap;
+    };
+    const row = (names) => {
+      const r = document.createElement("div");
+      r.className = "lock-row";
+      for (const name of names) r.appendChild(field(name));
+      return r;
+    };
+    const group = document.createElement("div");
+    group.className = "lock-inputs-group";
+    for (const names of LOCK_STORAGE_ROWS) group.appendChild(row(names));
+    const slot = document.createElement("div");
+    slot.className = "lock-msg-slot";
     const submit = document.createElement("button");
     submit.type = "submit";
     submit.className = "lock-btn";
     submit.textContent = "Find Backups";
-    view.append(fields, submit, result);
+    // The optional settings: one quiet line saying what they are now, and in its
+    // place, once opened, their two fields.
+    const more = document.createElement("div");
+    more.className = "lock-restore-more";
+    const toggle = document.createElement("button");
+    toggle.type = "button";
+    toggle.className = "lock-more-toggle";
+    const summary = document.createElement("span");
+    const moreRow = row(LOCK_STORAGE_MORE);
+    const describe = () => {
+      summary.textContent = `Region ${inputs.region.value.trim() || "auto"} · Folder ${inputs.prefix.value.trim() || "lucid"}`;
+    };
+    const setOpen = (open) => {
+      more.classList.toggle("is-open", open);
+      toggle.innerHTML = open ? ICONS.chevronOpen : ICONS.chevron;
+      toggle.appendChild(summary);
+      toggle.setAttribute("aria-expanded", String(open));
+      const text = open ? "Hide region and folder" : "Change region or folder";
+      toggle.title = text;
+      toggle.setAttribute("aria-label", text);
+      describe();
+    };
+    toggle.addEventListener("click", () => {
+      const open = !more.classList.contains("is-open");
+      setOpen(open);
+      if (open) inputs.region.focus();
+    });
+    setOpen(false);
+    more.append(toggle, moreRow);
+    view.append(group, more, slot, submit);
+    // A new attempt starts clean: typing clears the last failure from the status line.
+    view.addEventListener("input", () => {
+      describe();
+      restoreStatus();
+    });
     view.addEventListener("submit", async (e) => {
       e.preventDefault();
       submit.disabled = true;
       submit.textContent = "Testing…";
-      showBackupResult(result, "", "");
+      restoreStatus();
       try {
-        await backupRequest("POST", "api/backup/target", values());
+        const values = {};
+        for (const [name, input] of Object.entries(inputs)) values[name] = input.value.trim();
+        await backupRequest("POST", "api/backup/target", values);
         renderLockRestore();
       } catch (err) {
-        showBackupResult(result, err.message, "error");
+        restoreStatus(err.message, true);
         submit.disabled = false;
         submit.textContent = "Find Backups";
       }
@@ -6376,25 +6513,30 @@ document.addEventListener("DOMContentLoaded", async () => {
   };
   async function renderLockRestore(otherStorage) {
     if (!lockRestore) return;
-    const result = document.createElement("p");
-    result.className = "backup-result";
-    result.setAttribute("role", "status");
     let offsite = null;
     try {
       offsite = (await backupRequest("GET", "api/backup")).offsite;
     } catch (err) {
-      showBackupResult(result, err.message, "error");
+      restoreStatus(err.message, true);
     }
     const target = offsite && offsite.target;
     const listing = target && offsite.configured && !otherStorage;
     const formTarget = target && target.source !== "installer" ? target : null;
     const preset = listing || formTarget ? null : await loadOffsitePreset();
     lockRestore.textContent = "";
-    lockRestore.appendChild(
-      listing ? lockRestoreList(target, result) : lockRestoreForm(formTarget, preset, result),
-    );
-    const first = lockRestore.querySelector("input");
-    if (first) first.focus();
+    lockRestore.appendChild(listing ? lockRestoreList(target) : lockRestoreForm(formTarget, preset));
+    if (listing) return; // the list focuses its newest state when it arrives
+    // Everything already filled in from offsite.env: Enter is the one press.
+    const ready =
+      preset &&
+      preset.values.endpoint &&
+      preset.values.bucket &&
+      preset.keys.accessKeyId &&
+      preset.keys.secretAccessKey;
+    const focus = ready
+      ? lockRestore.querySelector("button[type=submit]")
+      : lockRestore.querySelector("input");
+    if (focus) focus.focus();
   }
   if (lockRestoreToggle) {
     lockRestoreToggle.addEventListener("click", () => {

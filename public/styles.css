@@ -1576,6 +1576,10 @@ select:focus-visible,
   grid-template-columns: max-content max-content 1fr;
   align-items: baseline;
   font-size: var(--text-xs);
+  /* A state you can pick is a button and the one you cannot is a div: the same
+     font and line height make every row one height. */
+  font-family: inherit;
+  line-height: 1.5;
   /* Every digit one width, so revision numbers and times line up row to row. */
   font-variant-numeric: tabular-nums;
 }
@@ -2740,6 +2744,17 @@ select:focus-visible,
   height: 0.875rem;
   color: inherit;
 }
+/* One line, ever: a long status (a storage failure naming its endpoint) is cut
+   short, with the whole text in the tooltip, rather than growing the card. */
+.lock-status {
+  max-width: 100%;
+}
+.lock-status-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .lock-status.bad {
   color: var(--danger);
 }
@@ -2907,23 +2922,134 @@ select:focus-visible,
   color: var(--text-muted);
   line-height: 1.5;
 }
-/* First run, restoring instead of starting fresh: the passphrase fields, their
-   message row, the button and the warning step aside for the backups. */
-.lock-card.is-restoring > .lock-inputs-group,
-.lock-card.is-restoring > .lock-msg-slot,
-.lock-card.is-restoring > .lock-btn,
-.lock-card.is-restoring > .lock-footer {
-  display: none;
+/* The first-run frame: fields, message row, button and warning. Restoring from a
+   backup happens inside it. Those elements keep their space, invisibly, and the
+   restore view lies over exactly that space, so the card is one height in every
+   first-run state and never moves under the cursor. */
+.lock-stage {
+  position: relative;
+}
+.lock-card.is-restoring .lock-stage > .lock-inputs-group,
+.lock-card.is-restoring .lock-stage > .lock-msg-slot,
+.lock-card.is-restoring .lock-stage > .lock-btn,
+.lock-card.is-restoring .lock-stage > .lock-footer {
+  visibility: hidden;
 }
 .lock-restore {
   display: none;
 }
-.lock-card.is-restoring > .lock-restore {
-  display: block;
-  margin-bottom: var(--space-sm);
+.lock-card.is-restoring .lock-restore {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
 }
-.lock-restore .lock-btn {
-  margin-bottom: 0;
+.lock-restore-form,
+.lock-restore-list {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+}
+/* Two fields side by side, in the row a passphrase field takes. Equal columns
+   whatever each field's padding (the secret's sits inside its reveal wrapper);
+   the endpoint, the long one, takes two. */
+.lock-row {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  gap: var(--space-xs);
+  width: 100%;
+}
+.lock-row > .is-wide {
+  grid-column: span 2;
+}
+/* The card's mono, without the passphrase field's wide spacing: these hold
+   addresses, names and keys, which have to fit and be read. */
+.lock-row .lock-input {
+  letter-spacing: normal;
+}
+/* The secret's reveal eye sits on the right; there is no caps flag on the left. */
+.lock-input-wrap.has-reveal .lock-input {
+  padding-left: var(--space-md);
+}
+/* The settings most never need, under the other fields: a quiet line that says
+   what they are, and in its place, once opened, their two fields with the
+   chevron at their side. One field row high either way, so the button below
+   never moves. */
+.lock-restore-more {
+  display: flex;
+  align-items: center;
+  gap: var(--space-xs);
+  min-height: 2.5rem;
+  margin-top: var(--space-xs);
+}
+.lock-more-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2xs);
+  margin: 0 auto;
+  padding: var(--space-3xs) var(--space-xs);
+  font-size: var(--text-xs);
+  font-family: inherit;
+  color: var(--text-muted);
+  background: none;
+  border: none;
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  transition: color var(--motion-fast) var(--ease-standard);
+}
+.lock-more-toggle:hover {
+  color: var(--accent);
+}
+.lock-more-toggle .icon-svg {
+  color: inherit;
+}
+.lock-restore-more > .lock-row {
+  display: none;
+}
+.lock-restore-more.is-open > .lock-row {
+  display: flex;
+  flex: 1;
+}
+.lock-restore-more.is-open .lock-more-toggle {
+  margin: 0;
+  padding: var(--space-3xs);
+}
+.lock-restore-more.is-open .lock-more-toggle > span {
+  display: none;
+}
+/* The bucket's states: one line naming the bucket, then the list, at a fixed
+   height that scrolls inside like the server panel's log, one state per line. */
+.lock-restore-where {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-xs);
+  padding-bottom: var(--space-xs);
+  font-size: var(--text-xs);
+  color: var(--text-secondary);
+}
+.lock-restore-where > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.lock-restore .backup-state-list {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
+}
+.lock-restore .backup-state {
+  grid-template-columns: max-content max-content minmax(0, 1fr);
+}
+.lock-restore .backup-state-detail {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 /* The quiet way between the two first-run paths: a text button, not a second
    primary action. */
