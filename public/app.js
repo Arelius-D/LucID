@@ -48,6 +48,10 @@ const ICONS = {
   pinAdd: `<svg class="icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M22 6v2.42C22 10 21 11 19.42 11H16V4.01C16 2.9 16.91 2 18.02 2c1.09.01 2.09.45 2.81 1.17C21.55 3.9 22 4.9 22 6z"/><path d="M2 7v14c0 .83.94 1.3 1.6.8l1.71-1.28c.4-.3.96-.26 1.32.1l1.66 1.67c.39.39 1.03.39 1.42 0l1.68-1.68c.35-.35.91-.39 1.3-.09l1.71 1.28c.66.49 1.6.02 1.6-.8V4c0-1.1.9-2 2-2H6C3 2 2 3.79 2 6v1z"/><path d="M6.25 10h5.5M9 12.75v-5.5"/></svg>`,
   pinRemove: `<svg class="icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M22 6v2.42C22 10 21 11 19.42 11H16V4.01C16 2.9 16.91 2 18.02 2c1.09.01 2.09.45 2.81 1.17C21.55 3.9 22 4.9 22 6z"/><path d="M2 7v14c0 .83.94 1.3 1.6.8l1.71-1.28c.4-.3.96-.26 1.32.1l1.66 1.67c.39.39 1.03.39 1.42 0l1.68-1.68c.35-.35.91-.39 1.3-.09l1.71 1.28c.66.49 1.6.02 1.6-.8V4c0-1.1.9-2 2-2H6C3 2 2 3.79 2 6v1z"/><path d="M6.25 10h5.5"/></svg>`,
   cloudConnection: `<svg class="icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M6.37 9.51c-4.08.29-4.07 6.2 0 6.49h9.66c1.17.01 2.3-.43 3.17-1.22 2.86-2.5 1.33-7.5-2.44-7.98C15.41-1.34 3.62 1.75 6.41 9.51M12 16v3M12 23a2 2 0 100-4 2 2 0 000 4zM18 21h-4M10 21H6"/></svg>`,
+  // Derived from lin-cloud-connection: the glyph unchanged, then its cloud outline
+  // (the same path data, byte-identical) as a second layer, stroked in the accent
+  // while off-site backup is healthy (lin-cloud-connection-traced.svg).
+  cloudConnectionTraced: `<svg class="icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M6.37 9.51c-4.08.29-4.07 6.2 0 6.49h9.66c1.17.01 2.3-.43 3.17-1.22 2.86-2.5 1.33-7.5-2.44-7.98C15.41-1.34 3.62 1.75 6.41 9.51M12 16v3M12 23a2 2 0 100-4 2 2 0 000 4zM18 21h-4M10 21H6"/><path class="offsite-trace" pathLength="100" d="M6.37 9.51c-4.08.29-4.07 6.2 0 6.49h9.66c1.17.01 2.3-.43 3.17-1.22 2.86-2.5 1.33-7.5-2.44-7.98C15.41-1.34 3.62 1.75 6.41 9.51"/></svg>`,
   cloudCross: `<svg class="icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M16.61 20c1.34.01 2.63-.49 3.62-1.39 3.27-2.86 1.52-8.6-2.79-9.14C15.9.13 2.43 3.67 5.62 12.56"/><path d="M7.28 12.97c-.53-.27-1.12-.41-1.71-.4-4.66.33-4.65 7.11 0 7.44M15.82 9.89c.52-.26 1.08-.4 1.66-.41M12.39 18.59l-2.83 2.82M12.39 21.41l-2.83-2.82"/></svg>`,
   edit: `<svg class="icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M11.02 19.5H7.5c-.62 0-1.17-.02-1.66-.09-2.63-.29-3.34-1.53-3.34-4.91v-5c0-3.38.71-4.62 3.34-4.91.49-.07 1.04-.09 1.66-.09h3.46M15.02 4.5h1.48c.62 0 1.17.02 1.66.09 2.63.29 3.34 1.53 3.34 4.91v5c0 3.38-.71 4.62-3.34 4.91-.49.07-1.04.09-1.66.09h-1.48M15 2v20M8 8.5v7"/></svg>`,
   watchStatus: `<svg class="icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M8.5 19h7c2.33 0 3.5-1.17 3.5-3.5v-7C19 6.17 17.83 5 15.5 5h-7C6.17 5 5 6.17 5 8.5v7C5 17.83 6.17 19 8.5 19zM16 2H8M16 22H8"/><path d="M12 14v-4M15 14v-2M9 14v-1"/></svg>`,
@@ -72,6 +76,11 @@ const ICONS = {
   slash: `<svg class="icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" stroke-miterlimit="10"><path d="M12 22c5.52 0 10-4.48 10-10S17.52 2 12 2 2 6.48 2 12s4.48 10 10 10zM18.9 5l-14 14"/></svg>`,
   refresh: `<svg class="icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M22 12c0 5.52-4.48 10-10 10s-8.89-5.56-8.89-5.56m0 0h4.52m-4.52 0v5M2 12C2 6.48 6.44 2 12 2c6.67 0 10 5.56 10 5.56m0 0v-5m0 5h-4.44"/></svg>`,
   cloudChange: `<svg class="icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" stroke-miterlimit="10"><path d="M8.11 11.85c-2.82.2-2.81 4.3 0 4.5h6.67c.81.01 1.59-.3 2.19-.84 1.98-1.73.92-5.2-1.68-5.53-.93-5.64-9.08-3.5-7.15 1.87"/><path d="M2 15c0 3.87 3.13 7 7 7l-1.05-1.75M22 9c0-3.87-3.13-7-7-7l1.05 1.75"/></svg>`,
+  // Off-site storage and restoring from it: one silhouette in two states, like the
+  // folder and trash pairs. lin-driver-refresh is lin-driver-2 with the lower-right
+  // corner opened for its arrows.
+  driver2: `<svg class="icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M6 6.25v2M10 6.25v2M9 22h6c5 0 7-2 7-7V9c0-5-2-7-7-7H9C4 2 2 4 2 9v6c0 5 2 7 7 7zM6 16v2M10 16v2M14 7.25h4M14 17h4M2 12h20"/></svg>`,
+  driverRefresh: `<svg class="icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M6 6.25v2M22 12V9c0-5-2-7-7-7H9C4 2 2 4 2 9v6c0 5 2 7 7 7h3M10 6.25v2M6 16v2M10 16v2M14 7.25h4M2 12h20"/><path d="M21.56 20.33a3.24 3.24 0 01-2.81 1.62c-1.79 0-2.89-1.8-2.89-1.8m.07-3.06c.56-.98 1.61-1.63 2.82-1.63 2.17 0 3.25 1.8 3.25 1.8m0-2.01v2h-2m-2.14 2.89h-2V22"/></svg>`,
   printer: `<svg class="icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M7.25 7h9.5V5c0-2-.75-3-3-3h-3.5c-2.25 0-3 1-3 3v2zM16 15v4c0 2-1 3-3 3h-2c-2 0-3-1-3-3v-4h8z"/><path d="M21 10v5c0 2-1 3-3 3h-2v-3H8v3H6c-2 0-3-1-3-3v-5c0-2 1-3 3-3h12c2 0 3 1 3 3zM17 15H7M7 11h3"/></svg>`,
   box: `<svg class="icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M3.17 7.44L12 12.55l8.77-5.08M12 21.61v-9.07"/><path d="M9.93 2.48L4.59 5.45c-1.21.67-2.2 2.35-2.2 3.73v5.65c0 1.38.99 3.06 2.2 3.73l5.34 2.97c1.14.63 3.01.63 4.15 0l5.34-2.97c1.21-.67 2.2-2.35 2.2-3.73V9.18c0-1.38-.99-3.06-2.2-3.73l-5.34-2.97c-1.15-.64-3.01-.64-4.15 0z"/><path d="M17 13.24V9.58L7.51 4.1"/></svg>`,
   computing: `<svg class="icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M21.97 15V9c0-5-2-7-7-7h-6c-5 0-7 2-7 7v6c0 5 2 7 7 7h6c5 0 7-2 7-7zM19.72 3.25L3.27 19.7"/><path d="M16.06 18v-5M18.5 15.5h-5M10.5 7.5h-5"/></svg>`,
@@ -203,16 +212,32 @@ function trapFocus(modal) {
 }
 
 // ─── IN-APP MODALS ─────────────────────────────────
-function showConfirmModal(title, message) {
+// The confirmation dialog defaults to deleting: the warning glyph and a red
+// "Delete". A dialog about something else names its own subject: opts.icon (an
+// ICONS key), opts.confirmLabel, and opts.tone "primary" when the action can be
+// undone. The default glyph is the markup index.html ships, read once.
+let confirmDefaultIcon = null;
+function showConfirmModal(title, message, opts = {}) {
   return new Promise((resolve) => {
     const modal = document.getElementById("modal-confirm");
     const titleEl = document.getElementById("modal-confirm-title");
     const msgEl = document.getElementById("modal-confirm-msg");
+    const iconEl = document.getElementById("modal-confirm-icon");
     const cancelBtn = document.getElementById("modal-btn-cancel");
     const dangerBtn = document.getElementById("modal-btn-danger");
 
     titleEl.textContent = title;
     msgEl.textContent = message;
+    if (iconEl) {
+      if (confirmDefaultIcon === null) confirmDefaultIcon = iconEl.innerHTML;
+      iconEl.innerHTML =
+        opts.icon && ICONS[opts.icon]
+          ? ICONS[opts.icon].replace("icon-svg", "modal-warning-svg")
+          : confirmDefaultIcon;
+    }
+    dangerBtn.textContent = opts.confirmLabel || "Delete";
+    dangerBtn.className =
+      opts.tone === "primary" ? "btn-modal-primary" : "btn-modal-danger";
     modal.classList.remove("hidden");
     const releaseFocus = trapFocus(modal);
     cancelBtn.focus(); // safe default on a destructive dialog
@@ -315,6 +340,172 @@ function showPromptModal(title, message, defaultValue = "", opts = {}) {
     submitBtn.addEventListener("click", onSubmit);
     inputEl.addEventListener("keydown", onKeyDown);
   });
+}
+
+// ─── OFF-SITE BACKUP: CONNECTING AND RESTORING ─────
+// Shared by the server panel (an unlocked vault) and the lock screen (a new
+// install bringing its vault back). The fields are the S3 protocol's, so any
+// provider that speaks it fits without being named here. Keys go to the server
+// and are never served back: a key field left empty keeps the key the server
+// already holds, from the storage connected now or from data/offsite.env.
+const OFFSITE_FIELDS = [
+  { name: "endpoint", label: "Endpoint", type: "url", placeholder: "https://", from: (t) => t.endpoint },
+  { name: "bucket", label: "Bucket", placeholder: "Bucket name", from: (t) => t.bucket },
+  { name: "accessKeyId", label: "Access key ID", secret: true },
+  { name: "secretAccessKey", label: "Secret access key", type: "password", secret: true },
+  { name: "region", label: "Region", placeholder: "auto", from: (t) => t.region },
+  { name: "prefix", label: "Folder", placeholder: "lucid", from: (t) => t.prefix },
+];
+
+// An endpoint's first label is often an account id (a long hex string), which
+// says nothing to a person; the rest of the host names the provider.
+function offsiteWhere(target) {
+  return `${target.bucket} on ${target.host.replace(/^[0-9a-f]{16,}\./i, "")}`;
+}
+
+// The server panel's status line: whether copies arrive, and where they go. The
+// tooltip carries the whole place, who set it, the last copy, and a failure's
+// full wording.
+function offsiteStatusLine(offsite) {
+  const t = offsite && offsite.target;
+  if (!t) return { text: "Off-site backup: off", detail: "Off-site backup: off", bad: false };
+  const where = offsiteWhere(t);
+  const last = offsite.lastOk
+    ? ` Last copy ${new Date(offsite.lastOk).toLocaleTimeString()}.`
+    : "";
+  const detail = `Bucket ${t.bucket}, folder ${t.prefix}/, at ${t.endpoint}. ${
+    t.source === "installer" ? "Set by the installer, in .env." : "Connected in the app."
+  }${last}`;
+  if (!offsite.configured || offsite.lastError)
+    return {
+      text: `Off-site backup failing · ${offsite.reason}`,
+      detail: offsite.lastError ? `${detail} ${offsite.lastError}` : detail,
+      bad: true,
+    };
+  if (!offsite.lastOk)
+    return { text: `Off-site backup: starting · ${where}`, detail, bad: false };
+  if (offsite.behind)
+    return { text: `Off-site backup: copying · ${where}`, detail, bad: false };
+  return { text: `Off-site backup: up to date · ${where}`, detail, bad: false };
+}
+
+// The backup endpoints, with the vault's write key when this tab holds one. A
+// vault not set up yet has no owner, and the server asks for none. A refusal
+// throws the server's own words.
+async function backupRequest(method, endpoint, body) {
+  const headers = { "Content-Type": "application/json" };
+  if (state.writeToken) headers.Authorization = "Bearer " + state.writeToken;
+  let res;
+  try {
+    res = await fetch(apiPath(endpoint), {
+      method,
+      headers,
+      cache: "no-store",
+      body: body ? JSON.stringify(body) : undefined,
+    });
+  } catch (err) {
+    throw new Error("Server unreachable");
+  }
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.message || `Server refused (HTTP ${res.status})`);
+  return data;
+}
+
+// Settings the host's owner left in data/offsite.env, to fill the form with: the
+// endpoint, bucket, region and folder, and which keys it holds (never the keys).
+async function loadOffsitePreset() {
+  try {
+    return (await backupRequest("GET", "api/backup/preset")).preset || null;
+  } catch (err) {
+    return null;
+  }
+}
+
+function showBackupResult(el, text, tone) {
+  el.textContent = text;
+  el.classList.toggle("error", tone === "error");
+  el.classList.toggle("ok", tone === "ok");
+}
+
+// The settings fields, filled from the storage connected now, or else from
+// data/offsite.env. A key field shows where its key comes from when left empty.
+// values() reads what is typed.
+function buildOffsiteFields(target, preset) {
+  const fields = document.createElement("div");
+  fields.className = "backup-fields";
+  const inputs = {};
+  for (const f of OFFSITE_FIELDS) {
+    const label = document.createElement("label");
+    label.htmlFor = "offsite-" + f.name;
+    label.textContent = f.label;
+    const input = document.createElement("input");
+    input.id = "offsite-" + f.name;
+    input.className = "modal-input";
+    input.type = f.type || "text";
+    input.autocomplete = f.type === "password" ? "new-password" : "off";
+    input.spellcheck = false;
+    if (f.secret) {
+      input.placeholder = target
+        ? "Unchanged"
+        : preset && preset.keys[f.name]
+          ? `From ${preset.file}`
+          : "";
+    } else {
+      input.placeholder = f.placeholder || "";
+      input.value = (target ? f.from(target) : preset && preset.values[f.name]) || "";
+    }
+    inputs[f.name] = input;
+    fields.append(label, input);
+  }
+  const values = () => {
+    const out = {};
+    for (const [name, input] of Object.entries(inputs)) out[name] = input.value.trim();
+    return out;
+  };
+  return { fields, values };
+}
+
+// States are often seconds apart, so their times carry the seconds.
+function formatStateTime(iso) {
+  const d = new Date(iso);
+  return Number.isNaN(d.getTime())
+    ? ""
+    : d.toLocaleString(undefined, { dateStyle: "medium", timeStyle: "medium" });
+}
+
+// A state from before the vault was set up: the starter notes. Listed, never
+// restored, since the server would be left without an owner.
+const UNCLAIMED_STATE = "before setup";
+
+function backupStateWhat(s) {
+  return (
+    `${s.notes} note${s.notes === 1 ? "" : "s"}, ${s.folders} folder${s.folders === 1 ? "" : "s"}` +
+    (s.source === "restore" && s.restoredFrom ? `, restore of ${s.restoredFrom}` : "")
+  );
+}
+
+// One saved state: its revision, when it was saved, what it holds, and where it
+// is when that tells the states apart. With onPick it is a button; without, a
+// fact (the state the vault is in now).
+function buildBackupStateRow(s, where, onPick) {
+  const row = document.createElement(onPick ? "button" : "div");
+  row.className = "context-menu-item backup-state" + (onPick ? "" : " is-static");
+  const parts = [
+    ["backup-state-rev", `Revision ${s.rev}`],
+    ["backup-state-when", formatStateTime(s.writtenAt)],
+    ["backup-state-detail", where ? `${backupStateWhat(s)} · ${where}` : backupStateWhat(s)],
+  ];
+  for (const [cls, text] of parts) {
+    const span = document.createElement("span");
+    span.className = cls;
+    span.textContent = text;
+    row.appendChild(span);
+  }
+  if (onPick) {
+    row.type = "button";
+    row.addEventListener("click", onPick);
+  }
+  return row;
 }
 
 // ─── E2EE CRYPTO ───────────────────────────────────
@@ -1039,6 +1230,10 @@ function refreshLockGate() {
   setBtn("Next", false);
 }
 
+// True while a new install's lock screen offers its backups instead of the
+// passphrase fields.
+let lockRestoring = false;
+
 function updateLockScreenUI() {
   const lockInputs = document.getElementById("lock-inputs");
   const lockConfirmInput = document.getElementById("lock-passphrase-confirm");
@@ -1053,6 +1248,20 @@ function updateLockScreenUI() {
     if (statusText) statusText.textContent = text;
     if (lockStatus) lockStatus.classList.toggle("bad", !!bad);
   };
+
+  // Restoring from a backup is a first-run choice: a vault that exists, or a
+  // server that does not answer, ends it.
+  const lockCard = document.querySelector(".lock-card");
+  const restoreToggle = document.getElementById("lock-restore-toggle");
+  const firstRun = state.storeLoaded && !state.authVerifier;
+  if (!firstRun) lockRestoring = false;
+  if (lockCard) lockCard.classList.toggle("is-restoring", lockRestoring);
+  if (restoreToggle) {
+    restoreToggle.classList.toggle("hidden", !firstRun);
+    restoreToggle.textContent = lockRestoring
+      ? "Set a new passphrase instead"
+      : "Restore from a backup instead";
+  }
 
   // J-10: server unreachable. Neither Unlock nor Initialize is offerable because
   // we do not know which is true, so the passphrase field is hidden entirely:
@@ -1071,16 +1280,18 @@ function updateLockScreenUI() {
 
   if (lockInputs) lockInputs.classList.remove("hidden");
 
-  const lockCard = document.querySelector(".lock-card");
   if (!state.authVerifier) {
     if (lockCard) lockCard.classList.add("is-onboarding");
     // First run: the footer's warning belongs here, where the irreversible
     // choice is actually made.
-    setStatus(
-      "passwordCheck",
-      "Set a passphrase to initialize your LucID",
-      false,
-    );
+    if (lockRestoring)
+      setStatus("driverRefresh", "Restore your vault from a backup", false);
+    else
+      setStatus(
+        "passwordCheck",
+        "Set a passphrase to initialize your LucID",
+        false,
+      );
     if (lockConfirmInput) lockConfirmInput.classList.remove("hidden");
     if (lockFooter) lockFooter.classList.remove("hidden");
   } else {
@@ -1785,6 +1996,14 @@ function startLiveSync() {
       showSave("Sync error: a change made elsewhere could not be applied", "error");
     });
   });
+  // Off-site health: sent when the stream opens and whenever it changes.
+  es.addEventListener("backup", (e) => {
+    try {
+      applyOffsiteStatus(JSON.parse(e.data));
+    } catch (err) {
+      // A malformed status changes nothing.
+    }
+  });
   es.addEventListener("error", () => {
     // Reconnected from here rather than by the browser, so the new request names
     // the state this tab holds now, not the one it held when it first connected.
@@ -2161,16 +2380,49 @@ const SYNC_ICONS = {
   saving: "cloudConnection",
   ok: "cloudConnection",
 };
+// While off-site backup is healthy, the cloud carries an accent line on its
+// outline: the state, without motion. The line is drawn around the cloud once
+// each time a copy lands in the bucket: the event. A failed save's glyph has no
+// outline to trace, so it stays as it is.
+const OFFSITE_TRACED_ICONS = {
+  cloudConnection: "cloudConnectionTraced",
+};
+
+// The off-site status as the server last sent it on the live stream, or null
+// while there is none (locked, or no stream yet).
+let offsiteStatus = null;
+let lastSave = { message: "", cls: "" };
+
+function offsiteHealthy(s = offsiteStatus) {
+  return !!(s && s.configured && s.lastOk && !s.lastError);
+}
 
 function showSave(message, cls) {
+  lastSave = { message, cls };
   const el = document.getElementById("save-indicator");
   if (!el) return;
-  const icon = SYNC_ICONS[cls] || SYNC_ICONS.ok;
-  const text = message || "Synced to vault";
+  const base = SYNC_ICONS[cls] || SYNC_ICONS.ok;
+  const traced = offsiteHealthy() && OFFSITE_TRACED_ICONS[base];
+  const text =
+    (message || "Synced to vault") + (traced ? " · Off-site backup up to date" : "");
   el.className = "sync-status-badge" + (cls ? " " + cls : "");
   el.title = text;
   el.setAttribute("aria-label", text);
-  el.innerHTML = `${ICONS[icon]} <span class="visually-hidden">${escapeHtml(text)}</span>`;
+  el.innerHTML = `${ICONS[traced || base]} <span class="visually-hidden">${escapeHtml(text)}</span>`;
+}
+
+// A status from the live stream: the badge follows it, and a run that copied
+// states draws the line around the cloud once. The server panel, when open,
+// shows the same status.
+let offsiteStatusHook = null;
+function applyOffsiteStatus(status) {
+  offsiteStatus = status;
+  showSave(lastSave.message, lastSave.cls);
+  if (status && status.copied > 0 && offsiteHealthy(status)) {
+    const el = document.getElementById("save-indicator");
+    if (el) el.classList.add("offsite-copied");
+  }
+  if (offsiteStatusHook) offsiteStatusHook(status);
 }
 
 // Container runtime. /health is the only runtime fact the browser can obtain,
@@ -6030,6 +6282,129 @@ document.addEventListener("DOMContentLoaded", async () => {
 
   if (lockBtn) lockBtn.addEventListener("click", unlockVault);
 
+  // ── First run: restore from a backup instead of starting a new vault ──
+  // Where the backups are: the place this server already copies to, or the S3
+  // settings the vault was backed up with, tested by the server before it keeps
+  // them. Then the bucket's states, newest first. The one chosen becomes the
+  // vault, and the card asks for that vault's passphrase.
+  const lockRestore = document.getElementById("lock-restore");
+  const lockRestoreToggle = document.getElementById("lock-restore-toggle");
+  const restoreFromBucket = async (s, list, result) => {
+    for (const b of list.querySelectorAll("button")) b.disabled = true;
+    showBackupResult(result, `Restoring revision ${s.rev}…`, "");
+    try {
+      await backupRequest("POST", "api/backup/restore", { from: "offsite", rev: s.rev });
+      lockRestoring = false;
+      await fetchStore(); // the vault exists now: the card turns to unlocking it
+      const statusText = document.getElementById("lock-status-text");
+      if (statusText && state.authVerifier)
+        statusText.textContent = "Vault restored: enter its passphrase";
+      if (lockInput) lockInput.focus();
+    } catch (err) {
+      showBackupResult(result, err.message, "error");
+      for (const b of list.querySelectorAll("button")) b.disabled = false;
+    }
+  };
+  // The bucket's states, newest first, under one line naming the bucket. Every
+  // one is in the bucket, so the rows do not say where.
+  const lockRestoreList = (target, result) => {
+    const view = document.createElement("div");
+    view.className = "backup-form";
+    const where = document.createElement("p");
+    where.className = "backup-note";
+    where.textContent = offsiteWhere(target);
+    const list = document.createElement("div");
+    list.className = "backup-state-list";
+    list.textContent = "Reading backups…";
+    view.append(where, result, list);
+    if (target.source !== "installer") {
+      const other = document.createElement("button");
+      other.type = "button";
+      other.className = "lock-alt-btn";
+      other.textContent = "Use other storage";
+      other.addEventListener("click", () => renderLockRestore(true));
+      view.appendChild(other);
+    }
+    backupRequest("GET", "api/backup/states")
+      .then((data) => {
+        list.textContent = "";
+        if (data.offsiteError) throw new Error(data.offsiteReason || data.offsiteError);
+        const states = data.offsite || [];
+        if (!states.length) list.append("No backups there yet");
+        for (const s of states)
+          list.appendChild(
+            s.unclaimed
+              ? buildBackupStateRow(s, UNCLAIMED_STATE)
+              : buildBackupStateRow(s, "", () => restoreFromBucket(s, list, result)),
+          );
+        const newest = list.querySelector("button");
+        if (newest) newest.focus();
+      })
+      .catch((err) => {
+        list.textContent = "";
+        showBackupResult(result, err.message, "error");
+      });
+    return view;
+  };
+  // Where the backups are: the fields, filled from data/offsite.env when the
+  // host's owner left the settings there, so finding them is one press.
+  const lockRestoreForm = (target, preset, result) => {
+    const view = document.createElement("form");
+    view.className = "backup-form";
+    view.noValidate = true; // the server tests the settings and says what is wrong
+    const { fields, values } = buildOffsiteFields(target, preset);
+    const submit = document.createElement("button");
+    submit.type = "submit";
+    submit.className = "lock-btn";
+    submit.textContent = "Find Backups";
+    view.append(fields, submit, result);
+    view.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      submit.disabled = true;
+      submit.textContent = "Testing…";
+      showBackupResult(result, "", "");
+      try {
+        await backupRequest("POST", "api/backup/target", values());
+        renderLockRestore();
+      } catch (err) {
+        showBackupResult(result, err.message, "error");
+        submit.disabled = false;
+        submit.textContent = "Find Backups";
+      }
+    });
+    return view;
+  };
+  async function renderLockRestore(otherStorage) {
+    if (!lockRestore) return;
+    const result = document.createElement("p");
+    result.className = "backup-result";
+    result.setAttribute("role", "status");
+    let offsite = null;
+    try {
+      offsite = (await backupRequest("GET", "api/backup")).offsite;
+    } catch (err) {
+      showBackupResult(result, err.message, "error");
+    }
+    const target = offsite && offsite.target;
+    const listing = target && offsite.configured && !otherStorage;
+    const formTarget = target && target.source !== "installer" ? target : null;
+    const preset = listing || formTarget ? null : await loadOffsitePreset();
+    lockRestore.textContent = "";
+    lockRestore.appendChild(
+      listing ? lockRestoreList(target, result) : lockRestoreForm(formTarget, preset, result),
+    );
+    const first = lockRestore.querySelector("input");
+    if (first) first.focus();
+  }
+  if (lockRestoreToggle) {
+    lockRestoreToggle.addEventListener("click", () => {
+      lockRestoring = !lockRestoring;
+      updateLockScreenUI();
+      if (lockRestoring) renderLockRestore();
+      else if (lockInput) lockInput.focus();
+    });
+  }
+
   // Show/hide passphrase toggle (eye ↔ eye-slash)
   const lockReveal = document.getElementById("lock-reveal-btn");
   if (lockReveal && lockInput) {
@@ -6068,6 +6443,7 @@ document.addEventListener("DOMContentLoaded", async () => {
   // ── Vault lock: shared routine for the manual button AND idle auto-lock ──
   async function lockVault() {
     stopLiveSync(); // nothing from elsewhere is merged into a vault that is locking
+    applyOffsiteStatus(null); // the next unlock's stream sends it afresh
     await drainSaves(); // J-02 + coalescer: neither a debounced edit nor a flying write may outrun the lock
     clearSessionKey(); // wipes the stored CryptoKeys + session token
     state.encryptionKey = null;
@@ -6168,15 +6544,22 @@ document.addEventListener("DOMContentLoaded", async () => {
   // other floating panel: no backdrop, no title, no close control. The next
   // click anywhere else dismisses it, and any real menu replaces it. While
   // open, the log polls every 2 s (the server excludes those polls from the
-  // log itself). Force sync sits in the panel's top corner and leaves the
-  // panel open, so the write it forces appears in the log being watched: as
-  // a flush it is nearly obsolete (typing debounces, structural ops save
-  // instantly, lock and unload drain, Ctrl+S remains), but it is the only
-  // retry lever after a failed write — this design has no automatic retry.
+  // log itself). Its head is one row: the off-site status on the left, the
+  // controls on the right. Off-site storage and restore each open a view in
+  // place of the log, and give the log back when pressed again. Force sync
+  // leaves the panel open, so the write it forces appears in the log being
+  // watched: as a flush it is nearly obsolete (typing debounces, structural
+  // ops save instantly, lock and unload drain, Ctrl+S remains), but it is the
+  // only retry lever after a failed write — this design has no automatic retry.
   const syncBadge = document.getElementById("save-indicator");
   const serverPanel = document.getElementById("server-panel");
   if (syncBadge && serverPanel) {
     let logPollTimer = null;
+    let serverView = "log";
+    let lastOffsite = null;
+    // The first status read after the panel opens. The storage view shows what is
+    // connected, so it waits for this; the log and restore views do not.
+    let statusLoaded = Promise.resolve();
     const closeServerPanel = () => {
       if (logPollTimer) {
         clearInterval(logPollTimer);
@@ -6203,72 +6586,46 @@ document.addEventListener("DOMContentLoaded", async () => {
         logEl.textContent = "Log unavailable: server unreachable.";
       }
     };
-    // One line above the log: whether off-site copies are reaching the bucket.
-    // The server reports times and counts only, never the bucket or its keys.
-    const renderBackupStatus = async () => {
+    // The head's status line (offsiteStatusLine). Painted at once from what the
+    // live stream last sent, read afresh when the panel opens, and kept current
+    // by the stream from then on: no polling.
+    const paintBackupStatus = (offsite) => {
       const el = serverPanel.querySelector(".server-backup-line");
       if (!el) return;
-      let text = "Off-site backup: status unavailable";
-      let bad = false;
+      const line = offsiteStatusLine(offsite);
+      el.textContent = line.text;
+      el.title = line.detail;
+      el.classList.toggle("error", line.bad);
+    };
+    const renderBackupStatus = async () => {
       try {
         const res = await fetch(apiPath("api/backup"), { cache: "no-store" });
         if (!res.ok) throw new Error("HTTP " + res.status);
-        const { offsite } = await res.json();
-        if (!offsite || offsite.problem === "not configured" || (!offsite.configured && !offsite.problem)) {
-          text = "Off-site backup: off";
-        } else if (!offsite.configured) {
-          text = `Off-site backup: not running, ${offsite.problem}`;
-          bad = true;
-        } else if (offsite.lastError) {
-          text = `Off-site backup failing: ${offsite.lastError}`;
-          bad = true;
-        } else if (offsite.lastOk) {
-          const when = new Date(offsite.lastOk).toLocaleTimeString();
-          text = offsite.behind
-            ? `Off-site backup: last copy ${when}, ${offsite.behind} state(s) on the way`
-            : `Off-site backup: up to date, last copy ${when}`;
-        } else {
-          text = "Off-site backup: starting";
-        }
+        lastOffsite = (await res.json()).offsite;
+        paintBackupStatus(lastOffsite);
       } catch (e) {
-        bad = true;
+        const el = serverPanel.querySelector(".server-backup-line");
+        if (!el) return;
+        el.textContent = "Off-site backup: status unavailable";
+        el.title = el.textContent;
+        el.classList.add("error");
       }
-      el.textContent = text;
-      el.classList.toggle("error", bad);
     };
-    const openServerPanel = async () => {
-      closeContextMenu(); // one floating panel at a time, like the menus
-      serverPanel.innerHTML = "";
-      const syncCorner = document.createElement("div");
-      syncCorner.className = "server-sync-corner";
-      const forceSyncBtn = document.createElement("button");
-      forceSyncBtn.className = "icon-btn";
-      forceSyncBtn.type = "button";
-      forceSyncBtn.title = "Force sync";
-      forceSyncBtn.setAttribute("aria-label", "Force sync");
-      forceSyncBtn.innerHTML = ICONS.cloudChange;
-      forceSyncBtn.addEventListener("click", () => {
-        flushPendingSave();
-        requestSave();
-      });
-      syncCorner.appendChild(forceSyncBtn);
-      serverPanel.appendChild(syncCorner);
-      const backupLine = document.createElement("div");
-      backupLine.className = "server-backup-line";
-      serverPanel.appendChild(backupLine);
-      renderBackupStatus();
-      const logEl = document.createElement("pre");
-      logEl.className = "server-log";
-      serverPanel.appendChild(logEl);
-      serverPanel.classList.remove("hidden");
-      await renderServerLog();
-      logEl.scrollTop = logEl.scrollHeight;
-      // Anchored to its control and clamped on screen like every menu — but
-      // BOTTOM-anchored: the badge sits at the screen's foot, and the log
-      // grows while the panel is open. With the bottom edge pinned just
-      // above the badge, growth goes upward; the height cap is the space
-      // between badge and viewport top, past which the log pane scrolls
-      // instead of the panel leaving the window.
+    offsiteStatusHook = (status) => {
+      if (!status || serverPanel.classList.contains("hidden")) return;
+      lastOffsite = status;
+      paintBackupStatus(status);
+    };
+    // Anchored to its control and clamped on screen like every menu — but
+    // BOTTOM-anchored: the badge sits at the screen's foot, and the log
+    // grows while the panel is open. With the bottom edge pinned just
+    // above the badge, growth goes upward; the height cap is the space
+    // between badge and viewport top, past which the view scrolls instead
+    // of the panel leaving the window. Terminal viewport: the panel freezes
+    // at the size its view opened with (content, clamped by the cap). New
+    // lines scroll within — the window never grows in any direction, and
+    // the scrollback stays reachable. A new view measures afresh.
+    const placeServerPanel = () => {
       const r = syncBadge.getBoundingClientRect();
       const w = serverPanel.offsetWidth;
       let posX = r.left;
@@ -6278,15 +6635,262 @@ document.addEventListener("DOMContentLoaded", async () => {
       serverPanel.style.top = "auto";
       serverPanel.style.bottom = window.innerHeight - r.top + 8 + "px";
       serverPanel.style.maxHeight = r.top - 16 + "px";
-      // Terminal viewport: freeze the panel at its opening size (content,
-      // clamped by the cap above). New lines scroll within — the window
-      // never grows in any direction, and the scrollback stays reachable.
       serverPanel.style.height = "";
       serverPanel.style.height = serverPanel.offsetHeight + "px";
-      logPollTimer = setInterval(() => {
-        renderServerLog();
-        renderBackupStatus();
-      }, 2000);
+    };
+
+    // A message in a panel view, and the panel measured again around it: the
+    // panel grows to fit what it says instead of scrolling it out of sight.
+    const panelSays = (el, text, tone) => {
+      showBackupResult(el, text, tone);
+      placeServerPanel();
+    };
+
+    // Off-site storage: the fields and one row under them, a failure's words on
+    // the left and the buttons on the right. Connecting needs no words when it
+    // works: the panel goes back to its log, where the connection and the first
+    // copy appear, the status line names the bucket, and the cloud badge gains its
+    // line.
+    const buildConnectView = (preset) => {
+      const t = lastOffsite && lastOffsite.target;
+      const view = document.createElement("form");
+      view.className = "server-panel-view backup-form";
+      view.noValidate = true; // the server tests the settings and says what is wrong
+      if (t && t.source === "installer") {
+        const fixed = document.createElement("p");
+        fixed.className = "backup-note";
+        fixed.textContent = `Set by the installer: ${offsiteWhere(t)}, folder ${t.prefix}/. Change it in .env next to docker-compose.yml, then run docker compose up -d.`;
+        view.appendChild(fixed);
+        return view;
+      }
+      const { fields, values } = buildOffsiteFields(t, preset);
+      const actions = document.createElement("div");
+      actions.className = "modal-actions backup-actions";
+      const result = document.createElement("p");
+      result.className = "backup-result";
+      result.setAttribute("role", "status");
+      actions.appendChild(result);
+      if (t) {
+        const disconnect = document.createElement("button");
+        disconnect.type = "button";
+        disconnect.className = "btn-modal-secondary";
+        disconnect.textContent = "Disconnect";
+        disconnect.addEventListener("click", async () => {
+          const ok = await showConfirmModal(
+            "Disconnect Storage",
+            `Stop copying saves to ${offsiteWhere(t)}? The copies already there stay.`,
+            { confirmLabel: "Disconnect", icon: "driver2" },
+          );
+          if (!ok) return;
+          try {
+            await backupRequest("DELETE", "api/backup/target");
+            await renderBackupStatus();
+            setServerView("log");
+          } catch (err) {
+            panelSays(result, err.message, "error");
+          }
+        });
+        actions.appendChild(disconnect);
+      }
+      const submit = document.createElement("button");
+      submit.type = "submit";
+      submit.className = "btn-modal-primary";
+      submit.textContent = "Connect";
+      actions.appendChild(submit);
+      view.append(fields, actions);
+      view.addEventListener("submit", async (e) => {
+        e.preventDefault();
+        submit.disabled = true;
+        submit.textContent = "Testing…";
+        panelSays(result, "", "");
+        try {
+          await backupRequest("POST", "api/backup/target", values());
+          await renderBackupStatus();
+          setServerView("log");
+        } catch (err) {
+          panelSays(result, err.message, "error");
+          submit.disabled = false;
+          submit.textContent = "Connect";
+        }
+      });
+      return view;
+    };
+
+    // The states a restore can bring back: this server's history and the bucket's,
+    // one row per revision, newest first. Only a state that is not on this server
+    // says where it is: it is fetched from the bucket first.
+    const loadStates = async (list, result) => {
+      try {
+        const data = await backupRequest("GET", "api/backup/states");
+        const byRev = new Map();
+        for (const s of data.local || [])
+          byRev.set(s.rev, { ...s, here: true, there: false });
+        for (const s of data.offsite || []) {
+          const known = byRev.get(s.rev);
+          if (known) known.there = true;
+          else byRev.set(s.rev, { ...s, here: false, there: true, live: false });
+        }
+        const states = [...byRev.values()].sort((a, b) => b.rev - a.rev);
+        list.textContent = "";
+        if (data.offsiteError) {
+          const warn = document.createElement("p");
+          warn.className = "backup-result error";
+          warn.textContent = data.offsiteReason || data.offsiteError;
+          list.appendChild(warn);
+        }
+        if (!states.length) list.append("No states yet");
+        // The newest state with the live vault's content is the current one; an
+        // older one with the same content (what a restore brought back) is the same.
+        let liveShown = false;
+        for (const s of states) {
+          if (s.live) {
+            list.appendChild(buildBackupStateRow(s, liveShown ? "same as current" : "current"));
+            liveShown = true;
+          } else if (s.unclaimed) {
+            list.appendChild(buildBackupStateRow(s, UNCLAIMED_STATE));
+          } else {
+            list.appendChild(
+              buildBackupStateRow(s, s.here ? "" : "off-site only", () => confirmAndRestore(s, list, result)),
+            );
+          }
+        }
+      } catch (err) {
+        list.textContent = err.message;
+      }
+      placeServerPanel();
+    };
+    // A restore that works says nothing either: the list comes back with the
+    // restore on top as the current state, and the open note shows it.
+    const confirmAndRestore = async (s, list, result) => {
+      const ok = await showConfirmModal(
+        `Restore Revision ${s.rev}`,
+        `Return the vault to how it was on ${formatStateTime(s.writtenAt)} (${backupStateWhat(s)})? The current vault is kept, so this can be undone.`,
+        { confirmLabel: "Restore", icon: "driverRefresh", tone: "primary" },
+      );
+      if (!ok) return;
+      for (const b of list.querySelectorAll("button")) b.disabled = true;
+      panelSays(result, `Restoring revision ${s.rev}…`, "");
+      try {
+        // Typing not yet saved is saved first, so it is part of the state the
+        // restore replaces, not carried on top of the restored one.
+        await flushPendingSave();
+        const pending = pendingSave();
+        if (pending) await pending;
+        await backupRequest("POST", "api/backup/restore", {
+          from: s.here ? "local" : "offsite",
+          rev: s.rev,
+        });
+        showBackupResult(result, "", "");
+      } catch (err) {
+        showBackupResult(result, err.message, "error");
+      }
+      loadStates(list, result);
+    };
+    const buildRestoreView = () => {
+      const view = document.createElement("div");
+      view.className = "server-panel-view backup-form";
+      const result = document.createElement("p");
+      result.className = "backup-result";
+      result.setAttribute("role", "status");
+      const list = document.createElement("div");
+      list.className = "backup-state-list";
+      list.textContent = "Reading states…";
+      view.append(result, list);
+      loadStates(list, result);
+      return view;
+    };
+    const buildLogView = () => {
+      const logEl = document.createElement("pre");
+      logEl.className = "server-panel-view server-log";
+      return logEl;
+    };
+    const SERVER_VIEWS = {
+      log: buildLogView,
+      connect: buildConnectView,
+      restore: buildRestoreView,
+    };
+    // The head's controls, in order: a view's control opens that view and,
+    // pressed again, gives the log back.
+    const SERVER_PANEL_CONTROLS = [
+      { view: "connect", icon: "driver2", label: "Off-site storage" },
+      { view: "restore", icon: "driverRefresh", label: "Restore a saved state" },
+      {
+        icon: "cloudChange",
+        label: "Force sync",
+        action: () => {
+          flushPendingSave();
+          requestSave();
+        },
+      },
+    ];
+    const setServerView = async (view) => {
+      serverView = view;
+      for (const b of serverPanel.querySelectorAll(".server-panel-controls [data-view]"))
+        b.setAttribute("aria-pressed", String(b.dataset.view === view));
+      // The storage view shows the storage connected now, or else what
+      // data/offsite.env holds.
+      let preset = null;
+      if (view === "connect") {
+        await statusLoaded;
+        if (!(lastOffsite && lastOffsite.target)) preset = await loadOffsitePreset();
+      }
+      // The control pressed last wins: a view still waiting is not put in over it.
+      if (serverView !== view) return;
+      const next = SERVER_VIEWS[view](preset);
+      const old = serverPanel.querySelector(".server-panel-view");
+      if (old) old.replaceWith(next);
+      else serverPanel.appendChild(next);
+      if (view === "log") await renderServerLog();
+      placeServerPanel();
+      if (view === "log") next.scrollTop = next.scrollHeight;
+      else {
+        const first = next.querySelector("input");
+        if (first) first.focus();
+      }
+    };
+    const openServerPanel = async () => {
+      closeContextMenu(); // one floating panel at a time, like the menus
+      serverPanel.innerHTML = "";
+      const head = document.createElement("div");
+      head.className = "server-panel-head";
+      const backupLine = document.createElement("div");
+      backupLine.className = "server-backup-line";
+      head.appendChild(backupLine);
+      const controls = document.createElement("div");
+      controls.className = "server-panel-controls";
+      for (const c of SERVER_PANEL_CONTROLS) {
+        const btn = document.createElement("button");
+        btn.className = "icon-btn";
+        btn.type = "button";
+        btn.title = c.label;
+        btn.setAttribute("aria-label", c.label);
+        btn.innerHTML = ICONS[c.icon];
+        if (c.view) {
+          btn.dataset.view = c.view;
+          btn.setAttribute("aria-pressed", "false");
+          btn.addEventListener("click", () =>
+            setServerView(serverView === c.view ? "log" : c.view),
+          );
+        } else {
+          btn.addEventListener("click", c.action);
+        }
+        controls.appendChild(btn);
+      }
+      head.appendChild(controls);
+      serverPanel.appendChild(head);
+      serverPanel.classList.remove("hidden");
+      // The log is there at once and the controls work at once. The status line
+      // shows what the live stream last sent, then what the server says now; the
+      // panel is measured again then, because a long status wraps.
+      if (offsiteStatus) paintBackupStatus((lastOffsite = offsiteStatus));
+      statusLoaded = renderBackupStatus();
+      setServerView("log");
+      await statusLoaded;
+      // Closed (or opened again) while the status was on its way: no second poll,
+      // and none for a panel nobody sees.
+      if (serverPanel.classList.contains("hidden") || logPollTimer) return;
+      placeServerPanel();
+      logPollTimer = setInterval(renderServerLog, 2000);
     };
     const toggleServerPanel = () => {
       if (serverPanel.classList.contains("hidden")) openServerPanel();
@@ -6304,7 +6908,12 @@ document.addEventListener("DOMContentLoaded", async () => {
       }
     });
     serverPanel.addEventListener("click", (e) => e.stopPropagation());
-    document.addEventListener("click", closeServerPanel);
+    // A dialog the panel opened (disconnect, restore) is part of its work, so a
+    // click in it does not count as a click elsewhere.
+    document.addEventListener("click", (e) => {
+      if (e.target.closest && e.target.closest(".modal-backdrop")) return;
+      closeServerPanel();
+    });
   }
   const runtimeBadge = document.getElementById("runtime-indicator");
   if (runtimeBadge) {

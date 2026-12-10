@@ -349,12 +349,13 @@ function vaultHash(vault) {
 }
 
 // Same discipline as writeData: tmp, fsync, rename. A reader sees the old file or
-// the whole new one, never part of one.
-function writeFileAtomic(file, content) {
+// the whole new one, never part of one. `mode` is set when the file is created, so
+// a file holding a secret is never readable by others, not even for a moment.
+function writeFileAtomic(file, content, mode = 0o666) {
   const tmp = file + '.tmp-' + process.pid;
   let fd;
   try {
-    fd = fs.openSync(tmp, 'w');
+    fd = fs.openSync(tmp, 'w', mode);
     fs.writeFileSync(fd, content);
     fs.fsyncSync(fd);
     fs.closeSync(fd);
@@ -511,6 +512,10 @@ function commitVault(vault, source, writtenAt, extra = {}) {
     writtenAt: writtenAt.toISOString(),
     source,
     ...extra,
+    // A vault not set up yet: the starter notes a new install opens with. Such a
+    // state is never restored, since that would leave the server without an owner,
+    // and saying so here lets a list mark it without reading its records.
+    ...(vault.authVerifier ? {} : { unclaimed: true }),
     storeSha256: vaultHash(vault),
     meta: putObject(meta),
     records
@@ -646,7 +651,8 @@ function applyListDelta(list, d) {
 // HTTP response that stays open (Server-Sent Events). Nothing is sent on it until
 // the vault changes: when a save lands, the change list from the state before it
 // to the state after it goes to every connected tab at once. There is no polling
-// anywhere. A tab that connects (or reconnects after sleep or a dropped network)
+// anywhere. The off-site backup status rides the same stream (sendBackupStatus):
+// once when it opens, then whenever it changes. A tab that connects (or reconnects after sleep or a dropped network)
 // names the last state it holds, and gets the one change list that brings it from
 // there to now, built from the vault history; if that state is no longer in the
 // history, it is told to read the whole vault instead.
@@ -718,28 +724,91 @@ function changesSince(since) {
 // the bucket is back, and the request log and the server panel say so meanwhile.
 // `node server.js restore-remote` rebuilds the vault and its history on a new host
 // from the bucket alone.
-const S3 = (() => {
-  const endpoint = (process.env.BACKUP_S3_ENDPOINT || '').trim().replace(/\/+$/, '');
+//
+// The settings come from one of two places. The installer's (BACKUP_S3_* in the
+// environment, from .env) win: they belong to whoever runs the host, and the
+// server panel shows them as set by the installer. Otherwise the vault's owner can
+// connect storage from the server panel, and the connection is kept in
+// DATA_DIR/offsite.json, readable by the owner only.
+const OFFSITE_FILE = path.join(DATA_DIR, 'offsite.json');
+
+function offsiteSettings(values, source) {
+  const endpoint = String(values.endpoint || '').trim().replace(/\/+$/, '');
   if (!endpoint) return null;
   return {
     endpoint,
-    bucket: (process.env.BACKUP_S3_BUCKET || '').trim(),
-    keyId: (process.env.BACKUP_S3_ACCESS_KEY_ID || '').trim(),
-    secret: (process.env.BACKUP_S3_SECRET_ACCESS_KEY || '').trim(),
+    bucket: String(values.bucket || '').trim(),
+    keyId: String(values.accessKeyId || '').trim(),
+    secret: String(values.secretAccessKey || '').trim(),
     // Cloudflare R2 signs with "auto"; AWS needs the bucket's own region.
-    region: (process.env.BACKUP_S3_REGION || '').trim() || 'auto',
-    prefix: (process.env.BACKUP_S3_PREFIX || '').trim().replace(/^\/+|\/+$/g, '') || 'lucid'
+    region: String(values.region || '').trim() || 'auto',
+    prefix: String(values.prefix || '').trim().replace(/^\/+|\/+$/g, '') || 'lucid',
+    source
   };
-})();
+}
+
+function readOffsiteSettings() {
+  const fromInstaller = offsiteSettings({
+    endpoint: process.env.BACKUP_S3_ENDPOINT,
+    bucket: process.env.BACKUP_S3_BUCKET,
+    accessKeyId: process.env.BACKUP_S3_ACCESS_KEY_ID,
+    secretAccessKey: process.env.BACKUP_S3_SECRET_ACCESS_KEY,
+    region: process.env.BACKUP_S3_REGION,
+    prefix: process.env.BACKUP_S3_PREFIX
+  }, 'installer');
+  if (fromInstaller) return fromInstaller;
+  try {
+    return offsiteSettings(JSON.parse(fs.readFileSync(OFFSITE_FILE, 'utf8')), 'app');
+  } catch (err) {
+    return null;
+  }
+}
+
+let S3 = readOffsiteSettings();
+
+// Settings the host's owner can leave in DATA_DIR/offsite.env, in the installer's
+// .env format (BACKUP_S3_ENDPOINT=... and the rest, quoted or not), to fill the
+// app's storage forms with. Nothing uses them until someone presses Connect or
+// Find Backups, and the server tests them then, as it tests typed settings. The
+// keys in the file never leave the server.
+const OFFSITE_PRESET_FILE = path.join(DATA_DIR, 'offsite.env');
+const PRESET_KEYS = {
+  BACKUP_S3_ENDPOINT: 'endpoint',
+  BACKUP_S3_BUCKET: 'bucket',
+  BACKUP_S3_ACCESS_KEY_ID: 'accessKeyId',
+  BACKUP_S3_SECRET_ACCESS_KEY: 'secretAccessKey',
+  BACKUP_S3_REGION: 'region',
+  BACKUP_S3_PREFIX: 'prefix'
+};
+
+function readOffsitePreset() {
+  let text;
+  try {
+    text = fs.readFileSync(OFFSITE_PRESET_FILE, 'utf8');
+  } catch (err) {
+    return null;
+  }
+  const values = {};
+  for (const line of text.split(/\r?\n/)) {
+    const m = /^\s*(?:export\s+)?(BACKUP_S3_[A-Z_]+)\s*=\s*(.*?)\s*$/.exec(line);
+    if (m && PRESET_KEYS[m[1]]) values[PRESET_KEYS[m[1]]] = m[2].replace(/^'(.*)'$|^"(.*)"$/, '$1$2');
+  }
+  return Object.keys(values).length ? values : null;
+}
+
+// The settings in use, named as the forms name them.
+function settingsAsValues(s) {
+  return { endpoint: s.endpoint, bucket: s.bucket, accessKeyId: s.keyId, secretAccessKey: s.secret, region: s.region, prefix: s.prefix };
+}
 
 // Why off-site backup cannot run with the settings given, or null when it can.
 function s3SetupProblem() {
   if (!S3) return 'not configured';
   let url;
-  try { url = new URL(S3.endpoint); } catch (e) { return `BACKUP_S3_ENDPOINT is not a URL: ${S3.endpoint}`; }
-  if (!/^https?:$/.test(url.protocol)) return 'BACKUP_S3_ENDPOINT must start with https://';
-  if (!S3.bucket) return 'BACKUP_S3_BUCKET is empty';
-  if (!S3.keyId || !S3.secret) return 'BACKUP_S3_ACCESS_KEY_ID and BACKUP_S3_SECRET_ACCESS_KEY are both needed';
+  try { url = new URL(S3.endpoint); } catch (e) { return `the endpoint is not a web address: ${S3.endpoint}`; }
+  if (!/^https?:$/.test(url.protocol)) return 'the endpoint must start with https://';
+  if (!S3.bucket) return 'the bucket name is empty';
+  if (!S3.keyId || !S3.secret) return 'both the access key ID and the secret access key are needed';
   if (!BACKUP_DIR) return 'off-site backup copies the vault history, which is switched off (BACKUP_DIR=off)';
   return null;
 }
@@ -801,7 +870,7 @@ async function s3List(prefix) {
     if (token) query['continuation-token'] = token;
     const res = await s3Request('GET', '', { query });
     if (!res.ok) throw new Error(`listing the bucket failed: ${await s3Failure(res)}`);
-    const xml = await res.text();
+    const xml = await s3Body(res, 'the bucket listing', r => r.text());
     for (const m of xml.matchAll(/<Key>([^<]*)<\/Key>/g)) keys.push(xmlText(m[1]));
     token = /<IsTruncated>true<\/IsTruncated>/.test(xml)
       ? xmlText((/<NextContinuationToken>([^<]*)<\/NextContinuationToken>/.exec(xml) || [])[1] || '') || null
@@ -829,7 +898,17 @@ async function s3Get(key) {
   const res = await s3Request('GET', key);
   if (res.status === 404) { await res.arrayBuffer(); return null; }
   if (!res.ok) throw new Error(`reading ${key} failed: ${await s3Failure(res)}`);
-  return Buffer.from(await res.arrayBuffer());
+  return Buffer.from(await s3Body(res, key, r => r.arrayBuffer()));
+}
+
+// A download that breaks off before it is complete (a dropped connection, the
+// 30-second limit) says so, instead of the bare "terminated" fetch reports.
+async function s3Body(res, what, read) {
+  try {
+    return await read(res);
+  } catch (err) {
+    throw new Error(`reading ${what} broke off before it was complete (${err.name === 'TimeoutError' ? 'no answer within 30 s' : err.message}); try again`);
+  }
 }
 
 // 'deleted', or 'kept' when the bucket refuses: a bucket lock (409 on Cloudflare
@@ -978,6 +1057,7 @@ async function runOffsite() {
       logEvent(`off-site backup ok: ${states} state(s) and ${records} record(s) copied, ${removed} removed by retention` +
         `${locked ? `, ${locked} kept because the bucket refuses deletion (a lock, or a key that may not delete)` : ''} (${Date.now() - started}ms)`);
     }
+    broadcastBackupStatus(states);
   } catch (err) {
     offsite.failures++;
     offsite.lastError = err.message;
@@ -985,6 +1065,7 @@ async function runOffsite() {
     const waitMs = Math.min(30000 * 2 ** (offsite.failures - 1), 15 * 60000);
     logEvent(`off-site backup FAILED: ${err.message}; retrying in ${Math.round(waitMs / 1000)} s`);
     offsite.running = false;
+    broadcastBackupStatus();
     scheduleOffsite(waitMs);
     return;
   }
@@ -995,9 +1076,18 @@ async function runOffsite() {
   }
 }
 
-// Metadata only, for the server panel: whether copies are reaching the bucket.
+// Where copies go, for the server panel: the bucket, the endpoint, the folder in the
+// bucket, the region, and whether the installer or the app set it. Never the keys.
+function offsiteTarget() {
+  if (!S3) return null;
+  let host = S3.endpoint;
+  try { host = new URL(S3.endpoint).host; } catch (e) {}
+  return { bucket: S3.bucket, endpoint: S3.endpoint, host, prefix: S3.prefix, region: S3.region, source: S3.source };
+}
+
+// For the server panel: where copies go and whether they are reaching it.
 function offsiteStatus() {
-  if (!S3) return { configured: false };
+  if (!S3) return { configured: false, target: null };
   const problem = s3SetupProblem();
   const behind = offsite.manifests
     ? vaultHistory.entries.filter(e => !offsite.manifests.has(e.name)).length
@@ -1005,10 +1095,183 @@ function offsiteStatus() {
   return {
     configured: !problem,
     problem,
+    target: offsiteTarget(),
     lastOk: offsite.lastOk ? offsite.lastOk.toISOString() : null,
     lastError: offsite.lastError,
+    // Why it is not working, in the app's words (offsiteReason).
+    reason: problem ? `Settings incomplete: ${problem}` : offsite.lastError ? offsiteReason(offsite.lastError) : null,
     behind
   };
+}
+
+// Off-site health on the live stream: sent to a tab when its stream opens, and to
+// every tab when it changes (a copy run ends, storage is connected or
+// disconnected). copied is how many states the run that just ended copied, so a
+// tab can mark the moment a copy lands. No id: it is not a vault change, and must
+// not move the state a reconnecting tab names.
+function sendBackupStatus(res, copied = 0) {
+  res.write(`event: backup\ndata: ${JSON.stringify({ ...offsiteStatus(), copied })}\n\n`);
+}
+
+function broadcastBackupStatus(copied = 0) {
+  for (const res of liveStreams) sendBackupStatus(res, copied);
+}
+
+const sleepMs = ms => new Promise(resolve => setTimeout(resolve, ms));
+
+// Settings change only between copy runs: a run in progress finishes first.
+async function waitForOffsiteIdle() {
+  if (offsite.timer) {
+    clearTimeout(offsite.timer);
+    offsite.timer = null;
+  }
+  for (let i = 0; i < 300 && offsite.running; i++) await sleepMs(100);
+}
+
+// Switches to other settings (or none) and starts afresh: what the bucket holds is
+// listed again before anything is copied.
+function useOffsiteSettings(next) {
+  S3 = next;
+  Object.assign(offsite, {
+    manifests: null, objects: null, deletes: [], keptByLock: new Set(), identity: null,
+    lastOk: null, lastError: null, failures: 0, again: false
+  });
+  if (S3 && !s3SetupProblem()) {
+    offsiteEnabled = true;
+    scheduleOffsite(0);
+  }
+  broadcastBackupStatus();
+}
+
+// Writes, reads back and removes a test object: proof the settings work.
+async function checkBucket() {
+  const problem = s3SetupProblem();
+  if (problem) return { ok: false, message: `Off-site backup: ${problem}.`, reason: `Settings incomplete: ${problem}` };
+  const key = `${S3.prefix}/lucid-check-${crypto.randomBytes(6).toString('hex')}.json`;
+  const bytes = Buffer.from(JSON.stringify({ check: 'LucID off-site backup test', at: new Date().toISOString() }));
+  try {
+    await s3PutOnce(key, bytes);
+    const back = await s3Get(key);
+    if (!back || !back.equals(bytes)) throw new Error('the test object did not read back exactly as written');
+    const removed = await s3Delete(key);
+    return {
+      ok: true,
+      message: `Off-site backup works: wrote, read back and ${removed === 'kept'
+        ? 'tried to remove a test object (the bucket refuses deletion, by a lock or by the key\'s permissions, which protects your backups; the test object stays)'
+        : 'removed a test object'} in bucket ${S3.bucket}, under ${S3.prefix}/.`
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      message: `Off-site backup does not work yet: ${err.message}`,
+      hint: offsiteHint(err.message),
+      reason: offsiteReason(err.message)
+    };
+  }
+}
+
+// When this vault is set up and the place already holds another vault's backups.
+async function markerConflict() {
+  const identity = vaultIdentity();
+  if (!identity) return null;
+  const there = await s3Get(offsiteKey.marker());
+  if (!there) return null;
+  let theirs = null;
+  try { theirs = JSON.parse(there.toString('utf8')).vault; } catch (err) {}
+  return theirs === identity ? null : `Folder taken: ${S3.prefix}/ in ${S3.bucket} holds another vault's backups`;
+}
+
+async function remoteManifestNames() {
+  return (await s3List(`${S3.prefix}/manifests/`))
+    .map(k => k.slice(k.lastIndexOf('/') + 1))
+    .filter(n => MANIFEST_RE.test(n))
+    .sort();
+}
+
+// Brings every state the bucket holds onto this host, with the records they need,
+// each record checked against the hash it is named by. Throws, before anything is
+// written, when this host's own history disagrees: a different state under the
+// same name, or the same revision number for a different state.
+async function pullOffsiteHistory(names, warn) {
+  ensureDir(MANIFESTS_DIR);
+  const localByRev = new Map(vaultHistory.entries.map(e => [e.rev, e.name]));
+  for (const name of names) {
+    const rev = Number(MANIFEST_RE.exec(name)[1]);
+    if (localByRev.has(rev) && localByRev.get(rev) !== name) {
+      throw new Error(`This host's own history already has a revision ${rev} that is not the bucket's. Restore into an empty data directory, or move ${BACKUP_DIR} aside first.`);
+    }
+  }
+  let states = 0, records = 0;
+  for (const name of names) {
+    const bytes = await s3Get(offsiteKey.manifest(name));
+    if (!bytes) continue;
+    const local = path.join(MANIFESTS_DIR, name);
+    if (fs.existsSync(local)) {
+      if (!fs.readFileSync(local).equals(bytes)) {
+        throw new Error(`This host's own history already has a different ${name}. Restore into an empty data directory, or move ${BACKUP_DIR} aside first.`);
+      }
+      continue;
+    }
+    let manifest;
+    try {
+      manifest = JSON.parse(bytes.toString('utf8'));
+      if (manifest.format !== HISTORY_FORMAT) throw new Error('unknown format');
+    } catch (err) {
+      warn(`Skipping ${name} from the bucket: not a readable state.`);
+      continue;
+    }
+    for (const h of manifestHashes(manifest)) {
+      if (fs.existsSync(objectPath(h))) continue;
+      const obj = await s3Get(offsiteKey.object(h));
+      if (!obj) continue; // a state missing a record is refused when it is the one restored
+      if (crypto.createHash('sha256').update(obj).digest('hex') !== h) {
+        warn(`The record ${h} in the bucket does not match its own hash; it is not used.`);
+        continue;
+      }
+      ensureDir(path.dirname(objectPath(h)));
+      writeFileAtomic(objectPath(h), obj);
+      records++;
+    }
+    writeFileAtomic(local, bytes);
+    states++;
+  }
+  return { states, records };
+}
+
+// Makes a recorded state the live vault, after recording the vault it replaces,
+// and sends the change to every open tab. Throws, before writing anything, when
+// the state does not reassemble exactly.
+function restoreState(rev) {
+  const { vault } = vaultAt(rev);
+  if (!vault.authVerifier) {
+    throw new Error(`Revision ${rev} is the starter vault from before this vault was set up. Restoring it would leave the server without an owner, so it is not restored.`);
+  }
+  const live = readLiveForRestore();
+  const liveHash = live ? vaultHash(live) : null;
+  // The vault being replaced is recorded first, so the restore can be undone. One
+  // never set up holds nothing of anyone's and is not recorded: on a new install it
+  // would otherwise enter the restored vault's history, and its bucket.
+  if (live && live.authVerifier) syncHistory(live, liveHash);
+  writeData(vault);
+  const entry = commitVault(vault, 'restore', new Date(), { restoredFrom: rev });
+  if (live) broadcastChange(live, liveHash, vault, vaultHash(vault), entry.rev);
+  return entry;
+}
+
+const restoreFailure = (rev, err) => (err.code === 'ENOENT'
+  ? `Revision ${rev} cannot be restored: a record it needs is missing from the bucket or damaged there. Nothing was changed. Try an older revision.`
+  : `${err.message.replace(/\.?$/, '.')} Nothing was changed.`);
+
+async function mapLimit(items, limit, fn) {
+  const out = new Array(items.length);
+  let next = 0;
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, async () => {
+    while (next < items.length) {
+      const i = next++;
+      out[i] = await fn(items[i]);
+    }
+  }));
+  return out;
 }
 
 const pkg = require('./package.json');
@@ -1025,11 +1288,246 @@ app.get('/api/log', (req, res) => {
   res.json({ lines: recentLog });
 });
 
-// Whether off-site copies are reaching the bucket, for the server panel. Times and
-// counts only: no endpoint, bucket name or key is ever served.
+// Where off-site copies go and whether they are reaching it, for the server panel:
+// bucket, endpoint host and folder, never a key.
 app.get('/api/backup', (req, res) => {
   res.json({ offsite: offsiteStatus() });
 });
+
+// Managing backups belongs to the vault's owner: whoever holds the write key every
+// save carries, checked exactly as a save checks it. A vault that has not been set
+// up has no owner yet, so on a new install anyone who can reach it may connect
+// storage and restore, exactly as anyone may set it up.
+function vaultOwner(req, res) {
+  let existing;
+  try {
+    existing = readData();
+  } catch (err) {
+    res.status(409).json({
+      error: 'STORE_CORRUPT',
+      message: 'The vault file is unreadable, so nobody can prove they own it here. Restore it from the command line: node server.js history, then node server.js restore <revision> (or restore-remote from the bucket).'
+    });
+    return false;
+  }
+  if (!existing.authVerifier && !existing.writeAuth) return true;
+  const token = bearerToken(req);
+  if (token && (!existing.writeAuth || writeAuthMatches(existing.writeAuth, tokenHash(token)))) return true;
+  res.status(401).json({ error: 'WRITE_UNAUTHORIZED', message: 'Locked: unlock the vault to manage backups' });
+  return false;
+}
+
+const SET_BY_INSTALLER = {
+  error: 'SET_BY_INSTALLER',
+  message: 'Set by the installer: change it in .env next to docker-compose.yml, then run docker compose up -d'
+};
+
+// What data/offsite.env holds, to fill the storage forms with: the endpoint,
+// bucket, region and folder, and which keys it has. Never the keys.
+app.get('/api/backup/preset', (req, res) => {
+  if (!vaultOwner(req, res)) return;
+  const values = readOffsitePreset();
+  if (!values) return res.json({ preset: null });
+  res.json({
+    preset: {
+      file: path.basename(OFFSITE_PRESET_FILE),
+      values: {
+        endpoint: values.endpoint || '',
+        bucket: values.bucket || '',
+        region: values.region || '',
+        prefix: values.prefix || ''
+      },
+      keys: { accessKeyId: !!values.accessKeyId, secretAccessKey: !!values.secretAccessKey }
+    }
+  });
+});
+
+// Connecting, disconnecting and restoring each wait for a copy run to finish, so
+// they run one at a time: a second one is refused rather than interleaved.
+let backupChangeBusy = false;
+function oneBackupChange(handler) {
+  return async (req, res) => {
+    if (!vaultOwner(req, res)) return;
+    if (backupChangeBusy) {
+      return res.status(409).json({ error: 'BUSY', message: 'Busy: another backup change is in progress' });
+    }
+    backupChangeBusy = true;
+    try {
+      await handler(req, res);
+    } finally {
+      backupChangeBusy = false;
+    }
+  };
+}
+
+// Connects storage, or changes it: tested first (write, read back, remove a test
+// object, and not another vault's place), saved only if the test passes. A field
+// left empty keeps what the server already has for it: the storage connected in
+// the app now, or else data/offsite.env. Keys are never sent back to a browser,
+// so this is how a form changes the folder without asking for the secret again,
+// and how the keys in offsite.env are used.
+app.post('/api/backup/target', sameOriginOnly, oneBackupChange(async (req, res) => {
+  if (S3 && S3.source === 'installer') return res.status(409).json(SET_BY_INSTALLER);
+  const typed = req.body || {};
+  const fallback = S3 && S3.source === 'app' ? settingsAsValues(S3) : readOffsitePreset() || {};
+  const merged = {};
+  for (const name of Object.values(PRESET_KEYS)) merged[name] = String(typed[name] || '').trim() || fallback[name] || '';
+  const candidate = offsiteSettings(merged, 'app');
+  if (!candidate) return res.status(400).json({ error: 'INVALID', message: 'Settings incomplete: the endpoint is missing' });
+  await waitForOffsiteIdle();
+  const previous = S3;
+  const wasEnabled = offsiteEnabled;
+  const putBack = () => {
+    S3 = previous;
+    offsiteEnabled = wasEnabled;
+    scheduleOffsite(0);
+  };
+  // No copy run may start against settings that are still being tested.
+  offsiteEnabled = false;
+  S3 = candidate;
+  const result = await checkBucket();
+  let conflict = null;
+  if (result.ok) conflict = await markerConflict().catch(err => offsiteReason(err.message));
+  if (!result.ok || conflict) {
+    // The full wording, the provider's own, goes to the log; the form gets one line.
+    logEvent(`off-site storage not connected: ${conflict || result.message}`);
+    putBack();
+    return res.status(400).json({ error: 'CHECK_FAILED', message: conflict || result.reason });
+  }
+  try {
+    writeFileAtomic(OFFSITE_FILE, JSON.stringify({
+      endpoint: candidate.endpoint,
+      bucket: candidate.bucket,
+      accessKeyId: candidate.keyId,
+      secretAccessKey: candidate.secret,
+      region: candidate.region,
+      prefix: candidate.prefix
+    }, null, 2) + '\n', 0o600);
+  } catch (err) {
+    putBack();
+    return res.status(500).json({ error: 'WRITE_FAILED', message: 'The connection could not be saved on the server.' });
+  }
+  useOffsiteSettings(candidate);
+  logEvent(`off-site backup connected in the app: bucket ${candidate.bucket} under ${candidate.prefix}/`);
+  res.json({ ok: true, message: result.message, target: offsiteTarget() });
+}));
+
+// Disconnects storage set in the app. The copies already in the bucket stay there.
+app.delete('/api/backup/target', sameOriginOnly, oneBackupChange(async (req, res) => {
+  if (S3 && S3.source === 'installer') return res.status(409).json(SET_BY_INSTALLER);
+  await waitForOffsiteIdle();
+  try {
+    fs.unlinkSync(OFFSITE_FILE);
+  } catch (err) {
+    if (err.code !== 'ENOENT') return res.status(500).json({ error: 'WRITE_FAILED', message: 'The connection could not be removed on the server.' });
+  }
+  useOffsiteSettings(null);
+  logEvent('off-site backup disconnected in the app; the copies already in the bucket stay there');
+  res.json({ ok: true });
+}));
+
+// The states that can be restored: this server's history, and the bucket's.
+app.get('/api/backup/states', async (req, res) => {
+  if (!vaultOwner(req, res)) return;
+  const live = readLiveForRestore();
+  const liveHash = live ? vaultHash(live) : null;
+  // A state from before the vault was set up is listed but cannot be restored. New
+  // manifests say so themselves; for an older one held here, its key metadata does.
+  const unclaimed = (m, held) => {
+    if (m.unclaimed === true) return true;
+    if (!held || !m.meta) return false;
+    try { return !loadObject(m.meta).authVerifier; } catch (err) { return false; }
+  };
+  const describe = (rev, t, m, held) => {
+    const count = key => ((m.records || {})[key] || []).length;
+    return {
+      rev,
+      writtenAt: new Date(t).toISOString(),
+      source: m.source || null,
+      restoredFrom: m.restoredFrom || null,
+      unclaimed: unclaimed(m, held),
+      notes: count('notes'),
+      folders: count('folders'),
+      tags: count('tags')
+    };
+  };
+  const local = [...vaultHistory.entries].reverse().map(e => {
+    let m = {};
+    try { m = readManifest(e.name); } catch (err) {}
+    return { ...describe(e.rev, e.t, m, true), live: e.storeHash === liveHash };
+  });
+  let offsiteStates = null;
+  let offsiteError = null;
+  if (S3 && !s3SetupProblem()) {
+    try {
+      const here = new Set(vaultHistory.entries.map(e => e.name));
+      offsiteStates = await mapLimit((await remoteManifestNames()).reverse(), 6, async name => {
+        const [, rev, stamp] = MANIFEST_RE.exec(name);
+        let m = {};
+        try {
+          m = here.has(name) ? readManifest(name) : JSON.parse((await s3Get(offsiteKey.manifest(name))).toString('utf8'));
+        } catch (err) {}
+        return describe(Number(rev), timeOfStamp(stamp), m, here.has(name));
+      });
+    } catch (err) {
+      offsiteError = err.message;
+    }
+  }
+  res.json({
+    local,
+    offsite: offsiteStates,
+    offsiteError,
+    offsiteReason: offsiteError ? offsiteReason(offsiteError) : null,
+    target: offsiteTarget()
+  });
+});
+
+// A vault never set up has nothing worth keeping, but a restart may have recorded
+// it as revision 1, which would clash with the bucket's own revision 1. Its states
+// are moved into a subfolder the history does not read, not deleted.
+function setAsideUnclaimedHistory() {
+  if (vaultIdentity() || !vaultHistory.entries.length) return;
+  const aside = path.join(MANIFESTS_DIR, `unclaimed-${stampOf(new Date())}`);
+  ensureDir(aside);
+  for (const e of vaultHistory.entries) fs.renameSync(path.join(MANIFESTS_DIR, e.name), path.join(aside, e.name));
+  loadHistory();
+}
+
+// Restores a state from this server's history or from the bucket. The vault it
+// replaces is recorded first, so a restore can itself be undone, and every open
+// tab receives the restored vault through the live stream.
+app.post('/api/backup/restore', sameOriginOnly, oneBackupChange(async (req, res) => {
+  const { from, rev } = req.body || {};
+  if (!['local', 'offsite'].includes(from) || !Number.isInteger(rev) || rev < 1) {
+    return res.status(400).json({ error: 'INVALID', message: 'Say which state to restore: from "local" or "offsite", and its revision.' });
+  }
+  if (!BACKUP_DIR) return res.status(409).json({ error: 'NO_HISTORY', message: 'History off: BACKUP_DIR=off, so there is nothing to restore' });
+  try {
+    if (from === 'offsite') {
+      const problem = s3SetupProblem();
+      if (problem) return res.status(409).json({ error: 'NO_OFFSITE', message: `Settings incomplete: ${problem}` });
+      await waitForOffsiteIdle();
+      const names = await remoteManifestNames();
+      if (!names.some(n => Number(MANIFEST_RE.exec(n)[1]) === rev)) {
+        return res.status(404).json({ error: 'NOT_FOUND', message: `Revision ${rev} is not in the bucket` });
+      }
+      setAsideUnclaimedHistory();
+      const warnings = [];
+      await pullOffsiteHistory(names, message => warnings.push(message));
+      loadHistory();
+      warnings.forEach(w => logEvent(`restore: ${w}`));
+    }
+    if (!vaultHistory.entries.some(e => e.rev === rev)) {
+      return res.status(404).json({ error: 'NOT_FOUND', message: `Revision ${rev} is not in this server's history` });
+    }
+    const entry = restoreState(rev);
+    logEvent(`restored revision ${rev} from ${from === 'offsite' ? 'the off-site bucket' : 'this server\'s history'}, recorded as revision ${entry.rev}`);
+    res.json({ ok: true, rev, recordedAs: entry.rev });
+  } catch (err) {
+    res.status(409).json({ error: 'RESTORE_FAILED', message: restoreFailure(rev, err) });
+  } finally {
+    scheduleOffsite(0);
+  }
+}));
 
 app.get('/api/store', (req, res) => {
   try {
@@ -1303,6 +1801,7 @@ app.get('/api/events', (req, res) => {
   res.flushHeaders();
   res.locals.events = 0;
   res.write('retry: 5000\n\n');
+  sendBackupStatus(res);
   liveStreams.add(res);
   if (!keepaliveTimer) {
     keepaliveTimer = setInterval(() => {
@@ -1373,6 +1872,29 @@ function readLiveForRestore() {
   }
 }
 
+// What a failure means, in the app's words: one short line for the server panel
+// and the forms. The full wording (the provider's own message) goes to the
+// request log and the command line.
+function offsiteReason(message) {
+  const m = String(message || '');
+  let r;
+  if ((r = /(\S+) could not be reached/.exec(m))) return `Endpoint unreachable: ${r[1]}`;
+  if (/NoSuchBucket/.test(m)) return `Bucket not found: ${S3 ? S3.bucket : ''}`;
+  if (/AuthorizationHeaderMalformed|IllegalLocationConstraint/.test(m)) {
+    return 'Wrong region: auto for Cloudflare R2, the bucket\'s own region for AWS';
+  }
+  if (/InvalidAccessKeyId|SignatureDoesNotMatch|AccessDenied|Forbidden|Unauthorized| 40[13]\b/.test(m)) {
+    return 'Access refused: check the access key ID and secret';
+  }
+  if (/different vault|another LucID vault/.test(m)) {
+    return `Folder taken: ${S3 ? `${S3.prefix}/ in ${S3.bucket}` : 'this folder'} holds another vault's backups`;
+  }
+  if (/broke off before it was complete/.test(m)) return 'Connection dropped: try again';
+  if (/did not read back exactly/.test(m)) return 'Storage error: the test object came back changed';
+  if ((r = / failed: (\d{3}(?: \w+)?)/.exec(m))) return `Storage error: ${r[1]}`;
+  return `Storage error: ${m}`;
+}
+
 function offsiteHint(message) {
   if (/could not be reached/.test(message)) return `Check the endpoint (${S3.endpoint}) and this host's internet connection.`;
   if (/NoSuchBucket/.test(message)) return `Check the bucket name (${S3.bucket}).`;
@@ -1384,32 +1906,14 @@ function offsiteHint(message) {
 }
 
 async function remoteCheck() {
-  const problem = s3SetupProblem();
-  if (problem) { console.error(`Off-site backup: ${problem}.`); return 1; }
-  const key = `${S3.prefix}/lucid-check-${crypto.randomBytes(6).toString('hex')}.json`;
-  const bytes = Buffer.from(JSON.stringify({ check: 'LucID off-site backup test', at: new Date().toISOString() }));
-  try {
-    await s3PutOnce(key, bytes);
-    const back = await s3Get(key);
-    if (!back || !back.equals(bytes)) throw new Error('the test object did not read back exactly as written');
-    const removed = await s3Delete(key);
-    console.log(`Off-site backup works: wrote, read back and ${removed === 'kept'
-      ? 'tried to remove a test object (the bucket refuses deletion, by a lock or by the key\'s permissions, which protects your backups; the test object stays)'
-      : 'removed a test object'} in bucket ${S3.bucket}, under ${S3.prefix}/.`);
+  const result = await checkBucket();
+  if (result.ok) {
+    console.log(result.message);
     return 0;
-  } catch (err) {
-    console.error(`Off-site backup does not work yet: ${err.message}`);
-    const hint = offsiteHint(err.message);
-    if (hint) console.error(hint);
-    return 1;
   }
-}
-
-async function remoteManifestNames() {
-  return (await s3List(`${S3.prefix}/manifests/`))
-    .map(k => k.slice(k.lastIndexOf('/') + 1))
-    .filter(n => MANIFEST_RE.test(n))
-    .sort();
+  console.error(result.message);
+  if (result.hint) console.error(result.hint);
+  return 1;
 }
 
 async function remoteHistory() {
@@ -1449,57 +1953,23 @@ async function restoreRemote(argument) {
     console.error(`Revision ${rev} is not in the bucket. List the states with: node server.js remote-history`);
     return 1;
   }
-  ensureDir(MANIFESTS_DIR);
-  let states = 0, records = 0;
-  for (const name of names) {
-    const bytes = await s3Get(offsiteKey.manifest(name));
-    if (!bytes) continue;
-    const local = path.join(MANIFESTS_DIR, name);
-    if (fs.existsSync(local)) {
-      if (!fs.readFileSync(local).equals(bytes)) {
-        console.error(`This host's own history already has a different ${name}. Restore into an empty data directory, or move ${BACKUP_DIR} aside first.`);
-        return 1;
-      }
-      continue;
-    }
-    let manifest;
-    try {
-      manifest = JSON.parse(bytes.toString('utf8'));
-      if (manifest.format !== HISTORY_FORMAT) throw new Error('unknown format');
-    } catch (err) {
-      console.error(`Skipping ${name} from the bucket: not a readable state.`);
-      continue;
-    }
-    for (const h of manifestHashes(manifest)) {
-      if (fs.existsSync(objectPath(h))) continue;
-      const obj = await s3Get(offsiteKey.object(h));
-      if (!obj) continue; // a state missing a record is refused below if it is the one restored
-      if (crypto.createHash('sha256').update(obj).digest('hex') !== h) {
-        console.error(`The record ${h} in the bucket does not match its own hash; it is not used.`);
-        continue;
-      }
-      ensureDir(path.dirname(objectPath(h)));
-      writeFileAtomic(objectPath(h), obj);
-      records++;
-    }
-    writeFileAtomic(local, bytes);
-    states++;
-  }
   loadHistory();
-  let vault;
+  let pulled;
   try {
-    ({ vault } = vaultAt(rev)); // refuses a state that does not reassemble exactly
+    pulled = await pullOffsiteHistory(names, message => console.error(message));
   } catch (err) {
-    console.error(err.code === 'ENOENT'
-      ? `Revision ${rev} cannot be restored: a record it needs is missing from the bucket or damaged there. Nothing was changed. Try an older revision (node server.js remote-history).`
-      : `${err.message} Nothing was changed.`);
+    console.error(err.message);
     return 1;
   }
-  const live = readLiveForRestore();
-  if (live) syncHistory(live, vaultHash(live));
-  writeData(vault);
-  const entry = commitVault(vault, 'restore', new Date(), { restoredFrom: rev });
-  console.log(`Restored revision ${rev} from bucket ${S3.bucket}: ${states} state(s) and ${records} record(s) downloaded and checked. ` +
+  loadHistory();
+  let entry;
+  try {
+    entry = restoreState(rev);
+  } catch (err) {
+    console.error(restoreFailure(rev, err) + (err.code === 'ENOENT' ? ' List the states with: node server.js remote-history' : ''));
+    return 1;
+  }
+  console.log(`Restored revision ${rev} from bucket ${S3.bucket}: ${pulled.states} state(s) and ${pulled.records} record(s) downloaded and checked. ` +
     `It is the live vault now, recorded as revision ${entry.rev}. Unlock it with its passphrase.`);
   return 0;
 }
@@ -1547,10 +2017,7 @@ async function runCommand(command, argument) {
     console.error(usage);
     return 2;
   }
-  const { vault } = vaultAt(rev);
-  if (live) syncHistory(live, liveHash);
-  writeData(vault);
-  const entry = commitVault(vault, 'restore', new Date(), { restoredFrom: rev });
+  const entry = restoreState(rev);
   console.log(`Restored revision ${rev}. It is the live vault now, recorded as revision ${entry.rev}. The vault it replaced is kept in the history.`);
   return 0;
 }
@@ -1590,7 +2057,8 @@ function startServer() {
     } else if (s3SetupProblem()) {
       console.log(`Off-site backup: NOT RUNNING, ${s3SetupProblem()}`);
     } else {
-      console.log(`Off-site backup: bucket ${S3.bucket} under ${S3.prefix}/ at ${new URL(S3.endpoint).host}`);
+      console.log(`Off-site backup: bucket ${S3.bucket} under ${S3.prefix}/ at ${new URL(S3.endpoint).host}` +
+        (S3.source === 'app' ? ' (connected in the app)' : ''));
       // Catch up on everything the bucket lacks, then follow every save.
       offsiteEnabled = true;
       scheduleOffsite(0);

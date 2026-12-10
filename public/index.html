@@ -791,7 +791,7 @@
       aria-labelledby="modal-confirm-title"
     >
       <div class="modal-card">
-        <div class="modal-icon">
+        <div class="modal-icon" id="modal-confirm-icon">
           <svg
             class="modal-warning-svg icon-svg"
             viewBox="0 0 24 24"
@@ -924,6 +924,12 @@
           >Your passphrase never leaves this browser.<br />If you forget it,
           your data cannot be recovered.</small
         >
+        <!-- First run only: bring a vault back from its off-site backups instead
+           of starting a new one. Filled by renderLockRestore. -->
+        <div id="lock-restore" class="lock-restore"></div>
+        <button type="button" id="lock-restore-toggle" class="lock-alt-btn hidden">
+          Restore from a backup instead
+        </button>
       </div>
     </div>
 
