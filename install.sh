@@ -70,7 +70,8 @@ while [ $# -gt 0 ]; do
       echo "CHANNEL"
       echo "  --main, -m         stable branch, image assarelius/lucid:latest   (default)"
       echo "  --dev, -d          dev branch,    image assarelius/lucid:dev"
-      echo "  --branch NAME      any branch;    image tag matches the branch name"
+      echo "  --branch NAME      a branch whose image you publish yourself, tag NAME"
+      echo "                     (CI publishes only main as :latest and dev as :dev)"
       echo ""
       echo "ACTION"
       echo "  --restore          before starting, restore the vault from your off-site"
@@ -91,7 +92,8 @@ while [ $# -gt 0 ]; do
   shift
 done
 
-# main is published as :latest; every other branch is published under its own name.
+# CI publishes main as :latest and dev as :dev, and no other branch. Any other
+# branch is pulled under its own name, which exists only if someone published it.
 if [ "$BRANCH" = "main" ]; then
   IMAGE_TAG="latest"
 else
