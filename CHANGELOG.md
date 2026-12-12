@@ -19,6 +19,7 @@ The format is based on Keep a Changelog, and this project adheres to Semantic Ve
 
 ### Fixed
 
+- **Dependencies updated**: @fontsource/inter 5.3.1 → 5.3.2.
 - **Saved theme on first paint**: since 2.8.0 the small script that puts the saved theme on the page before it first paints was blocked by LucID's own Content Security Policy. Its text had changed and the hash the policy allows had not, so a theme other than Dusk Ember could show the default for a moment on every load. Both copies of the policy, the response header and the page's own, allow the script's current hash again, and CI now fails a build whose inline scripts and policy hashes disagree (`npm run check:csp`).
 - **Explorer toolbar in a full sidebar**: when the tree was longer than the sidebar had room for (a window 700 pixels tall or less, or the trash open beside a long tree), the sidebar squeezed the toolbar row from 44 to 8 pixels, cutting its buttons off at the top and bottom where no scrolling could reach them. The row now keeps its height and the tree scrolls instead.
 - **Menu errors in the browser console**: every entry of a desktop right-click menu carried an inline style that LucID's own Content Security Policy refuses, so each menu opened logged one violation per entry and the style never applied. The attribute is gone and the menus look exactly as before.
