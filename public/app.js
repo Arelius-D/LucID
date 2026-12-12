@@ -105,6 +105,8 @@ const ICONS = {
   scissor2: `<svg class="icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M6 9a3 3 0 100-6 3 3 0 000 6zM6 21a3 3 0 100-6 3 3 0 000 6zM8.5 7.5L20 18M8.5 16.5L20 6"/></svg>`,
   documentCopy: `<svg class="icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M16 12.9v4.2c0 3.5-1.4 4.9-4.9 4.9H6.9C3.4 22 2 20.6 2 17.1v-4.2C2 9.4 3.4 8 6.9 8h4.2c3.5 0 4.9 1.4 4.9 4.9z"/><path d="M22 6.9v4.2c0 3.5-1.4 4.9-4.9 4.9H16v-3.1C16 9.4 14.6 8 11.1 8H8V6.9C8 3.4 9.4 2 12.9 2h4.2C20.6 2 22 3.4 22 6.9z"/></svg>`,
   document: `<svg class="icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M22 10v5c0 5-2 7-7 7H9c-5 0-7-2-7-7V9c0-5 2-7 7-7h5"/><path d="M22 10h-4c-3 0-4-1-4-4V2l8 8z"/></svg>`,
+  // lin-more: a row's right-click menu, as a button on touch screens.
+  more: `<svg class="icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M5 10c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2zM19 10c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2zM12 10c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2z"/></svg>`,
 };
 
 const AUTH_MAGIC_SENTINEL = "LUCID_VAULT_AUTHENTICATED_V1";
@@ -448,6 +450,10 @@ function buildOffsiteFields(target, preset) {
     input.type = f.type || "text";
     input.autocomplete = f.type === "password" ? "new-password" : "off";
     input.spellcheck = false;
+    // Names, addresses and keys: a phone keyboard must not capitalise or
+    // "correct" them (autocorrect is Safari's own attribute).
+    input.autocapitalize = "off";
+    input.setAttribute("autocorrect", "off");
     if (f.secret) {
       input.placeholder = target
         ? "Unchanged"
@@ -2559,6 +2565,7 @@ function renderSearchResults() {
       (note.pinned
         ? `<span class="pin-marker" aria-hidden="true">${ICONS[PIN_GLYPH]}</span>`
         : "");
+    addRowMoreButton(noteEl, "Note actions");
 
     noteEl.addEventListener("click", async (e) => {
       e.stopPropagation();
@@ -2689,6 +2696,7 @@ function renderTree() {
         ? ""
         : `<span class="count-badge">${folderNotes.length}</span>`;
       header.innerHTML = `${caretHtml}${folderIconHtml} <span>${escapeHtml(folder.name)}</span>${countHtml}`;
+      addRowMoreButton(header, "Folder actions");
 
       header.addEventListener("click", () => {
         state.activeFolderId = folder.id;
@@ -2801,6 +2809,7 @@ function renderTree() {
           (note.pinned
             ? `<span class="pin-marker" aria-hidden="true">${ICONS[PIN_GLYPH]}</span>`
             : "");
+        addRowMoreButton(noteEl, "Note actions");
 
         noteEl.draggable = true;
 
@@ -2877,6 +2886,7 @@ function renderPinnedTree() {
     noteEl.innerHTML =
       `${ICONS.note} <span>${escapeHtml(displayTitle)}</span>` +
       `<span class="pin-marker" aria-hidden="true">${ICONS[PIN_GLYPH]}</span>`;
+    addRowMoreButton(noteEl, "Note actions");
 
     noteEl.addEventListener("click", async (e) => {
       e.stopPropagation();
@@ -2936,6 +2946,7 @@ function renderTagTree() {
       header.tabIndex = -1;
       header.dataset.treeId = "tag:" + tag;
       header.innerHTML = `${isOpen ? ICONS.chevronOpen : ICONS.chevron}${ICONS.tag} <span>#${escapeHtml(tag)}</span><span class="count-badge">${tagNotes.length}</span>`;
+      addRowMoreButton(header, "Tag actions");
 
       header.addEventListener("click", () => {
         if (state.openTagNames.has(tag)) state.openTagNames.delete(tag);
@@ -2989,6 +3000,7 @@ function renderTagTree() {
         }
 
         noteEl.innerHTML = `${ICONS.note} <span>${escapeHtml(displayTitle)}</span>`;
+        addRowMoreButton(noteEl, "Note actions");
 
         noteEl.addEventListener("click", async (e) => {
           e.stopPropagation();
@@ -3136,15 +3148,51 @@ let activeSubmenuEl = null;
 
 let closeServerPanelHook = null; // set once the footer wiring exists
 
+// Phones: the note tree is a drawer and every menu rises as a bottom sheet. Only
+// on a touch screen (pointer: coarse), so a desktop browser at any width keeps
+// exactly its own layout. The same query strings as the matching @media blocks
+// in styles.css (PHONE AND TABLET).
+const COMPACT_MQ =
+  "(max-width: 40rem) and (pointer: coarse), (max-height: 30rem) and (pointer: coarse)";
+const INSPECTOR_DRAWER_MQ = "(max-width: 60rem) and (pointer: coarse)";
+const TOUCH_MQ = "(pointer: coarse)";
+function isCompactLayout() {
+  return window.matchMedia(COMPACT_MQ).matches;
+}
+function isTouchPointer() {
+  return window.matchMedia(TOUCH_MQ).matches;
+}
+
+// The heading a bottom sheet shows: the note, folder or setting its menu acts
+// on. Set by whatever opened the menu (see initPhoneLayout), read once by the
+// next showTreeContextMenu, and kept while that menu re-renders in place.
+let nextMenuTitle = "";
+
 function showTreeContextMenu(x, y, items) {
   lastMenuX = x;
   lastMenuY = y;
   const menu = document.getElementById("tree-context-menu");
   if (!menu) return;
+  const asSheet = isCompactLayout();
+  const wasOpen = !menu.classList.contains("hidden");
+  const sheetTitle = asSheet
+    ? nextMenuTitle || (wasOpen && menu.dataset.sheetTitle) || ""
+    : "";
+  nextMenuTitle = "";
   menu.classList.remove("import-summary"); // any real menu replaces a lingering summary
   if (closeServerPanelHook) closeServerPanelHook(); // one floating panel at a time
   menu.innerHTML = "";
   closeSubmenu();
+  menu.classList.toggle("as-sheet", asSheet);
+  if (asSheet) {
+    menu.dataset.sheetTitle = sheetTitle;
+    if (sheetTitle) {
+      const head = document.createElement("div");
+      head.className = "context-menu-title";
+      head.textContent = sheetTitle;
+      menu.appendChild(head);
+    }
+  } else delete menu.dataset.sheetTitle;
 
   items.forEach((item) => {
     if (item.divider) {
@@ -3171,17 +3219,33 @@ function showTreeContextMenu(x, y, items) {
 
     // Leading icon = an action's affordance; trailing icon = an outcome read
     // at the end of the line. Status rows use iconTrailing.
-    let labelHtml = item.iconTrailing
-      ? `<span style="flex:1;text-align:left;">${escapeHtml(item.label)}</span>` +
-        (item.icon || "")
-      : (item.icon || "") +
-        `<span style="flex:1;text-align:left;">${escapeHtml(item.label)}</span>`;
+    let labelHtml;
+    if (asSheet) {
+      // A sheet has no hover, so a row's tooltip is written under its label.
+      // Classes, not style= (the CSP refuses inline style attributes).
+      const note = item.title
+        ? `<small class="menu-note">${escapeHtml(item.title)}</small>`
+        : "";
+      const label = `<span class="menu-label">${escapeHtml(item.label)}${note}</span>`;
+      labelHtml = item.iconTrailing
+        ? label + (item.icon || "")
+        : (item.icon || "") + label;
+    } else {
+      labelHtml = item.iconTrailing
+        ? `<span style="flex:1;text-align:left;">${escapeHtml(item.label)}</span>` +
+          (item.icon || "")
+        : (item.icon || "") +
+          `<span style="flex:1;text-align:left;">${escapeHtml(item.label)}</span>`;
+    }
     if (item.submenuItems) {
       labelHtml += ICONS.chevron;
+      if (asSheet) btn.setAttribute("aria-expanded", "false");
     }
     btn.innerHTML = labelHtml;
 
-    if (item.submenuItems) {
+    if (asSheet) {
+      // No hover on a touch screen: a second list opens on tap (below).
+    } else if (item.submenuItems) {
       let hoverTimer = null;
       btn.addEventListener("mouseenter", () => {
         hoverTimer = setTimeout(() => {
@@ -3201,7 +3265,8 @@ function showTreeContextMenu(x, y, items) {
       btn.addEventListener("click", (e) => {
         e.stopPropagation();
         if (item.submenuItems) {
-          openSubmenuForItem(btn, item.submenuItems);
+          if (asSheet) toggleSheetGroup(btn, item.submenuItems);
+          else openSubmenuForItem(btn, item.submenuItems);
           return;
         }
         if (!item.keepOpen) closeContextMenu();
@@ -3212,6 +3277,12 @@ function showTreeContextMenu(x, y, items) {
   });
 
   menu.classList.remove("hidden");
+  if (asSheet) {
+    // Placed by .as-sheet in styles.css: along the bottom edge, under the thumb.
+    menu.style.left = "";
+    menu.style.top = "";
+    return;
+  }
   const menuWidth = menu.offsetWidth;
   const menuHeight = menu.offsetHeight;
 
@@ -3271,6 +3342,43 @@ function openSubmenuForItem(parentBtn, subItems) {
   subMenu.style.zIndex = "2100";
 }
 
+// A bottom sheet has no room beside it: an entry's second list (the Catppuccin
+// flavours, the folders to move to) opens right under the entry instead, its
+// caret swapped from lin-arrow-right-1 to lin-arrow-down, the way a folder opens
+// in the tree. Tapping the entry again closes it.
+function toggleSheetGroup(parentBtn, subItems) {
+  const caret = parentBtn.querySelector(".tree-caret");
+  const open = parentBtn.nextElementSibling;
+  if (open && open.classList.contains("context-menu-group")) {
+    open.remove();
+    parentBtn.setAttribute("aria-expanded", "false");
+    if (caret) caret.outerHTML = ICONS.chevron;
+    return;
+  }
+  const group = document.createElement("div");
+  group.className = "context-menu-group";
+  group.setAttribute("role", "group");
+  subItems.forEach((item) => {
+    const btn = document.createElement("button");
+    btn.className = "context-menu-item" + (item.active ? " active" : "");
+    btn.style.display = "flex";
+    btn.style.alignItems = "center";
+    btn.style.gap = "0.5rem";
+    btn.innerHTML =
+      (item.icon || "") +
+      `<span class="menu-label">${escapeHtml(item.label)}</span>`;
+    btn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      closeContextMenu();
+      if (item.action) item.action();
+    });
+    group.appendChild(btn);
+  });
+  parentBtn.after(group);
+  parentBtn.setAttribute("aria-expanded", "true");
+  if (caret) caret.outerHTML = ICONS.chevronOpen;
+}
+
 function closeSubmenu() {
   if (activeSubmenuEl) {
     activeSubmenuEl.remove();
@@ -3288,6 +3396,38 @@ function closeContextMenu() {
 }
 
 document.addEventListener("click", closeContextMenu);
+
+// A touch screen's way into a row's right-click menu: a "..." button at the end
+// of the row that raises the very contextmenu event the row already answers, so
+// every view keeps one menu definition. Only built on a touch screen: a desktop
+// row stays exactly as it was (initPhoneLayout re-renders if the pointer changes).
+function addRowMoreButton(row, label) {
+  if (!isTouchPointer()) return;
+  const btn = document.createElement("button");
+  btn.type = "button";
+  btn.className = "row-more";
+  // Out of the tab order: the tree's roving focus and its arrow keys already
+  // serve the keyboard, and a second stop per row would break that rhythm.
+  btn.tabIndex = -1;
+  btn.title = label;
+  btn.setAttribute("aria-label", label);
+  btn.innerHTML = ICONS.more;
+  btn.addEventListener("click", (e) => {
+    // Not the row's own click (open the note, fold the folder), and not the
+    // document's (which would close the menu this opens).
+    e.stopPropagation();
+    const r = btn.getBoundingClientRect();
+    row.dispatchEvent(
+      new MouseEvent("contextmenu", {
+        bubbles: true,
+        cancelable: true,
+        clientX: r.left,
+        clientY: r.bottom,
+      }),
+    );
+  });
+  row.appendChild(btn);
+}
 
 // Context menu actions
 // A note is only reachable through a LIVE folder, so every creation path must
@@ -3587,10 +3727,28 @@ function downloadFolder(folder) {
   URL.revokeObjectURL(url);
 }
 
+// Touch screens only: a note into a live folder, the same steps as dropping it on
+// that folder's header (the drop handler in renderTree), for a finger that cannot
+// drag.
+async function moveNoteToFolder(note, folderId) {
+  await flushPendingSave(); // never lose the in-flight edit
+  note.folderId = folderId;
+  note.trashed = false;
+  note.updatedAt = new Date().toISOString();
+  state.openFolderIds.add(folderId); // reveal where it landed
+  saveTreeState();
+  renderAll();
+  requestSave();
+}
+
 // The right-click menu for a note, identical in every view. Items reflect state
 // rather than listing both halves of a toggle: a pinned note offers Unpin, an
-// unpinned note offers Pin.
+// unpinned note offers Pin. A touch screen cannot drag a note onto a folder, so
+// there the menu also offers the move itself.
 function noteContextItems(note) {
+  const moveTargets = isTouchPointer()
+    ? state.folders.filter((f) => !f.trashed && f.id !== note.folderId)
+    : [];
   return [
     {
       label: note.pinned ? "Unpin" : "Pin",
@@ -3603,6 +3761,19 @@ function noteContextItems(note) {
       keepOpen: true,
       action: () => openTagMenu(note, lastMenuX, lastMenuY),
     },
+    ...(moveTargets.length
+      ? [
+          {
+            label: "Move to",
+            icon: ICONS.folderOpen,
+            submenuItems: moveTargets.map((f) => ({
+              label: f.name,
+              icon: ICONS.folderClosed,
+              action: () => moveNoteToFolder(note, f.id),
+            })),
+          },
+        ]
+      : []),
     { divider: true },
     {
       label: "Download",
@@ -3811,6 +3982,9 @@ function renderTrashPanel() {
   if (!list) return;
   const tf = state.folders.filter((f) => f.trashed);
   const tn = state.notes.filter((n) => n.trashed);
+  // The touch-only Empty Trash button exists only while there is something to empty.
+  const emptyBtn = document.getElementById("btn-trash-empty");
+  if (emptyBtn) emptyBtn.hidden = !tf.length && !tn.length;
   list.innerHTML = "";
   if (!tf.length && !tn.length) {
     list.innerHTML = '<div class="empty-state">Trash is empty</div>';
@@ -3823,6 +3997,7 @@ function renderTrashPanel() {
     el.tabIndex = -1;
     el.dataset.treeId = "trash-folder:" + folder.id;
     el.innerHTML = `${ICONS.folderCross} <span>${escapeHtml(folder.name)}</span>`;
+    addRowMoreButton(el, "Restore or delete");
     el.addEventListener("contextmenu", (e) => {
       e.preventDefault();
       showTreeContextMenu(e.clientX, e.clientY, [
@@ -3857,6 +4032,7 @@ function renderTrashPanel() {
           : "Untitled Note";
     }
     el.innerHTML = `${ICONS.noteRemove} <span>${escapeHtml(title)}</span>`;
+    addRowMoreButton(el, "Restore or delete");
     el.draggable = true;
     el.addEventListener("dragstart", (e) => {
       state.dragNoteId = note.id;
@@ -5050,6 +5226,483 @@ function initExplorerModeToggle() {
 
   renderExplorer();
 }
+// ─── THE VISIBLE AREA (touch screens) ─────
+// What a phone leaves visible: the screen down to the top of its on-screen
+// keyboard and the keyboard's suggestion bar. iOS reports it only through
+// visualViewport, because its page keeps its full height under the keyboard;
+// Android shrinks the page as well (interactive-widget=resizes-content) and
+// reports the same. Overlays on a touch screen live inside it (styles.css, THE
+// VISIBLE AREA): --vv-top and --vv-height are that area in the page, --vv-bottom
+// what lies under it. A desktop never sets them.
+function initVisibleArea() {
+  const vv = window.visualViewport;
+  if (!vv) return;
+  const root = document.documentElement;
+  const touch = window.matchMedia(TOUCH_MQ);
+  const rem = (px) => px / 16 + "rem";
+  const apply = () => {
+    if (!touch.matches) return;
+    const under = Math.max(0, root.clientHeight - vv.offsetTop - vv.height);
+    root.style.setProperty("--vv-top", rem(vv.offsetTop));
+    root.style.setProperty("--vv-height", rem(vv.height));
+    root.style.setProperty("--vv-bottom", rem(under));
+    requestAnimationFrame(keepFieldInView);
+  };
+  vv.addEventListener("resize", apply);
+  vv.addEventListener("scroll", apply);
+  touch.addEventListener("change", apply);
+  document.addEventListener("focusin", () => requestAnimationFrame(keepFieldInView));
+  apply();
+}
+
+// A focused field in an overlay stays in the visible area: its overlay scrolls
+// (never the page). On the lock screen the field's main button comes into view
+// with it (Unlock under the passphrase, Find Backups under the storage fields);
+// in a sheet that row stays pinned along the bottom (styles.css), so the field
+// is kept above it. Touch screens only.
+function keepFieldInView() {
+  const field = document.activeElement;
+  if (!field || !field.matches || !field.matches("input, textarea")) return;
+  if (!isTouchPointer()) return;
+  const box = field.closest(".modal-card, .server-panel, .lock-screen");
+  if (!box) return;
+  // What scrolls: the overlay itself, or a view inside it that scrolls on its
+  // own (the storage form in a tablet's floating server panel).
+  let scroller = field.parentElement;
+  while (scroller && scroller !== box) {
+    const oy = getComputedStyle(scroller).overflowY;
+    if ((oy === "auto" || oy === "scroll") && scroller.scrollHeight > scroller.clientHeight) break;
+    scroller = scroller.parentElement;
+  }
+  if (!scroller) scroller = box;
+  const vv = window.visualViewport;
+  const margin = 8;
+  const pinned = box.querySelector(".modal-actions");
+  const isPinned = pinned && getComputedStyle(pinned).position === "sticky";
+  const form = field.closest("form");
+  const main = isPinned
+    ? null
+    : (form && form.querySelector('button[type="submit"]')) ||
+      (field.closest(".lock-card") && document.getElementById("lock-unlock-btn"));
+  // Measured again after each step: a pinned row settles into place only after
+  // the scroll that moves it, so one step can land short of it.
+  for (let step = 0; step < 3; step++) {
+    const area = scroller.getBoundingClientRect();
+    const top = Math.max(vv ? vv.offsetTop : 0, area.top) + margin;
+    let bottom = Math.min(vv ? vv.offsetTop + vv.height : window.innerHeight, area.bottom) - margin;
+    if (isPinned) bottom = Math.min(bottom, pinned.getBoundingClientRect().top - margin);
+    const f = field.getBoundingClientRect();
+    let want = f.bottom;
+    if (main && main.getClientRects().length) want = Math.max(want, main.getBoundingClientRect().bottom);
+    let delta = want > bottom ? want - bottom : 0;
+    if (f.top - delta < top) delta = f.top - top; // the field itself comes first
+    if (Math.abs(delta) <= 0.5) break;
+    const before = scroller.scrollTop;
+    scroller.scrollTop += delta;
+    if (scroller.scrollTop === before) break; // at the end of its scroll
+  }
+}
+
+// ─── PHONE AND TABLET: DRAWERS, SHEETS, THE NOTE MENU ─────
+// Touch screens only (COMPACT_MQ, INSPECTOR_DRAWER_MQ): a desktop browser never
+// matches them, whatever its width. The desktop wiring stays the one source of
+// each pane's state: .collapsed on the pane, .hidden on its docked expand button.
+// In the drawer layouts (styles.css, PHONE AND TABLET) those same classes mean
+// "drawer closed", so this adds only what a drawer needs: a closed start, a scrim
+// and Escape that close it, a close once a note is picked, focus that follows it,
+// and touch ways into the menus a right-click opens elsewhere.
+function initPhoneLayout() {
+  const left = document.getElementById("sidebar-left");
+  const right = document.getElementById("sidebar-right");
+  const expandLeft = document.getElementById("btn-expand-left");
+  const collapseLeft = document.getElementById("btn-toggle-left");
+  const expandRight = document.getElementById("btn-expand-right");
+  const collapseRight = document.getElementById("btn-toggle-right");
+  if (!left || !right || !expandLeft || !collapseLeft || !expandRight || !collapseRight)
+    return;
+
+  const compact = window.matchMedia(COMPACT_MQ);
+  const inspectorDrawer = window.matchMedia(INSPECTOR_DRAWER_MQ);
+  const touch = window.matchMedia(TOUCH_MQ);
+  const leftIsDrawer = () => compact.matches;
+  const rightIsDrawer = () => inspectorDrawer.matches;
+  const leftOpen = () => !left.classList.contains("collapsed");
+  const rightOpen = () => !right.classList.contains("collapsed");
+
+  // The same two class changes the desktop buttons make. Not a synthetic click:
+  // that would also reach the document's close-on-click-elsewhere handlers.
+  const setLeft = (open) => {
+    left.classList.toggle("collapsed", !open);
+    expandLeft.classList.toggle("hidden", open);
+  };
+  const setRight = (open) => {
+    right.classList.toggle("collapsed", !open);
+    expandRight.classList.toggle("hidden", open);
+  };
+  // Below 25rem the Inspector's bar button gives way (styles.css sets this flag
+  // in the same rule) and the Inspector opens from the note's "..." menu, so
+  // that is where focus goes back to as its drawer closes.
+  const topBar = document.querySelector(".center-pane > .top-bar");
+  const inspectorInMenu = () =>
+    !!topBar &&
+    getComputedStyle(topBar).getPropertyValue("--inspector-in-menu").trim() === "1";
+  const rightReturn = () =>
+    (inspectorInMenu() && document.getElementById("btn-note-actions")) || expandRight;
+
+  // A drawer starts closed: a phone opens on the note. Whatever the wide layout
+  // had comes back when the screen widens again (a tablet turned), because it
+  // was remembered on the way in.
+  let wideLeftOpen = leftOpen();
+  let wideRightOpen = rightOpen();
+  const applyLeftLayout = () => {
+    if (leftIsDrawer()) {
+      wideLeftOpen = leftOpen();
+      setLeft(false);
+    } else setLeft(wideLeftOpen);
+  };
+  const applyRightLayout = () => {
+    if (rightIsDrawer()) {
+      wideRightOpen = rightOpen();
+      setRight(false);
+    } else setRight(wideRightOpen);
+  };
+  if (leftIsDrawer()) applyLeftLayout();
+  if (rightIsDrawer()) applyRightLayout();
+  compact.addEventListener("change", applyLeftLayout);
+  inspectorDrawer.addEventListener("change", applyRightLayout);
+
+  // The rows' "..." buttons exist only on a touch screen: a device that switches
+  // its pointer (a tablet given a mouse) gets its rows built again to match.
+  touch.addEventListener("change", () => {
+    const app = document.getElementById("app");
+    if (app && !app.classList.contains("hidden")) renderAll();
+  });
+
+  // Focus goes into a drawer as it opens and back to its button as it closes.
+  expandLeft.addEventListener("click", () => {
+    if (leftIsDrawer()) collapseLeft.focus({ preventScroll: true });
+  });
+  collapseLeft.addEventListener("click", () => {
+    if (leftIsDrawer()) expandLeft.focus({ preventScroll: true });
+  });
+  expandRight.addEventListener("click", () => {
+    if (rightIsDrawer()) collapseRight.focus({ preventScroll: true });
+  });
+  collapseRight.addEventListener("click", () => {
+    if (rightIsDrawer()) rightReturn().focus({ preventScroll: true });
+  });
+
+  const closeDrawers = () => {
+    let back = null;
+    if (rightIsDrawer() && rightOpen()) {
+      setRight(false);
+      back = rightReturn();
+    }
+    if (leftIsDrawer() && leftOpen()) {
+      setLeft(false);
+      back = expandLeft;
+    }
+    if (back) back.focus({ preventScroll: true });
+  };
+  const paneScrim = document.getElementById("pane-scrim");
+  if (paneScrim)
+    paneScrim.addEventListener("click", (e) => {
+      e.stopPropagation(); // a dismissal, not a click on whatever lies beneath
+      closeDrawers();
+    });
+  const menuScrim = document.getElementById("menu-scrim");
+  if (menuScrim)
+    menuScrim.addEventListener("click", (e) => {
+      e.stopPropagation();
+      closeContextMenu();
+      if (closeServerPanelHook) closeServerPanelHook();
+    });
+
+  // A touch screen with a keyboard (a tablet): Escape closes the topmost thing, a
+  // sheet, then the server panel's sheet, then a drawer. Dialogs and the search
+  // field handle their own Escape first. Nothing here acts on a desktop.
+  document.addEventListener("keydown", (e) => {
+    if (e.key !== "Escape" || e.defaultPrevented) return;
+    if (!leftIsDrawer() && !rightIsDrawer()) return;
+    const lock = document.getElementById("lock-screen");
+    if (lock && !lock.classList.contains("hidden")) return;
+    if (document.querySelector(".modal-backdrop:not(.hidden)")) return;
+    const menu = document.getElementById("tree-context-menu");
+    if (menu && menu.classList.contains("as-sheet") && !menu.classList.contains("hidden")) {
+      closeContextMenu();
+      return;
+    }
+    const panel = document.getElementById("server-panel");
+    if (panel && panel.classList.contains("as-sheet") && !panel.classList.contains("hidden")) {
+      if (closeServerPanelHook) closeServerPanelHook();
+      return;
+    }
+    if (e.target.closest && e.target.closest("#explorer-search")) return;
+    closeDrawers();
+  });
+
+  // Picking a note (or making one) in the tree drawer shows it: the drawer gets
+  // out of the way. Capture phase, because the rows stop their own clicks.
+  left.addEventListener(
+    "click",
+    (e) => {
+      if (!leftIsDrawer() || !leftOpen() || !e.target.closest) return;
+      if (e.target.closest(".row-more")) return;
+      const row = e.target.closest(".tree-note");
+      const pickedNote =
+        row && !(row.dataset.treeId || "").startsWith("trash-folder:");
+      if (pickedNote || e.target.closest("#btn-new-note")) setLeft(false);
+    },
+    true,
+  );
+  // The same when a menu entry opens a different note (New Note in a folder's
+  // menu, Restore Note in the trash): the drawer steps aside to show it.
+  const menuEl = document.getElementById("tree-context-menu");
+  if (menuEl)
+    menuEl.addEventListener(
+      "click",
+      () => {
+        const before = state.activeNoteId;
+        setTimeout(() => {
+          if (leftIsDrawer() && leftOpen() && state.activeNoteId !== before)
+            setLeft(false);
+        }, 0);
+      },
+      true,
+    );
+  // A heading picked in the inspector drawer is scrolled to: show it.
+  right.addEventListener("click", (e) => {
+    if (rightIsDrawer() && e.target.closest && e.target.closest(".toc-item"))
+      setRight(false);
+  });
+
+  // A bottom sheet names what it acts on: the row a menu was opened from, or
+  // the setting whose button opened it. Read by the next showTreeContextMenu;
+  // cleared after this event either way, so it never lands on a later menu.
+  const forgetTitleSoon = () =>
+    setTimeout(() => {
+      nextMenuTitle = "";
+    }, 0);
+  document.addEventListener(
+    "contextmenu",
+    (e) => {
+      if (!isCompactLayout()) return;
+      const row =
+        e.target.closest && e.target.closest(".tree-note, .tree-folder-header");
+      const name = row && row.querySelector(":scope > span:not([class])");
+      nextMenuTitle = name ? name.textContent.trim() : "";
+      forgetTitleSoon();
+    },
+    true,
+  );
+  document.addEventListener(
+    "click",
+    (e) => {
+      if (!isCompactLayout()) return;
+      const pref = e.target.closest && e.target.closest(".footer-pref-btn");
+      if (!pref) return;
+      nextMenuTitle = pref.getAttribute("aria-label") || "";
+      forgetTitleSoon();
+    },
+    true,
+  );
+
+  // The editor's menu, for a finger: a phone never sends the right-click that
+  // opens it on a desktop. Its button sends the editor that same event, so its
+  // entries are the desktop's own and can never drift apart. Tapping the button
+  // takes focus from the editor, but the editor keeps its selection, and every
+  // entry focuses it again before it acts.
+  const editorActions = document.getElementById("btn-editor-actions");
+  const editor = document.getElementById("markdown-textarea");
+  const openEditorMenu = (from) => {
+    const r = from.getBoundingClientRect();
+    editor.dispatchEvent(
+      new MouseEvent("contextmenu", {
+        bubbles: true,
+        cancelable: true,
+        clientX: r.left,
+        clientY: r.bottom,
+      }),
+    );
+  };
+  if (editorActions && editor)
+    editorActions.addEventListener("click", (e) => {
+      e.stopPropagation();
+      openEditorMenu(editorActions);
+    });
+
+  // The open note's own menu, in the top bar wherever the tree is a drawer: what
+  // its row's right-click offers, plus focus mode (its bar button is hidden on a
+  // phone). A previewed trashed note offers what its trash row offers instead.
+  const noteActions = document.getElementById("btn-note-actions");
+  if (noteActions)
+    noteActions.addEventListener("click", (e) => {
+      e.stopPropagation();
+      const trashed = state.trashPreviewId
+        ? state.notes.find((n) => n.id === state.trashPreviewId && n.trashed)
+        : null;
+      const live = state.notes.find(
+        (n) => n.id === state.activeNoteId && !n.trashed,
+      );
+      const note = trashed || live;
+      let items;
+      if (trashed)
+        // The same two entries as the trashed note's row (renderTrashPanel).
+        items = [
+          {
+            label: "Restore Note",
+            icon: ICONS.note,
+            action: () => restoreNote(trashed),
+          },
+          { divider: true },
+          {
+            label: "Delete Permanently",
+            icon: ICONS.trash,
+            danger: true,
+            action: () => permaDeleteNote(trashed),
+          },
+        ];
+      else if (live) {
+        items = noteContextItems(live);
+        const focusBtn = document.getElementById("btn-focus");
+        const glyph = focusBtn && focusBtn.querySelector("svg");
+        if (focusBtn && glyph && document.fullscreenEnabled)
+          items.push(
+            { divider: true },
+            {
+              // The focus button's own words (see its fullscreenchange handler).
+              label: document.fullscreenElement ? "Leave focus mode" : "Focus mode",
+              icon: glyph.outerHTML,
+              action: () => focusBtn.click(),
+            },
+          );
+      } else
+        items = [
+          {
+            label: "New Note",
+            icon: ICONS.noteAdd,
+            action: () => createNoteInFolder(ensureLiveFolderId()),
+          },
+        ];
+      // What a narrow phone's bar has no room for (styles.css hides it there)
+      // opens from here, first: the Inspector, wherever its button would show,
+      // then the editor's own menu, wherever the editor shows.
+      const lead = [];
+      if (
+        inspectorInMenu() &&
+        !expandRight.classList.contains("hidden") &&
+        !document.body.classList.contains("focus-mode")
+      )
+        lead.push({
+          label: "Inspector",
+          icon: expandRight.querySelector("svg").outerHTML,
+          action: () => {
+            setRight(true);
+            if (rightIsDrawer()) collapseRight.focus({ preventScroll: true });
+          },
+        });
+      const split = document.getElementById("editor-split");
+      if (
+        live &&
+        !trashed &&
+        editorActions &&
+        editor &&
+        split &&
+        !split.classList.contains("mode-preview") &&
+        getComputedStyle(editorActions).display === "none"
+      )
+        lead.push({
+          label: "Editor actions",
+          icon: ICONS.text,
+          action: () => openEditorMenu(noteActions),
+        });
+      if (lead.length) items.unshift(...lead, { divider: true });
+      nextMenuTitle = note
+        ? state.decryptedTitleCache.get(note.id) || note.title || "Untitled Note"
+        : "";
+      const r = noteActions.getBoundingClientRect();
+      showTreeContextMenu(r.left, r.bottom, items);
+    });
+
+  // Empty Trash, for a finger: the same confirm and the same emptying as the
+  // trash row's right-click menu, then the row's own toggle retires the panel.
+  const emptyBtn = document.getElementById("btn-trash-empty");
+  const trashRow = document.getElementById("btn-mode-trash");
+  if (emptyBtn && trashRow)
+    emptyBtn.addEventListener("click", async (e) => {
+      e.stopPropagation();
+      if (await emptyTrash()) trashRow.click();
+    });
+
+  // The split divider, for a finger: its drag (initSplitHandle) listens for the
+  // mouse only. A touch on it is handed over as the mouse events that drag
+  // expects, so it moves exactly as it does under a mouse. That drag puts the
+  // divider where the pointer is; a finger grabs it up to half a --tap-target
+  // beside the line, so the hand-over keeps that offset and the divider moves
+  // with the finger instead of jumping under it.
+  const splitHandle = document.getElementById("split-handle");
+  if (splitHandle)
+    splitHandle.addEventListener("pointerdown", (e) => {
+      if (e.pointerType === "mouse" || !e.isPrimary) return;
+      e.preventDefault();
+      const line = splitHandle.getBoundingClientRect();
+      const dx = e.clientX - (line.left + line.width / 2);
+      const dy = e.clientY - (line.top + line.height / 2);
+      const relay = (target, type, p) =>
+        target.dispatchEvent(
+          new MouseEvent(type, {
+            bubbles: true,
+            cancelable: true,
+            clientX: p.clientX - dx,
+            clientY: p.clientY - dy,
+          }),
+        );
+      relay(splitHandle, "mousedown", e);
+      const move = (p) => {
+        if (p.pointerId === e.pointerId) relay(window, "mousemove", p);
+      };
+      const end = (p) => {
+        if (p.pointerId !== e.pointerId) return;
+        relay(window, "mouseup", p);
+        window.removeEventListener("pointermove", move);
+        window.removeEventListener("pointerup", end);
+        window.removeEventListener("pointercancel", end);
+      };
+      window.addEventListener("pointermove", move);
+      window.addEventListener("pointerup", end);
+      window.addEventListener("pointercancel", end);
+    });
+
+  // The lock card's status line is one line, cut short when long, with the whole
+  // message in its tooltip (setLockStatus): a touch screen shows no tooltip.
+  // There, a tap on a line that is cut lays the whole message over the card's
+  // fields, the way the restore view lies over them, so the card keeps its size.
+  // A tap on the message, or the next status, takes it away.
+  const lockStatus = document.getElementById("lock-status");
+  const lockStatusText = document.getElementById("lock-status-text");
+  const lockStage = document.querySelector(".lock-card .lock-stage");
+  if (lockStatus && lockStatusText && lockStage) {
+    const closeFull = () => {
+      const full = lockStage.querySelector(".lock-status-full");
+      if (full) full.remove();
+    };
+    new MutationObserver(closeFull).observe(lockStatusText, {
+      childList: true,
+      characterData: true,
+      subtree: true,
+    });
+    lockStatus.addEventListener("click", () => {
+      if (!isTouchPointer()) return;
+      if (lockStage.querySelector(".lock-status-full")) return closeFull();
+      if (lockStatusText.scrollWidth <= lockStatusText.clientWidth + 1) return;
+      const full = document.createElement("div");
+      full.className = "lock-status-full" + (lockStatus.classList.contains("bad") ? " bad" : "");
+      full.textContent = lockStatusText.textContent;
+      full.addEventListener("click", closeFull);
+      lockStage.appendChild(full);
+    });
+  }
+}
 // ─── REPOSITORY / UPDATE INDICATOR ─────────────────
 // Two requests, once per page load, held in memory. Nothing polls and nothing
 // refetches on render: unauthenticated api.github.com allows 60 requests per
@@ -5271,6 +5924,7 @@ document.addEventListener("DOMContentLoaded", async () => {
   });
 
   document.getElementById("app").classList.add("hidden");
+  initVisibleArea(); // before the lock screen takes a passphrase
 
   await fetchStore();
   initSidebarResizers();
@@ -6407,6 +7061,8 @@ document.addEventListener("DOMContentLoaded", async () => {
       input.type = f.type || "text";
       input.autocomplete = f.type === "password" ? "new-password" : "off";
       input.spellcheck = false;
+      input.autocapitalize = "off"; // as in buildOffsiteFields
+      input.setAttribute("autocorrect", "off");
       input.setAttribute("aria-label", f.label);
       if (f.secret) {
         input.placeholder = target
@@ -6738,6 +7394,15 @@ document.addEventListener("DOMContentLoaded", async () => {
       el.textContent = line.text;
       el.title = line.detail;
       el.classList.toggle("error", line.bad);
+      // A touch screen shows no tooltip: what it adds is written under the line
+      // (the element exists only there, see openServerPanel), and the panel is
+      // measured again when that changes, as it is for a long status.
+      const more = serverPanel.querySelector(".server-backup-detail");
+      const said = line.detail !== line.text ? line.detail : "";
+      if (more && more.textContent !== said) {
+        more.textContent = said;
+        if (!serverPanel.classList.contains("hidden")) placeServerPanel();
+      }
     };
     const renderBackupStatus = async () => {
       try {
@@ -6751,6 +7416,8 @@ document.addEventListener("DOMContentLoaded", async () => {
         el.textContent = "Off-site backup: status unavailable";
         el.title = el.textContent;
         el.classList.add("error");
+        const more = serverPanel.querySelector(".server-backup-detail");
+        if (more) more.textContent = "";
       }
     };
     offsiteStatusHook = (status) => {
@@ -6768,18 +7435,59 @@ document.addEventListener("DOMContentLoaded", async () => {
     // lines scroll within — the window never grows in any direction, and
     // the scrollback stays reachable. A new view measures afresh.
     const placeServerPanel = () => {
+      // Phones: a bottom sheet (styles.css .as-sheet), its height capped at most
+      // of the screen and frozen the same way, so the log still scrolls inside it
+      // rather than growing it. A desktop never takes this branch.
+      const asSheet = isCompactLayout();
+      serverPanel.classList.toggle("as-sheet", asSheet);
+      if (asSheet) {
+        // Of the visible area (initVisibleArea): the room above the keyboard
+        // when one is up, which iOS does not take from innerHeight.
+        const vv = window.visualViewport;
+        serverPanel.style.left = "";
+        serverPanel.style.top = "";
+        serverPanel.style.bottom = "";
+        serverPanel.style.maxHeight =
+          Math.floor((vv ? vv.height : window.innerHeight) * 0.85) + "px";
+        serverPanel.style.height = "";
+        serverPanel.style.height = serverPanel.offsetHeight + "px";
+        return;
+      }
       const r = syncBadge.getBoundingClientRect();
       const w = serverPanel.offsetWidth;
       let posX = r.left;
       if (posX + w > window.innerWidth - 8)
         posX = Math.max(8, window.innerWidth - w - 8);
+      // On a touch screen (a tablet) the panel keeps to the visible area
+      // (initVisibleArea): an iPad's keyboard covers the badge it rises from.
+      // Without touch these are the badge's own numbers, as they always were.
+      const vv = window.visualViewport;
+      const fit = vv && isTouchPointer();
+      const foot = fit ? Math.min(r.top - 8, vv.offsetTop + vv.height - 8) : r.top - 8;
+      const pageBottom = fit ? document.documentElement.clientHeight : window.innerHeight;
       serverPanel.style.left = posX + "px";
       serverPanel.style.top = "auto";
-      serverPanel.style.bottom = window.innerHeight - r.top + 8 + "px";
-      serverPanel.style.maxHeight = r.top - 16 + "px";
+      serverPanel.style.bottom = pageBottom - foot + "px";
+      serverPanel.style.maxHeight = foot - (fit ? vv.offsetTop : 0) - 8 + "px";
       serverPanel.style.height = "";
       serverPanel.style.height = serverPanel.offsetHeight + "px";
     };
+
+    // A panel open on a touch screen while the screen changes size (a phone
+    // turned, the keyboard coming up under the storage fields) is measured
+    // again, or it keeps the height it opened with and runs off the top of the
+    // screen or under the keyboard. Only on a touch screen: a desktop's panel
+    // keeps the size it opened with, as it always has. iOS reports its keyboard
+    // only to visualViewport, never as a window resize.
+    const replaceSheet = () => {
+      if (
+        !serverPanel.classList.contains("hidden") &&
+        (serverPanel.classList.contains("as-sheet") || isTouchPointer())
+      )
+        placeServerPanel();
+    };
+    window.addEventListener("resize", replaceSheet);
+    if (window.visualViewport) window.visualViewport.addEventListener("resize", replaceSheet);
 
     // A message in a panel view, and the panel measured again around it: the
     // panel grows to fit what it says instead of scrolling it out of sight.
@@ -6990,6 +7698,31 @@ document.addEventListener("DOMContentLoaded", async () => {
         if (first) first.focus();
       }
     };
+    // A touch screen shows no tooltips, so the panel the cloud opens says in words
+    // what the footer's badges keep in theirs: the save state, the server's health
+    // and how long it has run, and which version this is and what is newer. Kept
+    // current while the panel is open. A desktop never builds the place for them.
+    const FACT_SOURCES = [
+      syncBadge,
+      document.getElementById("runtime-indicator"),
+      document.querySelector(".footer-github-link"),
+    ].filter(Boolean);
+    const paintFacts = () => {
+      const facts = serverPanel.querySelector(".server-facts");
+      if (!facts) return;
+      facts.textContent = "";
+      for (const src of FACT_SOURCES) {
+        const text = src.getAttribute("title");
+        if (!text) continue;
+        const line = document.createElement("p");
+        line.className = "server-fact" + (src.classList.contains("error") ? " error" : "");
+        line.textContent = text;
+        facts.appendChild(line);
+      }
+    };
+    const factWatch = new MutationObserver(paintFacts);
+    for (const src of FACT_SOURCES)
+      factWatch.observe(src, { attributes: true, attributeFilter: ["title", "class"] });
     const openServerPanel = async () => {
       closeContextMenu(); // one floating panel at a time, like the menus
       serverPanel.innerHTML = "";
@@ -6998,6 +7731,14 @@ document.addEventListener("DOMContentLoaded", async () => {
       const backupLine = document.createElement("div");
       backupLine.className = "server-backup-line";
       head.appendChild(backupLine);
+      const touch = isTouchPointer();
+      if (touch) {
+        const more = document.createElement("div");
+        more.className = "server-backup-detail";
+        const facts = document.createElement("div");
+        facts.className = "server-facts";
+        head.append(more, facts);
+      }
       const controls = document.createElement("div");
       controls.className = "server-panel-controls";
       for (const c of SERVER_PANEL_CONTROLS) {
@@ -7007,6 +7748,14 @@ document.addEventListener("DOMContentLoaded", async () => {
         btn.title = c.label;
         btn.setAttribute("aria-label", c.label);
         btn.innerHTML = ICONS[c.icon];
+        if (touch) {
+          // Its words beside its glyph, where no tooltip shows them.
+          const word = document.createElement("span");
+          word.className = "server-control-label";
+          word.setAttribute("aria-hidden", "true");
+          word.textContent = c.label;
+          btn.appendChild(word);
+        }
         if (c.view) {
           btn.dataset.view = c.view;
           btn.setAttribute("aria-pressed", "false");
@@ -7020,6 +7769,12 @@ document.addEventListener("DOMContentLoaded", async () => {
       }
       head.appendChild(controls);
       serverPanel.appendChild(head);
+      if (touch) {
+        paintFacts();
+        // The server's health read afresh, as the off-site status is below: on a
+        // desktop a click on its badge does this, a sheet covers that badge here.
+        updateRuntimeIndicator();
+      }
       serverPanel.classList.remove("hidden");
       // The log is there at once and the controls work at once. The status line
       // shows what the live stream last sent, then what the server says now; the
@@ -7067,6 +7822,9 @@ document.addEventListener("DOMContentLoaded", async () => {
       }
     });
   }
+
+  // After every desktop control is wired: its listeners run after theirs.
+  initPhoneLayout();
 
   const restored = await restoreKeyFromSession();
   if (restored) {

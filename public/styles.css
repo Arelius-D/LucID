@@ -344,6 +344,7 @@
 
   /* Elevation ladder — one scale, no magic 9999/10000 */
   --z-raised: 10;
+  --z-drawer: 500; /* a side pane lying over the editor (touch screens) */
   --z-overlay: 1000;
   --z-modal: 2000;
   --z-toast: 3000;
@@ -366,6 +367,13 @@
   --text-xl: 1.375rem; /* 22px */
   --text-2xl: 1.75rem; /* 28px */
   --text-3xl: 2.25rem; /* 36px */
+  /* 16px: form fields on touch screens only. iOS zooms the page into any field
+     set smaller, and the scale above has no 16px step. */
+  --text-input: 1rem;
+
+  /* Touch target (44px): the least a fingertip can hit reliably. Every control
+     on a touch screen is at least this big (PHONE AND TABLET block). */
+  --tap-target: 2.75rem;
 
   /* Hairline width */
   --hairline: 0.0625rem; /* 1px */
@@ -824,8 +832,14 @@ body {
   border-radius: var(--radius-xs);
 }
 
-::-webkit-scrollbar-thumb:hover {
-  background: var(--accent);
+/* Hover looks only where there is a cursor, (hover: hover), here and at every
+   :hover below: a touch screen's browser leaves :hover on the last thing
+   tapped, so it would keep that look until the next tap. A finger gets the
+   same looks while it presses instead (PRESS, ON A TOUCH SCREEN). */
+@media (hover: hover) {
+  ::-webkit-scrollbar-thumb:hover {
+    background: var(--accent);
+  }
 }
 
 /* ─── 3-PANE CONTAINER ──────────────────────────── */
@@ -848,9 +862,13 @@ body {
   z-index: var(--z-raised);
   transition: background var(--motion-fast);
 }
-.sidebar-resizer:hover,
 .sidebar-resizer.resizing {
   background: var(--accent);
+}
+@media (hover: hover) {
+  .sidebar-resizer:hover {
+    background: var(--accent);
+  }
 }
 
 /* ─── TOP BAR (3.25rem) ─────────────────────────── */
@@ -955,9 +973,11 @@ body {
     box-shadow var(--motion-base) var(--ease-standard);
   white-space: nowrap;
 }
-.view-tab:hover {
-  color: var(--accent);
-  background: var(--bg-hover);
+@media (hover: hover) {
+  .view-tab:hover {
+    color: var(--accent);
+    background: var(--bg-hover);
+  }
 }
 .view-tab.active {
   background: var(--bg-elevated);
@@ -987,11 +1007,13 @@ body {
   align-items: center;
   justify-content: center;
 }
-.icon-btn:hover {
-  opacity: 1;
-  background: transparent;
-  transform: translateY(-0.125rem) scale(1.15);
-  color: var(--accent);
+@media (hover: hover) {
+  .icon-btn:hover {
+    opacity: 1;
+    background: transparent;
+    transform: translateY(-0.125rem) scale(1.15);
+    color: var(--accent);
+  }
 }
 
 /* ─── SIDEBARS ──────────────────────────────────── */
@@ -1139,9 +1161,11 @@ body {
     color var(--motion-fast) var(--ease-standard),
     background var(--motion-fast) var(--ease-standard);
 }
-.search-close:hover {
-  color: var(--accent);
-  background: var(--bg-hover);
+@media (hover: hover) {
+  .search-close:hover {
+    color: var(--accent);
+    background: var(--bg-hover);
+  }
 }
 
 /* Morph: the toolbar gives way to the search field */
@@ -1217,13 +1241,15 @@ body {
     background var(--motion-base) var(--ease-standard),
     border-color var(--motion-base) var(--ease-standard);
 }
-.explorer-pill-btn:hover {
-  color: var(--accent);
-  background: var(--bg-hover);
-}
-.explorer-pill-btn:hover .icon-svg {
-  transform: scale(1.15);
-  transition: transform var(--motion-fast) var(--ease-standard);
+@media (hover: hover) {
+  .explorer-pill-btn:hover {
+    color: var(--accent);
+    background: var(--bg-hover);
+  }
+  .explorer-pill-btn:hover .icon-svg {
+    transform: scale(1.15);
+    transition: transform var(--motion-fast) var(--ease-standard);
+  }
 }
 .explorer-pill-btn.active {
   background: var(--bg-elevated);
@@ -1251,17 +1277,19 @@ body {
     background var(--motion-fast) var(--ease-standard),
     color var(--motion-fast) var(--ease-standard);
 }
-.action-pill-btn:hover {
-  transform: none; /* KEEP OUTER HOVER BOX STRICTLY FLUSH AND ALIGNED */
-  color: var(--accent);
-  background: var(--bg-hover);
-  opacity: 1;
-}
-.action-pill-btn:hover .icon-svg {
-  transform: scale(
-    1.15
-  ); /* SCALE ICON ITSELF SMOOTHLY WITHOUT SHIFTING OUTER CONFINEMENT BOX */
-  transition: transform var(--motion-fast) var(--ease-standard);
+@media (hover: hover) {
+  .action-pill-btn:hover {
+    transform: none; /* KEEP OUTER HOVER BOX STRICTLY FLUSH AND ALIGNED */
+    color: var(--accent);
+    background: var(--bg-hover);
+    opacity: 1;
+  }
+  .action-pill-btn:hover .icon-svg {
+    transform: scale(
+      1.15
+    ); /* SCALE ICON ITSELF SMOOTHLY WITHOUT SHIFTING OUTER CONFINEMENT BOX */
+    transition: transform var(--motion-fast) var(--ease-standard);
+  }
 }
 
 /* ─── FOLDER & NOTE TREE HIERARCHY INDENTATION & SPACING ──── */
@@ -1286,9 +1314,11 @@ body {
     color var(--motion-fast);
   position: relative;
 }
-.tree-folder-header:hover {
-  background: var(--bg-hover);
-  color: var(--text-primary);
+@media (hover: hover) {
+  .tree-folder-header:hover {
+    background: var(--bg-hover);
+    color: var(--text-primary);
+  }
 }
 /* Containing folder of the open note: emphasised (brighter text+icon), NOT a selection chip.
    Emphasis is via text-primary only — accent isn't used here because its lightness
@@ -1311,10 +1341,14 @@ body {
 }
 /* The caret follows its row's state: muted at rest like the count badge, the
    row's own colour once the row is hovered, active or a drop target. */
-.tree-folder-header:hover .tree-caret,
 .tree-folder-header.active .tree-caret,
 .tree-folder-header.drop-target .tree-caret {
   color: inherit;
+}
+@media (hover: hover) {
+  .tree-folder-header:hover .tree-caret {
+    color: inherit;
+  }
 }
 .tree-folder-header .count-badge {
   margin-left: auto;
@@ -1357,9 +1391,11 @@ body {
     background var(--motion-fast),
     color var(--motion-fast);
 }
-.tree-note:hover {
-  background: var(--bg-hover);
-  color: var(--text-primary);
+@media (hover: hover) {
+  .tree-note:hover {
+    background: var(--bg-hover);
+    color: var(--text-primary);
+  }
 }
 /* The ONE open note: clean filled selection + readable bold text */
 .tree-note.active {
@@ -1441,21 +1477,29 @@ select:focus-visible,
   text-align: left;
   transition: background var(--motion-fast);
 }
-.context-menu-item:hover {
-  background: var(--bg-hover);
-  color: var(--accent);
-}
-.context-menu-item.danger:hover {
-  background: var(--danger-subtle);
-  color: var(--danger);
+@media (hover: hover) {
+  .context-menu-item:hover {
+    background: var(--bg-hover);
+    color: var(--accent);
+  }
+  .context-menu-item.danger:hover {
+    background: var(--danger-subtle);
+    color: var(--danger);
+  }
 }
 /* Static rows (import summary outcomes): information, not actions. No hover
    affordance, no pointer — the row states a fact and offers nothing. */
-.context-menu-item.is-static,
-.context-menu-item.is-static:hover {
+.context-menu-item.is-static {
   background: none;
   color: var(--text-primary);
   cursor: default;
+}
+@media (hover: hover) {
+  .context-menu-item.is-static:hover {
+    background: none;
+    color: var(--text-primary);
+    cursor: default;
+  }
 }
 
 /* ─── SERVER PANEL (anchored on the cloud badge) ───
@@ -1617,8 +1661,10 @@ select:focus-visible,
 .context-menu-item .menu-toggle.off {
   color: var(--text-muted);
 }
-.context-menu-item:hover .menu-toggle.off {
-  color: var(--text-secondary);
+@media (hover: hover) {
+  .context-menu-item:hover .menu-toggle.off {
+    color: var(--text-secondary);
+  }
 }
 
 .context-menu-divider {
@@ -1649,12 +1695,14 @@ select:focus-visible,
 }
 /* The trashcan is the trashcan, not the whole row: hover and drag feedback live
    on the glyph alone (color + lid swap in JS); the row never fills. */
-.trash-row:hover {
-  color: var(--text-primary);
-}
-.trash-row:hover .icon-svg {
-  transform: scale(1.15);
-  transition: transform var(--motion-fast) var(--ease-standard);
+@media (hover: hover) {
+  .trash-row:hover {
+    color: var(--text-primary);
+  }
+  .trash-row:hover .icon-svg {
+    transform: scale(1.15);
+    transition: transform var(--motion-fast) var(--ease-standard);
+  }
 }
 .trash-row.open {
   color: var(--accent);
@@ -1751,9 +1799,11 @@ select:focus-visible,
     color var(--motion-fast) var(--ease-standard),
     background-color var(--motion-fast) var(--ease-standard);
 }
-.footer-pref-btn:hover {
-  color: var(--accent);
-  background: var(--surface-hover);
+@media (hover: hover) {
+  .footer-pref-btn:hover {
+    color: var(--accent);
+    background: var(--surface-hover);
+  }
 }
 .menu-icon-blank {
   display: inline-block;
@@ -1825,10 +1875,12 @@ select:focus-visible,
 /* Sync and runtime are CLICKABLE (INC-43b: sync now / recheck health) — the
    hover they always had is now an honest affordance. The shield stays a pure
    status and paints no hover. */
-.sync-status-badge:hover,
-.runtime-badge:hover {
-  color: var(--accent);
-  background: var(--surface-hover);
+@media (hover: hover) {
+  .sync-status-badge:hover,
+  .runtime-badge:hover {
+    color: var(--accent);
+    background: var(--surface-hover);
+  }
 }
 .sync-status-badge:focus-visible,
 .runtime-badge:focus-visible {
@@ -1899,18 +1951,20 @@ select:focus-visible,
   border: var(--hairline) dashed var(--border);
   background: var(--bg-surface);
 }
-.import-action-btn:hover,
-.lock-action-btn:hover {
-  transform: none;
-  background: var(--bg-hover);
-  color: var(--accent);
-  border-color: var(--border-hover);
-}
-.import-action-btn:hover .icon-svg,
-.lock-action-btn:hover .icon-svg,
-.lock-action-btn:hover .lock-glyph {
-  transform: scale(1.12);
-  transition: transform var(--motion-fast) var(--ease-standard);
+@media (hover: hover) {
+  .import-action-btn:hover,
+  .lock-action-btn:hover {
+    transform: none;
+    background: var(--bg-hover);
+    color: var(--accent);
+    border-color: var(--border-hover);
+  }
+  .import-action-btn:hover .icon-svg,
+  .lock-action-btn:hover .icon-svg,
+  .lock-action-btn:hover .lock-glyph {
+    transform: scale(1.12);
+    transition: transform var(--motion-fast) var(--ease-standard);
+  }
 }
 .import-action-btn.drop-over {
   background: var(--bg-drop);
@@ -2115,10 +2169,12 @@ select:focus-visible,
     background var(--motion-fast) var(--ease-standard),
     border-color var(--motion-fast) var(--ease-standard);
 }
-.conflict-bar-btn:hover {
-  background: var(--bg-hover);
-  color: var(--accent);
-  border-color: var(--border-hover);
+@media (hover: hover) {
+  .conflict-bar-btn:hover {
+    background: var(--bg-hover);
+    color: var(--accent);
+    border-color: var(--border-hover);
+  }
 }
 
 .preview-content {
@@ -2198,8 +2254,10 @@ select:focus-visible,
   color: var(--accent);
   text-decoration: none;
 }
-.preview-content a:hover {
-  text-decoration: underline;
+@media (hover: hover) {
+  .preview-content a:hover {
+    text-decoration: underline;
+  }
 }
 .preview-content strong {
   font-weight: 700;
@@ -2338,9 +2396,11 @@ select:focus-visible,
   justify-content: center;
   transition: background var(--motion-fast);
 }
-.btn-tag-add:hover {
-  background: var(--accent);
-  color: var(--on-accent);
+@media (hover: hover) {
+  .btn-tag-add:hover {
+    background: var(--accent);
+    color: var(--on-accent);
+  }
 }
 
 .toc-list {
@@ -2359,9 +2419,11 @@ select:focus-visible,
     background var(--motion-fast),
     border-color var(--motion-fast);
 }
-.toc-item:hover {
-  color: var(--accent);
-  background: var(--bg-hover);
+@media (hover: hover) {
+  .toc-item:hover {
+    color: var(--accent);
+    background: var(--bg-hover);
+  }
 }
 .toc-item.toc-h2 {
   padding-left: var(--space-lg);
@@ -2415,9 +2477,11 @@ select:focus-visible,
   cursor: pointer;
   opacity: 0.7;
 }
-.tag-del-btn:hover {
-  opacity: 1;
-  color: var(--danger);
+@media (hover: hover) {
+  .tag-del-btn:hover {
+    opacity: 1;
+    color: var(--danger);
+  }
 }
 
 /* METRICS GRID SPACING */
@@ -2537,8 +2601,10 @@ select:focus-visible,
   color: var(--text-primary);
   border: var(--hairline) solid var(--border);
 }
-.btn-modal-secondary:hover {
-  background: var(--bg-hover);
+@media (hover: hover) {
+  .btn-modal-secondary:hover {
+    background: var(--bg-hover);
+  }
 }
 
 .btn-modal-primary {
@@ -2546,8 +2612,10 @@ select:focus-visible,
   color: var(--on-accent);
   border: none;
 }
-.btn-modal-primary:hover {
-  opacity: 0.9;
+@media (hover: hover) {
+  .btn-modal-primary:hover {
+    opacity: 0.9;
+  }
 }
 
 .btn-modal-danger {
@@ -2555,8 +2623,10 @@ select:focus-visible,
   color: var(--on-danger);
   border: none;
 }
-.btn-modal-danger:hover {
-  opacity: 0.9;
+@media (hover: hover) {
+  .btn-modal-danger:hover {
+    opacity: 0.9;
+  }
 }
 
 /* ─── MANDATORY E2EE LOCK SCREEN ────────────────── */
@@ -2786,8 +2856,10 @@ select:focus-visible,
   border-radius: var(--radius-sm);
   transition: color var(--motion-fast) var(--ease-standard);
 }
-.lock-reveal:hover {
-  color: var(--accent);
+@media (hover: hover) {
+  .lock-reveal:hover {
+    color: var(--accent);
+  }
 }
 .lock-reveal svg {
   width: 1.125rem;
@@ -2900,9 +2972,11 @@ select:focus-visible,
     background var(--motion-base) var(--ease-standard),
     border-color var(--motion-base) var(--ease-standard);
 }
-.lock-btn:hover:not(:disabled) {
-  opacity: 0.92;
-  transform: translateY(-0.0625rem);
+@media (hover: hover) {
+  .lock-btn:hover:not(:disabled) {
+    opacity: 0.92;
+    transform: translateY(-0.0625rem);
+  }
 }
 .lock-btn:disabled {
   opacity: 0.45;
@@ -2999,8 +3073,10 @@ select:focus-visible,
   cursor: pointer;
   transition: color var(--motion-fast) var(--ease-standard);
 }
-.lock-more-toggle:hover {
-  color: var(--accent);
+@media (hover: hover) {
+  .lock-more-toggle:hover {
+    color: var(--accent);
+  }
 }
 .lock-more-toggle .icon-svg {
   color: inherit;
@@ -3067,8 +3143,10 @@ select:focus-visible,
   text-decoration: underline;
   text-underline-offset: 0.125rem;
 }
-.lock-alt-btn:hover {
-  color: var(--accent);
+@media (hover: hover) {
+  .lock-alt-btn:hover {
+    color: var(--accent);
+  }
 }
 
 /* ─── FOOTER GITHUB / VERSION INDICATOR ───────────── */
@@ -3091,9 +3169,11 @@ select:focus-visible,
     color var(--motion-fast) var(--ease-standard),
     background-color var(--motion-fast) var(--ease-standard);
 }
-.footer-github-link:hover {
-  color: var(--accent);
-  background: var(--surface-hover);
+@media (hover: hover) {
+  .footer-github-link:hover {
+    color: var(--accent);
+    background: var(--surface-hover);
+  }
 }
 /* Update available: awareness, not a rave — a faint slow breath (INC-45).
    Self-hosted means this can stay on screen for days; it must whisper. */
@@ -3162,6 +3242,929 @@ select:focus-visible,
   }
 }
 
+/* ─── PHONE AND TABLET ───────────────────────────────
+   Touch screens only (pointer: coarse). A desktop browser matches none of the
+   rules below at any width, so everything above stays exactly what it was.
+   The breakpoints are where the content stops fitting, not devices:
+   - below 60rem the inspector no longer fits beside the editor: it lies over it
+     as a drawer from the right, opened by the same docked button.
+   - "compact" (below 40rem, or a phone held sideways: under 30rem tall) the note
+     tree goes the same way, a drawer from the left behind the labelled Notes
+     button, and menus rise as bottom sheets.
+   Every query string here is mirrored in app.js (COMPACT_MQ, INSPECTOR_DRAWER_MQ),
+   which sets the drawers' starting state and the bottom-sheet menus. */
+
+/* The touch-only elements, absent everywhere else. */
+.pane-scrim,
+.menu-scrim,
+.row-more,
+.trash-empty-btn,
+.docked-label,
+#btn-editor-actions,
+#btn-note-actions,
+.server-backup-detail,
+.server-facts,
+.server-control-label {
+  display: none;
+}
+
+@media (pointer: coarse) {
+  /* The visible height without the browser's own bars, clear of a notch or a
+     home indicator (viewport-fit=cover in index.html). */
+  .app-container {
+    height: 100dvh;
+    padding: env(safe-area-inset-top) env(safe-area-inset-right)
+      env(safe-area-inset-bottom) env(safe-area-inset-left);
+  }
+  .context-menu {
+    max-height: calc(100dvh - 2rem);
+  }
+}
+
+/* A drawer keeps a 2.5rem strip of the page in view beside it: the scrim there
+   is where a thumb taps to close it. */
+@media (max-width: 60rem) and (pointer: coarse) {
+  .right-pane,
+  .right-pane.collapsed {
+    display: flex;
+    position: fixed;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    z-index: var(--z-drawer);
+    width: min(20rem, calc(100vw - 2.5rem));
+    min-width: 0;
+    max-width: none;
+    padding: env(safe-area-inset-top) env(safe-area-inset-right)
+      env(safe-area-inset-bottom) 0;
+    opacity: 1;
+    box-shadow: var(--shadow-lg);
+    transition:
+      transform var(--motion-base) var(--ease-standard),
+      visibility 0s;
+  }
+  .right-pane.collapsed {
+    transform: translateX(100%);
+    visibility: hidden;
+    pointer-events: none;
+    transition:
+      transform var(--motion-base) var(--ease-standard),
+      visibility 0s var(--motion-base);
+  }
+  .right-pane:not(.collapsed) ~ .pane-scrim {
+    display: block;
+    position: fixed;
+    inset: 0;
+    z-index: calc(var(--z-drawer) - 1);
+    background: var(--scrim);
+  }
+}
+
+/* 21rem: the six-button explorer toolbar at full touch size plus the sidebar
+   body's insets. */
+@media (max-width: 40rem) and (pointer: coarse),
+  (max-height: 30rem) and (pointer: coarse) {
+  .left-pane,
+  .left-pane.collapsed {
+    position: fixed;
+    top: 0;
+    bottom: 0;
+    left: 0;
+    z-index: var(--z-drawer);
+    width: min(21rem, calc(100vw - 2.5rem));
+    min-width: 0;
+    max-width: none;
+    padding: env(safe-area-inset-top) 0 env(safe-area-inset-bottom)
+      env(safe-area-inset-left);
+    opacity: 1;
+    box-shadow: var(--shadow-lg);
+    transition:
+      transform var(--motion-base) var(--ease-standard),
+      visibility 0s;
+  }
+  /* Closed: slid out and invisible, but still laid out, so the tree's measured
+     group heights (sizeTreeGroups) stay true while it is away. */
+  .left-pane.collapsed {
+    transform: translateX(-100%);
+    visibility: hidden;
+    pointer-events: none;
+    transition:
+      transform var(--motion-base) var(--ease-standard),
+      visibility 0s var(--motion-base);
+  }
+  .left-pane:not(.collapsed) ~ .pane-scrim {
+    display: block;
+    position: fixed;
+    inset: 0;
+    z-index: calc(var(--z-drawer) - 1);
+    background: var(--scrim);
+  }
+  /* The Notes button names what it opens; the open note's menu joins the bar. */
+  .docked-label {
+    display: inline;
+    font-size: var(--text-sm);
+    font-weight: 600;
+  }
+  #btn-expand-left {
+    gap: var(--space-xs);
+    padding: 0 var(--space-sm);
+    opacity: 1;
+    color: var(--text-secondary);
+    font-family: inherit;
+  }
+  #btn-note-actions {
+    display: inline-flex;
+  }
+  /* The view, create and search controls stay at the top of the drawer while a
+     long tree scrolls under them. */
+  .tree-header-row {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    background: var(--bg-surface);
+  }
+}
+/* The narrowest phones: the drawer takes the whole width, so the six-button
+   explorer toolbar keeps full-size targets. Closed by its own button. */
+@media (max-width: 22.5rem) and (pointer: coarse) {
+  .left-pane,
+  .left-pane.collapsed {
+    width: 100vw;
+  }
+}
+@media (max-width: 40rem) and (pointer: coarse) {
+  /* Download and print are on the note menu (the bar's "..." button), and focus
+     mode joins them there. Four controls fit a 320px bar; seven did not. */
+  #btn-download,
+  #btn-print,
+  #btn-focus {
+    display: none;
+  }
+  .top-bar {
+    padding: 0 var(--space-sm);
+  }
+  .top-bar-left,
+  .top-bar-right {
+    gap: var(--space-2xs);
+  }
+  .docked-expand-btn,
+  .docked-expand-btn.dock-right {
+    margin-left: 0;
+    margin-right: 0;
+  }
+  #markdown-textarea,
+  .preview-content {
+    padding: var(--space-lg);
+  }
+  .preview-content h1 {
+    font-size: var(--text-2xl);
+  }
+  .preview-content h2 {
+    font-size: var(--text-xl);
+  }
+  .preview-content h3 {
+    font-size: var(--text-lg);
+  }
+  /* Wide tables and code scroll inside themselves, never the page. */
+  .preview-content table {
+    display: block;
+    overflow-x: auto;
+  }
+  .conflict-bar {
+    padding: var(--space-xs) var(--space-lg);
+  }
+}
+
+@media (pointer: coarse) {
+  /* The top bar measures the centre pane, not the window: with the tree open
+     beside it on a tablet the pane is narrow even though the screen is not.
+     Below 36rem the view tabs keep their glyphs and drop their words (each tab
+     keeps its accessible name). Below 25rem the Inspector button moves into the
+     note's "..." menu (initPhoneLayout), so the Notes button, the one way to
+     the notes, keeps its word beside the editor's menu button. */
+  .center-pane {
+    container: center / inline-size;
+  }
+  @container center (max-width: 36rem) {
+    .top-bar {
+      padding: 0 var(--space-md);
+    }
+    .view-tab {
+      justify-content: center;
+      padding: var(--space-2xs) var(--space-sm);
+    }
+    .view-tab > span:last-child:not(.split-tab-icon) {
+      display: none;
+    }
+  }
+  @container center (max-width: 25rem) {
+    #btn-expand-right {
+      display: none;
+    }
+    /* Read by initPhoneLayout: the Inspector opens from the "..." menu, and
+       focus returns there as its drawer closes. */
+    .top-bar {
+      --inspector-in-menu: 1;
+    }
+  }
+
+  /* Every control at least --tap-target, and every field at --text-input. */
+  .brand-header,
+  .top-bar,
+  .inspector-header {
+    height: calc(var(--tap-target) + 2 * var(--space-xs));
+    min-height: calc(var(--tap-target) + 2 * var(--space-xs));
+    max-height: calc(var(--tap-target) + 2 * var(--space-xs));
+  }
+  .icon-btn,
+  .search-close,
+  .footer-pref-btn,
+  .sync-status-badge,
+  .runtime-badge,
+  .footer-github-link,
+  .btn-tag-add,
+  .lock-reveal {
+    min-width: var(--tap-target);
+    min-height: var(--tap-target);
+  }
+  .view-tabs {
+    padding: var(--space-3xs) var(--space-2xs);
+  }
+  .view-tab {
+    min-width: var(--tap-target);
+    min-height: var(--tap-target);
+    justify-content: center;
+  }
+  /* The pill's own padding and hairline around buttons of --tap-target. */
+  .explorer-toolbar-pill {
+    height: calc(var(--tap-target) + 2 * var(--space-2xs) + 2 * var(--hairline));
+  }
+  .explorer-search .search-input {
+    align-self: stretch;
+  }
+  /* Clipped like before, but no longer a scroll box: focusing the search field
+     on a touch screen scrolled the row inside itself and left the toolbar cut
+     in half once the search closed. */
+  .tree-header-row {
+    overflow: clip;
+  }
+  .explorer-pill-btn,
+  .action-pill-btn {
+    flex: 1 1 0;
+    width: auto;
+    min-width: var(--tap-target);
+  }
+  .tree-folder-header,
+  .tree-note {
+    min-height: var(--tap-target);
+    padding-top: 0;
+    padding-bottom: 0;
+    padding-right: 0;
+    font-size: var(--text-base);
+  }
+  .tree-folder-header > span:not([class]),
+  .tree-note > span:not([class]) {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  /* Each row's right-click menu, as a button a finger can find. */
+  .row-more {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    width: var(--tap-target);
+    height: var(--tap-target);
+    margin-left: auto;
+    padding: 0;
+    border: none;
+    border-radius: var(--radius-sm);
+    background: transparent;
+    color: var(--text-muted);
+    cursor: pointer;
+  }
+  .count-badge + .row-more,
+  .pin-marker + .row-more {
+    margin-left: 0;
+  }
+  .row-more:active {
+    background: var(--bg-active);
+    color: var(--accent);
+  }
+  .trash-row {
+    min-height: var(--tap-target);
+  }
+  .trash-empty-btn {
+    display: block;
+    width: 100%;
+    min-height: var(--tap-target);
+    margin-top: var(--space-sm);
+    border: var(--hairline) solid var(--border);
+    border-radius: var(--radius-sm);
+    background: var(--bg-base);
+    /* Not --danger: in Amber Hour, Dracula and Frappé it is under 4.5:1 on this
+       surface. The words say what it does and a confirm stands behind it. */
+    color: var(--text-secondary);
+    font: inherit;
+    font-size: var(--text-sm);
+    font-weight: 600;
+    cursor: pointer;
+  }
+  .trash-empty-btn[hidden] {
+    display: none;
+  }
+  .sidebar-footer {
+    padding: var(--space-sm);
+  }
+  .e2ee-card {
+    padding: var(--space-xs) var(--space-sm);
+    gap: var(--space-2xs);
+  }
+  .footer-comfort-cluster,
+  .footer-status-cluster {
+    gap: var(--space-2xs);
+  }
+  /* Four finger-sized preferences and Import share one row while the button
+     says "Import"; its longer passing states ("Imported 3 Notes") take a row
+     of their own instead of pushing past the card. */
+  .e2ee-row {
+    flex-wrap: wrap;
+    row-gap: var(--space-2xs);
+  }
+  .import-action-btn,
+  .lock-action-btn,
+  .conflict-bar-btn {
+    min-height: var(--tap-target);
+  }
+  .context-menu-item {
+    min-height: var(--tap-target);
+    font-size: var(--text-base);
+  }
+  /* The size of the lock card's reveal eye: a glyph read at arm's length. */
+  .context-menu .context-menu-item .icon-svg {
+    width: 1.125rem;
+    height: 1.125rem;
+  }
+  /* The copy control waits for a hover that never comes: always shown, and
+     finger-sized. */
+  .preview-content pre .code-copy {
+    opacity: 1;
+    width: var(--tap-target);
+    height: var(--tap-target);
+    top: 0;
+    right: 0;
+  }
+  .toc-item {
+    display: flex;
+    align-items: center;
+    min-height: var(--tap-target);
+  }
+  .tag-chip {
+    min-height: var(--tap-target);
+    padding: 0 0 0 var(--space-md);
+    font-size: var(--text-sm);
+  }
+  /* No hover on a touch screen: the remove glyph at the strength a hovered one
+     has on a desktop, in a box a finger can hit. */
+  .tag-del-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: var(--tap-target);
+    min-height: var(--tap-target);
+    opacity: 1;
+  }
+  .btn-modal-secondary,
+  .btn-modal-primary,
+  .btn-modal-danger {
+    min-height: var(--tap-target);
+    font-size: var(--text-base);
+  }
+  /* The editor's menu, while the editor shows: not in Preview, nor on a trashed
+     note (shown in Preview). */
+  #btn-editor-actions {
+    display: inline-flex;
+  }
+  .center-pane:has(.editor-split.mode-preview) #btn-editor-actions {
+    display: none;
+  }
+  /* 21.625rem (346px) is the least the bar needs with this button in it: the
+     Notes button with its word in the widest interface font, the three view
+     tabs, this button and the "..." (the Inspector is in the "..." menu by
+     then). Narrower than that, the editor's menu is an entry of the note's
+     "..." menu instead (initPhoneLayout). */
+  @container center (max-width: 21.625rem) {
+    #btn-editor-actions {
+      display: none;
+    }
+  }
+  /* The split divider stays a thin line, but a finger gets --tap-target to grab
+     it by, and a drag on it moves the divider instead of scrolling the page. */
+  .split-handle {
+    position: relative;
+    z-index: var(--z-raised);
+    touch-action: none;
+  }
+  .split-handle::before {
+    content: "";
+    position: absolute;
+    inset: calc((100% - var(--tap-target)) / 2) 0;
+  }
+  .editor-split.mode-split-horizontal .split-handle::before {
+    inset: 0 calc((100% - var(--tap-target)) / 2);
+  }
+  /* The editor keeps a larger size its owner picked; it never drops below the
+     16px that stops iOS zooming into it. */
+  #markdown-textarea {
+    font-size: max(var(--text-input), var(--editor-font-size, var(--text-base)));
+  }
+  .explorer-search .search-input,
+  .modal-input,
+  .backup-fields .modal-input {
+    font-size: var(--text-input);
+  }
+  .modal-input {
+    min-height: var(--tap-target);
+  }
+  /* The footer row (four preferences and Import) at the narrowest drawer. */
+  @container (max-width: 18.5rem) {
+    #import-row-label {
+      display: none;
+    }
+  }
+}
+/* ─── PRESS, ON A TOUCH SCREEN ──────────────────────
+   Hover looks are for a cursor only, (hover: hover) at each :hover. A finger
+   gets the same looks while it presses instead (:active): the lift and growth
+   of a glyph, the colour and the fill, and the glyph springs back as it lets
+   go. With reduced motion only the colour comes. */
+@media (hover: none) and (pointer: coarse) {
+  .explorer-pill-btn .icon-svg,
+  .action-pill-btn .icon-svg,
+  .trash-row .icon-svg,
+  .import-action-btn .icon-svg,
+  .lock-action-btn .icon-svg,
+  .lock-action-btn .lock-glyph {
+    transition: transform var(--motion-fast) var(--ease-standard);
+  }
+  .lock-btn {
+    transition:
+      color var(--motion-base) var(--ease-standard),
+      background var(--motion-base) var(--ease-standard),
+      border-color var(--motion-base) var(--ease-standard),
+      transform var(--motion-fast) var(--ease-standard);
+  }
+  .icon-btn:active {
+    opacity: 1;
+    transform: translateY(-0.125rem) scale(1.15);
+    color: var(--accent);
+  }
+  /* The server panel's controls are rows with their words here: a press fills
+     the row, as a menu row's hover does, instead of growing it off the sheet. */
+  .server-panel .server-panel-controls .icon-btn:active {
+    transform: none;
+    background: var(--bg-hover);
+  }
+  /* As under a cursor, these buttons stay put and only their glyph grows
+     (an action pill is also an .icon-btn, whose lift this cancels). */
+  .action-pill-btn:active {
+    transform: none;
+  }
+  .explorer-pill-btn:not(.active):active,
+  .action-pill-btn:active {
+    color: var(--accent);
+    background: var(--bg-hover);
+    opacity: 1;
+  }
+  .explorer-pill-btn:active .icon-svg,
+  .action-pill-btn:active .icon-svg,
+  .trash-row:active .icon-svg {
+    transform: scale(1.15);
+  }
+  .trash-row:not(.open):active {
+    color: var(--text-primary);
+  }
+  .import-action-btn:active,
+  .lock-action-btn:active {
+    transform: none;
+    background: var(--bg-hover);
+    color: var(--accent);
+    border-color: var(--border-hover);
+  }
+  .import-action-btn.is-error:active {
+    color: var(--danger);
+    border-color: var(--danger-subtle);
+  }
+  .import-action-btn:active .icon-svg,
+  .lock-action-btn:active .icon-svg,
+  .lock-action-btn:active .lock-glyph {
+    transform: scale(1.12);
+  }
+  .lock-btn:active:not(:disabled) {
+    opacity: 0.92;
+    transform: translateY(-0.0625rem);
+  }
+  /* The Notes button's own colour (PHONE AND TABLET) outranks .icon-btn's. */
+  #btn-expand-left:active {
+    color: var(--accent);
+  }
+  /* Everything else a cursor lights up (colour and fill, no motion) lights up
+     the same under a finger, and the states that keep their look under a
+     cursor keep it here too: the open view tab, the open note's row, a badge
+     in error, a copied code block. */
+  .view-tab:not(.active):active,
+  .search-close:active,
+  .toc-item:active {
+    color: var(--accent);
+    background: var(--bg-hover);
+  }
+  .tree-folder-header:active,
+  .tree-note:not(.active):active {
+    background: var(--bg-hover);
+    color: var(--text-primary);
+  }
+  .tree-folder-header:active .tree-caret {
+    color: inherit;
+  }
+  .context-menu-item:active {
+    background: var(--bg-hover);
+    color: var(--accent);
+  }
+  .context-menu-item.danger:active {
+    background: var(--danger-subtle);
+    color: var(--danger);
+  }
+  .context-menu-item.is-static:active {
+    background: none;
+    color: var(--text-primary);
+  }
+  .context-menu-item:active .menu-toggle.off {
+    color: var(--text-secondary);
+  }
+  .footer-pref-btn:active,
+  .footer-github-link:active,
+  .sync-status-badge:not(.error):active,
+  .runtime-badge:not(.error):active {
+    color: var(--accent);
+    background: var(--surface-hover);
+  }
+  .sync-status-badge.error:active,
+  .runtime-badge.error:active {
+    background: var(--surface-hover);
+  }
+  .conflict-bar-btn:active {
+    background: var(--bg-hover);
+    color: var(--accent);
+    border-color: var(--border-hover);
+  }
+  .btn-tag-add:active {
+    background: var(--accent);
+    color: var(--on-accent);
+  }
+  .tag-del-btn:active {
+    opacity: 1;
+    color: var(--danger);
+  }
+  .btn-modal-secondary:active {
+    background: var(--bg-hover);
+  }
+  .btn-modal-primary:active,
+  .btn-modal-danger:active {
+    opacity: 0.9;
+  }
+  .lock-reveal:active,
+  .lock-more-toggle:active,
+  .lock-alt-btn:active {
+    color: var(--accent);
+  }
+  .preview-content .code-copy:not(.done):active {
+    color: var(--accent);
+    border-color: var(--accent);
+  }
+  .preview-content a:active {
+    text-decoration: underline;
+  }
+}
+@media (hover: none) and (pointer: coarse) and (prefers-reduced-motion: reduce) {
+  .icon-btn:active,
+  .explorer-pill-btn:active .icon-svg,
+  .action-pill-btn:active .icon-svg,
+  .trash-row:active .icon-svg,
+  .import-action-btn:active .icon-svg,
+  .lock-action-btn:active .icon-svg,
+  .lock-action-btn:active .lock-glyph,
+  .lock-btn:active:not(:disabled) {
+    transform: none;
+  }
+}
+
+/* ─── WHAT A TOOLTIP SAYS, ON A TOUCH SCREEN ─────────
+   A touch screen shows no tooltip. Where one carries something needed (which
+   saved state a row is, an error's whole wording, why a backup fails, the save
+   and server state, the version), it is written out instead. */
+@media (pointer: coarse) {
+  /* A saved state's detail (what it holds, and where) on a line of its own,
+     whole. In the lock card the list scrolls inside its frame, so the card
+     keeps its size. */
+  .backup-state,
+  .lock-restore .backup-state {
+    grid-template-columns: max-content minmax(0, 1fr);
+  }
+  .backup-state-detail,
+  .lock-restore .backup-state-detail {
+    grid-column: 1 / -1;
+    text-align: left;
+    white-space: normal;
+    overflow: visible;
+  }
+  .lock-restore-where > span {
+    white-space: normal;
+    overflow: visible;
+  }
+  /* A bucket's address is one long unbroken word: it breaks anywhere rather
+     than running past the edge. */
+  .backup-state-detail,
+  .lock-restore-where > span,
+  .lock-status-full,
+  .server-backup-detail,
+  .server-facts {
+    overflow-wrap: anywhere;
+  }
+  /* The lock card's status line, cut short, opens its whole message (app.js,
+     initPhoneLayout): it lies over the card's fields as the restore view does,
+     on the status line's own surface, and a tap takes it away. */
+  .lock-status-full {
+    position: absolute;
+    inset: 0;
+    z-index: var(--z-raised);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: var(--space-md);
+    background: var(--bg-elevated);
+    border-radius: var(--radius-md);
+    font-size: var(--text-sm);
+    line-height: 1.5;
+    text-align: center;
+    color: var(--accent);
+    overflow-y: auto;
+    cursor: pointer;
+  }
+  .lock-status-full.bad {
+    color: var(--danger);
+  }
+  /* The server panel's head stacks: the off-site line and what its tooltip adds,
+     what the footer's badges say in theirs, then the three controls in words. */
+  .server-panel .server-panel-head {
+    flex-wrap: wrap;
+    row-gap: var(--space-xs);
+  }
+  .server-panel .server-backup-line {
+    flex-basis: 100%;
+  }
+  .server-backup-detail,
+  .server-facts {
+    display: flex;
+    flex-direction: column;
+    flex-basis: 100%;
+    gap: var(--space-3xs);
+    padding: 0 var(--space-2xs);
+    font-size: var(--text-xs);
+    line-height: 1.4;
+    color: var(--text-secondary);
+  }
+  .server-backup-detail:empty,
+  .server-facts:empty {
+    display: none;
+  }
+  .server-fact {
+    margin: 0;
+  }
+  .server-fact.error {
+    color: var(--danger);
+  }
+  .server-panel .server-panel-controls {
+    flex-basis: 100%;
+    flex-direction: column;
+    align-items: stretch;
+    gap: var(--space-3xs);
+  }
+  .server-panel .server-panel-controls .icon-btn {
+    justify-content: flex-start;
+    gap: var(--space-sm);
+    width: 100%;
+    padding: 0 var(--space-sm);
+    opacity: 1;
+  }
+  .server-control-label {
+    display: inline;
+    font-size: var(--text-base);
+  }
+  /* In a sheet the view keeps its own height (the log up to half the screen,
+     scrolling inside), so a tall head makes the sheet scroll rather than
+     crushing the log to a sliver. 50vh is the dvh line's fallback. */
+  .server-panel.as-sheet .server-panel-view {
+    flex-shrink: 0;
+    max-height: 50vh;
+    max-height: 50dvh;
+  }
+}
+
+/* ─── BOTTOM SHEETS (touch screens) ──────────────────
+   In the compact layouts menus and the server panel rise from the bottom edge
+   of the visible area (THE VISIBLE AREA): the screen's, or with a keyboard up
+   the keyboard's top, so they sit on it. Full width up to 32rem (a phone held
+   sideways keeps them thumb-wide), over a scrim that dismisses them. The home
+   indicator's room is kept only where no keyboard covers it. Only app.js sets
+   .as-sheet, and only there. */
+.context-menu.as-sheet,
+.server-panel.as-sheet {
+  top: auto;
+  right: 0;
+  bottom: var(--vv-bottom, 0rem);
+  left: 0;
+  width: auto;
+  min-width: 0;
+  max-width: 32rem;
+  margin: 0 auto;
+  max-height: 85vh;
+  max-height: calc(var(--vv-height, 100dvh) * 0.85);
+  padding: var(--space-sm) var(--space-sm)
+    calc(
+      var(--space-sm) +
+        max(0rem, env(safe-area-inset-bottom) - var(--vv-bottom, 0rem))
+    );
+  border-bottom: none;
+  border-radius: var(--radius-xl) var(--radius-xl) 0 0;
+}
+.context-menu.as-sheet:not(.hidden) ~ .menu-scrim,
+.server-panel.as-sheet:not(.hidden) ~ .menu-scrim {
+  display: block;
+  position: fixed;
+  inset: 0;
+  z-index: calc(var(--z-overlay) - 1);
+  background: var(--scrim);
+}
+/* The sheet says whose menu it is: the note, folder or setting it acts on. */
+.context-menu-title {
+  padding: var(--space-xs) var(--space-sm) var(--space-sm);
+  font-size: var(--text-sm);
+  font-weight: 700;
+  /* --text-secondary drops under 4.5:1 on the elevated surface in two themes. */
+  color: var(--text-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+/* An entry's words take the row's free room, so a trailing glyph sits at the far
+   end; what its tooltip says is written under them. */
+.as-sheet .menu-label {
+  flex: 1;
+  min-width: 0;
+  text-align: left;
+}
+.as-sheet .menu-note {
+  display: block;
+  font-size: var(--text-xs);
+}
+/* An entry's second list, opened under it: indented like a folder's notes. */
+.context-menu-group {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3xs);
+  padding-left: var(--space-xl);
+}
+
+/* ─── THE VISIBLE AREA (touch screens) ───────────────
+   What a phone leaves visible: the screen down to the top of an on-screen
+   keyboard and its suggestion bar. app.js (initVisibleArea) sets --vv-top,
+   --vv-height and --vv-bottom; until it does they are the whole screen. Every
+   overlay lives in it, so nothing lands under the keyboard or past the top
+   edge, and a field's main button stays in view with it:
+   - on a phone a dialog rises from the area's bottom edge, a sheet like the
+     menus; on a tablet it is centred in the area. Either way its buttons stay
+     pinned along its bottom while the rest scrolls;
+   - the server panel's forms scroll inside its sheet, their buttons pinned;
+   - the lock screen is the area (LOCK SCREEN ON A TOUCH SCREEN). */
+@media (pointer: coarse) {
+  .modal-backdrop {
+    padding: var(--vv-top, 0rem) 0 var(--vv-bottom, 0rem);
+  }
+  .modal-card {
+    max-height: calc(var(--vv-height, 100dvh) - 2rem);
+    overflow-y: auto;
+  }
+  .modal-card .modal-actions {
+    position: sticky;
+    bottom: 0;
+    background: var(--bg-surface);
+  }
+  .server-panel.as-sheet .backup-form {
+    max-height: none;
+    overflow: visible;
+  }
+  .server-panel .backup-actions {
+    position: sticky;
+    bottom: 0;
+    padding: var(--space-xs) 0;
+    background: var(--bg-elevated);
+  }
+}
+@media (max-width: 40rem) and (pointer: coarse),
+  (max-height: 30rem) and (pointer: coarse) {
+  .modal-backdrop {
+    align-items: flex-end;
+  }
+  .modal-card {
+    width: 100%;
+    max-width: 32rem;
+    max-height: calc(var(--vv-height, 100dvh) * 0.85);
+    border-bottom: none;
+    border-radius: var(--radius-xl) var(--radius-xl) 0 0;
+    padding-bottom: calc(
+      var(--space-xl) +
+        max(0rem, env(safe-area-inset-bottom) - var(--vv-bottom, 0rem))
+    );
+  }
+}
+
+/* Drawers arrive; nothing else on these layouts moves. */
+@media (prefers-reduced-motion: reduce) and (pointer: coarse) {
+  .left-pane,
+  .left-pane.collapsed,
+  .right-pane,
+  .right-pane.collapsed {
+    transition: none;
+  }
+}
+
+/* ─── LOCK SCREEN ON A TOUCH SCREEN ─────────────────
+   The card stays one size in every state, exactly as on a desktop: only its
+   controls grow to finger size and its fields to 16px. A screen shorter than the
+   card scrolls; the card never clips and never grows. */
+@media (pointer: coarse) {
+  .lock-screen {
+    padding: env(safe-area-inset-top) env(safe-area-inset-right)
+      max(0rem, env(safe-area-inset-bottom) - var(--vv-bottom, 0rem))
+      env(safe-area-inset-left);
+  }
+  .lock-input,
+  .lock-input::placeholder {
+    font-size: var(--text-input);
+  }
+  .lock-input {
+    min-height: var(--tap-target);
+  }
+  .lock-input-wrap .lock-input {
+    padding-left: var(--tap-target);
+    padding-right: var(--tap-target);
+  }
+  .lock-reveal {
+    right: 0;
+  }
+  .lock-btn {
+    min-height: var(--tap-target);
+    font-size: var(--text-base);
+  }
+  .lock-alt-btn,
+  .lock-more-toggle {
+    min-height: var(--tap-target);
+  }
+}
+/* The lock screen is the visible area (THE VISIBLE AREA) and scrolls: with a
+   keyboard up, or on a screen shorter than the card, the card keeps its size
+   and the screen scrolls instead (app.js keepFieldInView brings the field and
+   its main button into view together). */
+@media (pointer: coarse) {
+  .lock-screen {
+    top: var(--vv-top, 0rem);
+    bottom: var(--vv-bottom, 0rem);
+    overflow-y: auto;
+  }
+  .lock-card {
+    margin: auto;
+  }
+}
+/* 2rem: the card's 1rem breathing room on each side of a phone. */
+@media (max-width: 40rem) and (pointer: coarse) {
+  .lock-card {
+    width: min(calc(100vw - 2rem), 26rem);
+    padding: var(--space-xl) var(--space-lg);
+  }
+}
+@media (max-height: 40rem) and (pointer: coarse) {
+  .lock-logo-img {
+    width: 6rem;
+    height: 6rem;
+  }
+  .lock-icon {
+    margin-bottom: var(--space-sm);
+  }
+}
+
 /* One glyph turned four ways for the pane toggles: lin-grid-4's line marks which
    side the pane occupies, so hide/show and left/right are all the same drawing at
    90-degree steps. Same trick as the split tab's rotated centre line. */
@@ -3216,13 +4219,17 @@ select:focus-visible,
     opacity var(--motion-fast) var(--ease-standard),
     color var(--motion-fast) var(--ease-standard);
 }
-.preview-content pre:hover .code-copy,
 .preview-content .code-copy:focus-visible {
   opacity: 1;
 }
-.preview-content .code-copy:hover {
-  color: var(--accent);
-  border-color: var(--accent);
+@media (hover: hover) {
+  .preview-content pre:hover .code-copy {
+    opacity: 1;
+  }
+  .preview-content .code-copy:hover {
+    color: var(--accent);
+    border-color: var(--accent);
+  }
 }
 .preview-content .code-copy.done {
   opacity: 1;
@@ -3272,6 +4279,8 @@ body.focus-mode .app-container > .center-pane .docked-expand-btn {
   .lock-screen,
   .modal-backdrop,
   .context-menu,
+  .pane-scrim,
+  .menu-scrim,
   .preview-content .code-copy {
     display: none;
   }

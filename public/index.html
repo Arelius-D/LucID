@@ -2,7 +2,14 @@
 <html lang="en" data-theme="dusk-ember">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <!-- Phones only (desktop browsers ignore this tag): viewport-fit=cover lets the
+       layout pad itself with env(safe-area-inset-*); resizes-content makes the
+       on-screen keyboard shrink the page instead of covering the editor or a
+       dialog's field. -->
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-content"
+    />
     <title>LucID</title>
     <meta name="description" content="Ultra-lightweight note application with client-side AES-256-GCM end-to-end encryption, native Markdown, and zero subscriptions." />
     <meta property="og:title" content="LucID — Self-Hosted Encrypted Note App" />
@@ -248,6 +255,11 @@
             role="tree"
             aria-label="Trash"
           ></div>
+          <!-- Touch screens only: Empty Trash lives on the trash row's right-click
+             menu, which a finger cannot open. Shown while the trash holds something. -->
+          <button type="button" id="btn-trash-empty" class="trash-empty-btn" hidden>
+            Empty Trash
+          </button>
         </div>
         <button
           id="btn-mode-trash"
@@ -486,6 +498,9 @@
                   d="M9 22h6c5 0 7-2 7-7V9c0-5-2-7-7-7H9C4 2 2 4 2 9v6c0 5 2 7 7 7zM9 2v20"
                 />
               </svg>
+              <!-- Phones only: where the tree is a drawer, the one way to the notes
+                 says what it opens. -->
+              <span class="docked-label">Notes</span>
             </button>
 
             <!-- VIEW MODE TABS WITH DYNAMIC ICONSAX SVGS -->
@@ -616,6 +631,48 @@
                 <path d="M18 10V6h-4M6 14v4h4" />
               </svg>
             </button>
+            <!-- Touch screens only: the editor's own menu (lin-text), the one its
+               right-click opens on a desktop. Shown while the editor is. -->
+            <button
+              type="button"
+              id="btn-editor-actions"
+              class="icon-btn"
+              title="Editor actions"
+              aria-label="Editor actions"
+              aria-haspopup="menu"
+            >
+              <svg
+                class="icon-svg"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+              >
+                <path
+                  d="M2.67 7.17V5.35c0-1.15.93-2.07 2.07-2.07h14.52c1.15 0 2.07.93 2.07 2.07v1.82M12 20.72V4.11M8.06 20.72h7.88"
+                />
+              </svg>
+            </button>
+            <!-- Phones only: the open note's own menu (lin-more), for screens where
+               the tree sits in a drawer. The same actions its right-click offers. -->
+            <button
+              type="button"
+              id="btn-note-actions"
+              class="icon-btn"
+              title="Note actions"
+              aria-label="Note actions"
+              aria-haspopup="menu"
+            >
+              <svg
+                class="icon-svg"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+              >
+                <path
+                  d="M5 10c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2zM19 10c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2zM12 10c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2z"
+                />
+              </svg>
+            </button>
             <!-- DOCKED EXPAND INSPECTOR BUTTON — mirrors the left docked-expand;
                only visible when the inspector is collapsed -->
             <button
@@ -733,11 +790,18 @@
           </section>
         </div>
       </aside>
+
+      <!-- Phones only: behind a side pane while it lies over the editor as a
+         drawer. Dims the page and closes the pane when tapped. -->
+      <div id="pane-scrim" class="pane-scrim" aria-hidden="true"></div>
     </div>
 
     <!-- RIGHT-CLICK TREE CONTEXT MENU -->
     <div id="tree-context-menu" class="context-menu hidden"></div>
     <div id="server-panel" class="context-menu server-panel hidden"></div>
+    <!-- Phones only: behind a menu or the server panel when it rises as a bottom
+       sheet. A tap here dismisses it without reaching what lies underneath. -->
+    <div id="menu-scrim" class="menu-scrim" aria-hidden="true"></div>
 
     <!-- IN-APP PROMPT MODAL -->
     <div
@@ -769,6 +833,7 @@
           class="modal-input"
           placeholder="Name"
           aria-label="Name"
+          enterkeyhint="done"
           autofocus
         />
         <div class="modal-actions">
@@ -867,6 +932,7 @@
                 placeholder="Master passphrase"
                 aria-label="Master passphrase"
                 aria-describedby="lock-error"
+                enterkeyhint="go"
                 autofocus
               />
               <button
@@ -910,6 +976,7 @@
               class="lock-input hidden"
               placeholder="Confirm master passphrase"
               aria-label="Confirm master passphrase"
+              enterkeyhint="go"
             />
           </div>
           <!-- Reserved slot: caps-lock warning and failures share one fixed-height
