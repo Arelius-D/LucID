@@ -1457,7 +1457,9 @@ app.get('/api/backup/states', async (req, res) => {
   });
   let offsiteStates = null;
   let offsiteError = null;
-  if (S3 && !s3SetupProblem()) {
+  // ?from=local: this server's history alone. The lock screen asks for it first,
+  // and has no reason to wait for a bucket listing to find out.
+  if (req.query.from !== 'local' && S3 && !s3SetupProblem()) {
     try {
       const here = new Set(vaultHistory.entries.map(e => e.name));
       offsiteStates = await mapLimit((await remoteManifestNames()).reverse(), 6, async name => {

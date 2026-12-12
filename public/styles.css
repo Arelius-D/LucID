@@ -3901,6 +3901,9 @@ select:focus-visible,
   .backup-state,
   .lock-restore .backup-state {
     grid-template-columns: max-content minmax(0, 1fr);
+    /* Two lines are taller than a tap target. The row keeps its height and the
+       list scrolls; shrunk to its minimum, the detail ran into the next row. */
+    flex-shrink: 0;
   }
   .backup-state-detail,
   .lock-restore .backup-state-detail {

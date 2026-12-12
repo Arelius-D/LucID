@@ -6992,10 +6992,12 @@ document.addEventListener("DOMContentLoaded", async () => {
   if (lockBtn) lockBtn.addEventListener("click", unlockVault);
 
   // ── First run: restore from a backup instead of starting a new vault ──
-  // Where the backups are: the place this server already copies to, or the S3
-  // settings the vault was backed up with, tested by the server before it keeps
-  // them. Then the bucket's states, newest first. The one chosen becomes the
-  // vault, and the card asks for that vault's passphrase.
+  // Where the backups are: this server's own history first, when it holds a
+  // vault (the vault's file was lost, its history was not), so no storage is
+  // needed to bring it back. Otherwise the place this server already copies to,
+  // or the S3 settings the vault was backed up with, tested by the server before
+  // it keeps them. Then that place's states, newest first. The one chosen becomes
+  // the vault, and the card asks for that vault's passphrase.
   //
   // All of it happens inside the first-run frame (.lock-stage): the restore view
   // lies over the space the passphrase fields, message row, button and warning
@@ -7005,11 +7007,12 @@ document.addEventListener("DOMContentLoaded", async () => {
   const lockRestoreToggle = document.getElementById("lock-restore-toggle");
   const restoreStatus = (text, bad) =>
     setLockStatus(LOCK_RESTORE_STATUS[0], text || LOCK_RESTORE_STATUS[1], !!bad);
-  const restoreFromBucket = async (s, list) => {
+  // from: "local" for this server's history, "offsite" for the bucket's.
+  const restoreChosen = async (s, list, from) => {
     for (const b of list.querySelectorAll("button")) b.disabled = true;
     restoreStatus(`Restoring revision ${s.rev}…`);
     try {
-      await backupRequest("POST", "api/backup/restore", { from: "offsite", rev: s.rev });
+      await backupRequest("POST", "api/backup/restore", { from, rev: s.rev });
       lockRestoring = false;
       await fetchStore(); // the vault exists now: the card turns to unlocking it
       if (state.authVerifier) setLockStatus("lock", "Vault restored: enter its passphrase", false);
@@ -7019,19 +7022,16 @@ document.addEventListener("DOMContentLoaded", async () => {
       for (const b of list.querySelectorAll("button")) b.disabled = false;
     }
   };
-  // The bucket's states, newest first, in a list of fixed height that scrolls:
-  // three states or three hundred, the card stays as it is. The line above names
-  // the bucket, and its storage glyph goes back to the form.
-  const lockRestoreList = (target) => {
-    const view = document.createElement("div");
-    view.className = "lock-restore-list";
+  // The line above a list of states: where they are, and the storage glyph that
+  // leads to other storage (left out where there is no other to choose).
+  const lockRestoreHead = (text, title, onOther) => {
     const head = document.createElement("div");
     head.className = "lock-restore-where";
     const where = document.createElement("span");
-    where.textContent = offsiteWhere(target);
-    where.title = `Bucket ${target.bucket}, folder ${target.prefix}/, at ${target.endpoint}`;
+    where.textContent = text;
+    where.title = title;
     head.appendChild(where);
-    if (target.source !== "installer") {
+    if (onOther) {
       const other = document.createElement("button");
       other.type = "button";
       other.className = "icon-btn";
@@ -7040,10 +7040,45 @@ document.addEventListener("DOMContentLoaded", async () => {
       other.innerHTML = ICONS.driver2;
       other.addEventListener("click", () => {
         restoreStatus();
-        renderLockRestore(true);
+        onOther();
       });
       head.appendChild(other);
     }
+    return head;
+  };
+  // This server's own history, newest first, in the same list as the bucket's.
+  // Its storage glyph leads to the bucket this server copies to, or else to the
+  // storage form.
+  const lockServerList = (states) => {
+    const view = document.createElement("div");
+    view.className = "lock-restore-list";
+    const list = document.createElement("div");
+    list.className = "backup-state-list";
+    for (const s of states)
+      list.appendChild(
+        s.unclaimed
+          ? buildBackupStateRow(s, UNCLAIMED_STATE)
+          : buildBackupStateRow(s, "", () => restoreChosen(s, list, "local")),
+      );
+    view.append(
+      lockRestoreHead("This server", "The history this server keeps of its vault", () =>
+        renderLockRestore("bucket"),
+      ),
+      list,
+    );
+    return view;
+  };
+  // The bucket's states, newest first, in a list of fixed height that scrolls:
+  // three states or three hundred, the card stays as it is. The line above names
+  // the bucket, and its storage glyph goes back to the form.
+  const lockRestoreList = (target) => {
+    const view = document.createElement("div");
+    view.className = "lock-restore-list";
+    const head = lockRestoreHead(
+      offsiteWhere(target),
+      `Bucket ${target.bucket}, folder ${target.prefix}/, at ${target.endpoint}`,
+      target.source !== "installer" ? () => renderLockRestore("form") : null,
+    );
     const list = document.createElement("div");
     list.className = "backup-state-list";
     list.textContent = "Reading backups…";
@@ -7058,7 +7093,7 @@ document.addEventListener("DOMContentLoaded", async () => {
           list.appendChild(
             s.unclaimed
               ? buildBackupStateRow(s, UNCLAIMED_STATE)
-              : buildBackupStateRow(s, "", () => restoreFromBucket(s, list)),
+              : buildBackupStateRow(s, "", () => restoreChosen(s, list, "offsite")),
           );
         const newest = list.querySelector("button");
         if (newest) newest.focus();
@@ -7193,7 +7228,7 @@ document.addEventListener("DOMContentLoaded", async () => {
         const values = {};
         for (const [name, input] of Object.entries(inputs)) values[name] = input.value.trim();
         await backupRequest("POST", "api/backup/target", values);
-        renderLockRestore();
+        renderLockRestore("bucket");
       } catch (err) {
         restoreStatus(err.message, true);
         submit.disabled = false;
@@ -7202,8 +7237,26 @@ document.addEventListener("DOMContentLoaded", async () => {
     });
     return view;
   };
-  async function renderLockRestore(otherStorage) {
+  // Which view opens: "auto" is this server's history when it holds a vault,
+  // else the bucket this server copies to, else the storage form. "bucket"
+  // starts at the bucket; "form" asks for other storage.
+  async function renderLockRestore(view = "auto") {
     if (!lockRestore) return;
+    if (view === "auto") {
+      let local = [];
+      try {
+        local = (await backupRequest("GET", "api/backup/states?from=local")).local || [];
+      } catch (err) {
+        local = []; // the bucket or the form below says what is wrong
+      }
+      if (local.some((s) => !s.unclaimed)) {
+        lockRestore.textContent = "";
+        lockRestore.appendChild(lockServerList(local));
+        const newest = lockRestore.querySelector(".backup-state-list button");
+        if (newest) newest.focus();
+        return;
+      }
+    }
     let offsite = null;
     try {
       offsite = (await backupRequest("GET", "api/backup")).offsite;
@@ -7211,7 +7264,7 @@ document.addEventListener("DOMContentLoaded", async () => {
       restoreStatus(err.message, true);
     }
     const target = offsite && offsite.target;
-    const listing = target && offsite.configured && !otherStorage;
+    const listing = target && offsite.configured && view !== "form";
     const formTarget = target && target.source !== "installer" ? target : null;
     const preset = listing || formTarget ? null : await loadOffsitePreset();
     lockRestore.textContent = "";

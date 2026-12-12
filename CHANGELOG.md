@@ -12,6 +12,9 @@ The format is based on Keep a Changelog, and this project adheres to Semantic Ve
 
 ### Fixed
 
+- **Restore when the vault file is gone**: the lock screen's **Restore from a backup instead** looked only in a bucket. A vault whose `data/store.json` was lost while its history in `data/backups/` survived could come back only from the command line, and on a server without off-site storage the screen offered nothing at all. The restore view now lists this server's own history first, under "This server"; the storage glyph above the list leads to a bucket as before.
+- **Restore lists on a phone**: on the lock screen, a saved state's detail line ran into the next state's row (in this server's list and the bucket's). The list squeezed each two-line row down to a finger's minimum height; rows now keep their height and the list scrolls.
+
 ---
 
 ## [3.0.0] - 2026-12-12

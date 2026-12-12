@@ -466,6 +466,8 @@ The newest 20 states are always kept. As states age, the newest per hour is kept
 
 **Restoring a state in the app.** Click the cloud badge at the foot of the left pane to open the server panel, then the restore glyph in its top row. It lists every state, newest first, with when it was saved and how many notes and folders it holds, marking the current state and any state that is only in the off-site bucket. Choose one and confirm: the vault as it is now is recorded first, so the restore can itself be undone, the chosen state becomes the vault, and every open tab and device shows it within a second. Anything typed in that tab and not yet saved is saved before the restore, so it is part of the state you can go back to. The oldest state may be the starter vault from before you set a passphrase: it is listed as such but cannot be restored, because the server would then have no owner.
 
+**Restoring when the vault file is gone.** If `data/store.json` is deleted or lost while `data/backups/` is still there, LucID opens as a new install. Choose **Restore from a backup instead**: this server's own history is listed first, newest first, under "This server". Choose a state, and the card asks for that vault's passphrase. No off-site storage is needed; the storage glyph above the list leads to a bucket instead.
+
 **Restoring a state from the command line**, for a vault the app cannot open. Run these in your LucID directory (`~/lucid` when installed with `install.sh`):
 
 1. Close every browser tab that has LucID open. A tab left open merges its own unsaved changes into the restored vault on its next save, which is rarely what a restore is for.
