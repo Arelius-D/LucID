@@ -1193,6 +1193,12 @@ body {
   flex-wrap: nowrap;
   width: 100%;
   overflow: hidden;
+  /* Never squeezed. Its overflow lets a flex column shrink it to nothing, and
+     it did: whenever the tree outgrew the sidebar body (a short window, or the
+     trash open beside a long tree) the body gave the row 8px of its 44,
+     clipping the centred pill top and bottom where no scroll could reach it.
+     Kept whole, the body scrolls instead. */
+  flex-shrink: 0;
 }
 
 /* One container holds all six controls: three views, a divider, three actions.
@@ -3263,8 +3269,7 @@ select:focus-visible,
 #btn-editor-actions,
 #btn-note-actions,
 .server-backup-detail,
-.server-facts,
-.server-control-label {
+.server-facts {
   display: none;
 }
 
@@ -3721,12 +3726,6 @@ select:focus-visible,
     transform: translateY(-0.125rem) scale(1.15);
     color: var(--accent);
   }
-  /* The server panel's controls are rows with their words here: a press fills
-     the row, as a menu row's hover does, instead of growing it off the sheet. */
-  .server-panel .server-panel-controls .icon-btn:active {
-    transform: none;
-    background: var(--bg-hover);
-  }
   /* As under a cursor, these buttons stay put and only their glyph grows
      (an action pill is also an .icon-btn, whose lift this cancels). */
   .action-pill-btn:active {
@@ -3860,6 +3859,37 @@ select:focus-visible,
   }
 }
 
+/* ─── A LONG PRESS, ON A TOUCH SCREEN ───────────────
+   The app's own controls and labels are not text to select: a long press on
+   them marks nothing and raises no callout, as in any app. The press look is a
+   tap's answer, so the browser's grey tap highlight is off. Content stays
+   selectable: the editor, the preview, every field, the server log, and links
+   inside notes keep their callout. The lock card holds fields, which take
+   selection back explicitly (iOS can refuse typing under a parent that has
+   none). The drawers are .sidebar, already unselectable. */
+@media (pointer: coarse) {
+  html {
+    -webkit-tap-highlight-color: transparent;
+  }
+  button,
+  .footer-github-link,
+  .top-bar,
+  .context-menu:not(.server-panel),
+  .server-panel-head,
+  .modal-icon,
+  .modal-card h3,
+  .modal-card p,
+  .lock-card {
+    -webkit-user-select: none;
+    user-select: none;
+    -webkit-touch-callout: none;
+  }
+  .lock-card input {
+    -webkit-user-select: text;
+    user-select: text;
+  }
+}
+
 /* ─── WHAT A TOOLTIP SAYS, ON A TOUCH SCREEN ─────────
    A touch screen shows no tooltip. Where one carries something needed (which
    saved state a row is, an error's whole wording, why a backup fails, the save
@@ -3915,14 +3945,14 @@ select:focus-visible,
   .lock-status-full.bad {
     color: var(--danger);
   }
-  /* The server panel's head stacks: the off-site line and what its tooltip adds,
-     what the footer's badges say in theirs, then the three controls in words. */
+  /* The server panel's head keeps its desktop row: the off-site line on the
+     left, the three control glyphs on the right. Under it, what that line's
+     tooltip adds (why a copy fails) and, in two short lines, what the footer's
+     badges keep in theirs (app.js, paintFacts): the save state with the
+     server's, and the version, which opens GitHub. */
   .server-panel .server-panel-head {
     flex-wrap: wrap;
     row-gap: var(--space-xs);
-  }
-  .server-panel .server-backup-line {
-    flex-basis: 100%;
   }
   .server-backup-detail,
   .server-facts {
@@ -3945,22 +3975,13 @@ select:focus-visible,
   .server-fact.error {
     color: var(--danger);
   }
-  .server-panel .server-panel-controls {
-    flex-basis: 100%;
-    flex-direction: column;
-    align-items: stretch;
-    gap: var(--space-3xs);
-  }
-  .server-panel .server-panel-controls .icon-btn {
-    justify-content: flex-start;
-    gap: var(--space-sm);
-    width: 100%;
-    padding: 0 var(--space-sm);
-    opacity: 1;
-  }
-  .server-control-label {
-    display: inline;
-    font-size: var(--text-base);
+  .server-fact a {
+    display: inline-flex;
+    align-items: center;
+    min-height: var(--tap-target);
+    color: inherit;
+    text-decoration: underline;
+    text-underline-offset: 0.125rem;
   }
   /* In a sheet the view keeps its own height (the log up to half the screen,
      scrolling inside), so a tall head makes the sheet scroll rather than

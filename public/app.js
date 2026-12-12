@@ -2469,10 +2469,13 @@ function formatUptime(seconds) {
 async function updateRuntimeIndicator() {
   const el = document.getElementById("runtime-indicator");
   if (!el) return;
-  const set = (cls, msg) => {
+  // `short` is the same fact in a few words, for the server panel on a touch
+  // screen, where no tooltip shows (paintFacts).
+  const set = (cls, msg, short) => {
     el.className = "runtime-badge" + (cls ? " " + cls : "");
     el.title = msg;
     el.setAttribute("aria-label", msg);
+    el.dataset.short = short;
     const vh = el.querySelector(".visually-hidden");
     if (vh) vh.textContent = msg;
   };
@@ -2481,12 +2484,14 @@ async function updateRuntimeIndicator() {
     if (!res.ok) throw new Error(`health ${res.status}`);
     const data = await res.json();
     const healthy = data && data.status === "healthy";
+    const uptime = formatUptime(data && data.uptime);
     set(
       healthy ? "" : "error",
-      `Server ${healthy ? "healthy" : "reporting " + String(data && data.status)} \u2014 running ${formatUptime(data && data.uptime)}`,
+      `Server ${healthy ? "healthy" : "reporting " + String(data && data.status)} \u2014 running ${uptime}`,
+      healthy ? `server up ${uptime}` : `server reporting ${String(data && data.status)}`,
     );
   } catch (err) {
-    set("error", "Server unreachable");
+    set("error", "Server unreachable", "server unreachable");
   }
 }
 
@@ -3231,11 +3236,11 @@ function showTreeContextMenu(x, y, items) {
         ? label + (item.icon || "")
         : (item.icon || "") + label;
     } else {
+      // No style= on the label: the CSP refuses inline style attributes, so
+      // one written here only logged a violation per row and never applied.
       labelHtml = item.iconTrailing
-        ? `<span style="flex:1;text-align:left;">${escapeHtml(item.label)}</span>` +
-          (item.icon || "")
-        : (item.icon || "") +
-          `<span style="flex:1;text-align:left;">${escapeHtml(item.label)}</span>`;
+        ? `<span>${escapeHtml(item.label)}</span>` + (item.icon || "")
+        : (item.icon || "") + `<span>${escapeHtml(item.label)}</span>`;
     }
     if (item.submenuItems) {
       labelHtml += ICONS.chevron;
@@ -3318,9 +3323,7 @@ function openSubmenuForItem(parentBtn, subItems) {
     btn.style.display = "flex";
     btn.style.alignItems = "center";
     btn.style.gap = "0.5rem";
-    btn.innerHTML =
-      (item.icon || "") +
-      `<span style="flex:1;text-align:left;">${escapeHtml(item.label)}</span>`;
+    btn.innerHTML = (item.icon || "") + `<span>${escapeHtml(item.label)}</span>`;
     btn.addEventListener("click", (e) => {
       e.stopPropagation();
       closeContextMenu();
@@ -4807,6 +4810,30 @@ function initFontSizePicker() {
   btn.addEventListener("click", (e) => {
     e.stopPropagation();
     const rect = btn.getBoundingClientRect();
+    // A finger cannot aim at half of a glyph, and no tooltip says what a half
+    // did: on a touch screen the sizes are a menu, the current one marked, as
+    // the auto-lock's durations are.
+    if (isTouchPointer()) {
+      const current = localStorage.getItem("lucid-fontsize") || DEFAULT_FONT_SIZE;
+      const glyph = btn.querySelector("svg");
+      // The sheet's heading: what this sets, not the button's label, which
+      // explains the desktop's diagonal halves.
+      nextMenuTitle = "Note text size";
+      showTreeContextMenu(
+        rect.left,
+        rect.top,
+        FONT_SIZE_PRESETS.map((p) => ({
+          label: p.label.replace(/\s*\(.*\)$/, ""),
+          active: p.id === current,
+          icon:
+            p.id === current && glyph
+              ? glyph.outerHTML
+              : '<span class="menu-icon-blank"></span>',
+          action: () => applyFontSize(p.id),
+        })),
+      );
+      return;
+    }
     const x = e.clientX - rect.left;
     const y = e.clientY - rect.top;
 
@@ -5750,9 +5777,12 @@ async function checkVersionAndUpdateIndicator() {
   const branch = isPreRelease ? "dev" : "main";
   const base = `LucID v${currentVersion} (${channel})`;
 
-  const setLabel = (msg) => {
+  // `short` is the same in a few words, for the server panel on a touch screen,
+  // where no tooltip shows (paintFacts). It defaults to the version alone.
+  const setLabel = (msg, short = `v${currentVersion}`) => {
     githubLink.setAttribute("title", msg);
     githubLink.setAttribute("aria-label", msg);
+    githubLink.dataset.short = short;
   };
   // Neutral until the remote answers. Claiming currency before asking is an
   // assertion the app has no basis for, and it used to survive every failure.
@@ -5770,6 +5800,7 @@ async function checkVersionAndUpdateIndicator() {
       err.status === 404
         ? `${base} \u2014 no releases published yet`
         : `${base} \u2014 update check unavailable`,
+      err.status === 404 ? `v${currentVersion} \u00b7 no releases yet` : undefined,
     );
     return;
   }
@@ -5808,6 +5839,7 @@ async function checkVersionAndUpdateIndicator() {
       `https://github.com/${GH_REPO}/releases/tag/v${latest}`;
     setLabel(
       `${base} \u2014 update available: v${latest}${published ? " (" + published + ")" : ""}`,
+      `v${currentVersion} \u00b7 v${latest} available`,
     );
     return;
   }
@@ -5818,6 +5850,9 @@ async function checkVersionAndUpdateIndicator() {
     isPreRelease
       ? `${base} \u2014 latest release v${latest}${published ? " (" + published + ")" : ""}${trail}`
       : `${base} \u2014 up to date${trail}`,
+    isPreRelease
+      ? `v${currentVersion} \u00b7 latest release v${latest}`
+      : `v${currentVersion}, up to date`,
   );
 }
 
@@ -7698,31 +7733,46 @@ document.addEventListener("DOMContentLoaded", async () => {
         if (first) first.focus();
       }
     };
-    // A touch screen shows no tooltips, so the panel the cloud opens says in words
-    // what the footer's badges keep in theirs: the save state, the server's health
-    // and how long it has run, and which version this is and what is newer. Kept
-    // current while the panel is open. A desktop never builds the place for them.
-    const FACT_SOURCES = [
-      syncBadge,
-      document.getElementById("runtime-indicator"),
-      document.querySelector(".footer-github-link"),
-    ].filter(Boolean);
+    // A touch screen shows no tooltips, so the panel says in two short lines what
+    // the footer's badges keep in theirs: the save state with the server's health
+    // and uptime, then the version with what is newer, which opens it on GitHub.
+    // Kept current while the panel is open. A desktop never builds their place.
+    const runtimeEl = document.getElementById("runtime-indicator");
+    const githubEl = document.querySelector(".footer-github-link");
     const paintFacts = () => {
       const facts = serverPanel.querySelector(".server-facts");
       if (!facts) return;
       facts.textContent = "";
-      for (const src of FACT_SOURCES) {
-        const text = src.getAttribute("title");
-        if (!text) continue;
+      const saved = (syncBadge.getAttribute("title") || "").split(" · ")[0];
+      const server = runtimeEl ? runtimeEl.dataset.short : "";
+      const state = [saved, server].filter(Boolean).join(" · ");
+      if (state) {
         const line = document.createElement("p");
-        line.className = "server-fact" + (src.classList.contains("error") ? " error" : "");
-        line.textContent = text;
+        const bad =
+          syncBadge.classList.contains("error") ||
+          (runtimeEl && runtimeEl.classList.contains("error"));
+        line.className = "server-fact" + (bad ? " error" : "");
+        line.textContent = state;
+        facts.appendChild(line);
+      }
+      if (githubEl && githubEl.dataset.short) {
+        const line = document.createElement("p");
+        line.className = "server-fact";
+        const link = document.createElement("a");
+        link.href = githubEl.href;
+        link.target = "_blank";
+        link.rel = "noopener noreferrer";
+        link.textContent = githubEl.dataset.short;
+        line.appendChild(link);
         facts.appendChild(line);
       }
     };
     const factWatch = new MutationObserver(paintFacts);
-    for (const src of FACT_SOURCES)
-      factWatch.observe(src, { attributes: true, attributeFilter: ["title", "class"] });
+    for (const src of [syncBadge, runtimeEl, githubEl].filter(Boolean))
+      factWatch.observe(src, {
+        attributes: true,
+        attributeFilter: ["title", "class", "href", "data-short"],
+      });
     const openServerPanel = async () => {
       closeContextMenu(); // one floating panel at a time, like the menus
       serverPanel.innerHTML = "";
@@ -7732,13 +7782,6 @@ document.addEventListener("DOMContentLoaded", async () => {
       backupLine.className = "server-backup-line";
       head.appendChild(backupLine);
       const touch = isTouchPointer();
-      if (touch) {
-        const more = document.createElement("div");
-        more.className = "server-backup-detail";
-        const facts = document.createElement("div");
-        facts.className = "server-facts";
-        head.append(more, facts);
-      }
       const controls = document.createElement("div");
       controls.className = "server-panel-controls";
       for (const c of SERVER_PANEL_CONTROLS) {
@@ -7748,14 +7791,6 @@ document.addEventListener("DOMContentLoaded", async () => {
         btn.title = c.label;
         btn.setAttribute("aria-label", c.label);
         btn.innerHTML = ICONS[c.icon];
-        if (touch) {
-          // Its words beside its glyph, where no tooltip shows them.
-          const word = document.createElement("span");
-          word.className = "server-control-label";
-          word.setAttribute("aria-hidden", "true");
-          word.textContent = c.label;
-          btn.appendChild(word);
-        }
         if (c.view) {
           btn.dataset.view = c.view;
           btn.setAttribute("aria-pressed", "false");
@@ -7768,6 +7803,14 @@ document.addEventListener("DOMContentLoaded", async () => {
         controls.appendChild(btn);
       }
       head.appendChild(controls);
+      if (touch) {
+        // Under the head's row (styles.css): why a copy fails, then the facts.
+        const more = document.createElement("div");
+        more.className = "server-backup-detail";
+        const facts = document.createElement("div");
+        facts.className = "server-facts";
+        head.append(more, facts);
+      }
       serverPanel.appendChild(head);
       if (touch) {
         paintFacts();
@@ -7804,6 +7847,17 @@ document.addEventListener("DOMContentLoaded", async () => {
         toggleServerPanel();
       }
     });
+    // On a touch screen the server and GitHub badges open this panel too: what
+    // they say is in tooltips a finger never sees, and the panel writes it out
+    // (paintFacts), the version linking on to GitHub. A desktop keeps their own
+    // clicks: the server checked again, the repository opened.
+    for (const badge of [runtimeEl, githubEl].filter(Boolean))
+      badge.addEventListener("click", (e) => {
+        if (!isTouchPointer()) return;
+        e.preventDefault();
+        e.stopPropagation();
+        toggleServerPanel();
+      });
     serverPanel.addEventListener("click", (e) => e.stopPropagation());
     // A dialog the panel opened (disconnect, restore) is part of its work, so a
     // click in it does not count as a click elsewhere.
