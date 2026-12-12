@@ -6,6 +6,14 @@ The format is based on Keep a Changelog, and this project adheres to Semantic Ve
 
 ---
 
+## [3.1.0-dev] - unreleased
+
+### Added
+
+### Fixed
+
+---
+
 ## [3.0.0] - 2026-12-12
 
 ### Upgrading
