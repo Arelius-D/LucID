@@ -6,6 +6,10 @@
 
 [![Release](https://img.shields.io/github/v/release/Arelius-D/LucID?label=release&color=blue)](https://github.com/Arelius-D/LucID/releases) [![License](https://img.shields.io/github/license/Arelius-D/LucID)](LICENSE) [![Docker Pulls](https://img.shields.io/docker/pulls/assarelius/lucid?logo=docker&logoColor=white)](https://hub.docker.com/r/assarelius/lucid) [![Image Size](https://img.shields.io/docker/image-size/assarelius/lucid/latest?logo=docker&logoColor=white)](https://hub.docker.com/r/assarelius/lucid) [![GHCR](https://img.shields.io/badge/GHCR-ghcr.io%2Farelius--d%2Flucid-purple.svg)](https://github.com/Arelius-D/LucID/pkgs/container/lucid) [![E2EE](https://img.shields.io/badge/Encryption-AES--256--GCM-emerald.svg)](#security--architecture)
 
+<p align="center">
+  <a href="docs/screenshots/"><img src="docs/screenshots/desktop-slideshow.webp" alt="LucID on the desktop" width="100%"></a>
+</p>
+
 ---
 
 ## 1-Line Instant Installation
@@ -112,11 +116,15 @@ LucID combines zero-trust client cryptography with transport-layer security:
 
 ## Key Features
 
+<a href="docs/screenshots/#phone-and-tablet"><img src="docs/screenshots/phone-slideshow.webp" alt="LucID on a phone" width="260" align="right"></a>
+
 - **100% free and open source.** No paid tiers, no locked features, no tracking, no telemetry.
 - **Client-side E2EE.** Native Web Crypto API (`crypto.subtle`) encrypts your data locally before anything is transmitted.
 - **Live sync between tabs and devices.** A change saved anywhere shows in every other open tab and device the moment it lands, with no reload and no polling. A note changed in two places at once is merged line by line; only when both changed the same lines are you asked which version to keep, and nothing is lost meanwhile. See [Live sync](#live-sync).
 - **Phone and tablet.** On a touch screen LucID lays itself out for a finger: the note tree and the inspector become drawers, menus and dialogs rise from the bottom as sheets, every control is finger-sized, and the on-screen keyboard never covers the field you type in or its button. A desktop looks and works exactly as before.
+- **Vault history.** The server records every state of the vault and keeps them with generational retention: the last 20, then one per hour for 48 hours, per day for 30 days and per week for 52 weeks. Restore any of them from the server panel, and the restore itself can be undone. See [Vault history](#vault-history).
 - **Off-site backup and restore.** Every save, still encrypted, is copied within seconds to a bucket you already have on S3-compatible storage (Cloudflare R2, AWS S3, Backblaze B2 and others), with the same history and retention as the server. Connect the bucket and restore any earlier state from inside the app, and see it working on the cloud badge; a new host gets the vault back from its lock screen, or with one command, `install.sh --restore`. See [Off-site backup](#off-site-backup).
+- **Server panel and update check.** The cloud badge shows whether your last save landed and opens the server panel: the state of the off-site backup, the server's request log, and the controls for off-site storage and restore. The footer's GitHub glyph pulses when a newer release is out.
 - **Multi-format in-browser document import engine.** 100% client-side RAM parsing and Markdown conversion for 12 document formats (`.md`, `.txt`, `.markdown`, `.docx`, `.doc`, `.pptx`, `.pdf`, `.html`, `.htm`, `.xml`, `.csv`, `.json`) prior to zero-trust AES-256-GCM vault encryption. Word, PowerPoint, PDF and CSV are converted by anydoc (WebAssembly, fetched from your own host only the first time it is needed), with the CSV separator and text encoding detected from the file itself. HTML is stripped of everything that could load something before it becomes a note, so opening an imported page fetches nothing. A post-import summary on the import glyph shows every file's outcome and can file the whole batch into any folder, or a new one, in one click.
 - **Eight standalone OKLCH themes.** Dusk Ember (dark), Amber Hour (twilight), Warm Linen (light), Dracula, and four Catppuccin palette flavors (Latte, Frappé, Macchiato, Mocha) grouped in a flyout menu with theme-adaptive scrollbars.
 - **Eight locally-served font sets.** Geist + Geist Mono (default), IBM Plex Sans + IBM Plex Mono, Source Sans 3 + Source Code Pro, Inter + JetBrains Mono, Meslo / Inconsolata Terminal, Cascadia Code, Nunito, and Roboto Slab: 12 `@fontsource` packages served from host origin, zero external CDN requests.
@@ -124,14 +132,17 @@ LucID combines zero-trust client cryptography with transport-layer security:
 - **Print & PDF export.** Integrated print button renders note preview into a clean, un-styled printable layout for native browser Save-as-PDF without app chrome.
 - **Markdown & batch ZIP export.** Single-note `.md` Markdown download and zero-dependency folder batch `.zip` export.
 - **Focus mode.** True fullscreen view hiding OS/browser chrome and side panels for distraction-free writing.
-- **Trash can recovery.** Soft-deletion for notes and folders with read-only trashed preview, drag-and-drop restore, or manual empty trash.
+- **Trash can recovery.** Soft-deletion for notes and folders with read-only trashed preview, restore by drag-and-drop or from the note's menu, or manual empty trash.
 - **Tag library & picker.** Vault-level tag library with toggleable tag picker menu for single or multi-tag assignment without typos.
 - **Note pinning.** Pin notes to a dedicated third explorer view alongside Folders and Tags.
-- **Code block copy button.** Hover copy control on fenced code blocks in preview with instant tick feedback.
+- **Code block copy button.** A copy control on fenced code blocks in the preview, shown on hover and always on a touch screen, with instant tick feedback.
 - **E2EE posture & idle auto-lock.** Dynamic lock glyph reporting auto-lock posture (keyhole armed, shield off/60-min floor, X eviction warning) with configurable timeouts (off, 5, 15, or 30 minutes).
 - **Automated dynamic DNS stack.** Integrates [DDNS Updater](https://github.com/qdm12/ddns-updater) for free domain IP syncing, with zero-touch [Caddy](https://github.com/caddyserver/caddy) Let's Encrypt TLS.
 - **Native Markdown.** Full support for code blocks with syntax highlighting, task lists, tables, and blockquotes.
+- **Formatting menu and shortcuts.** Right-click in the editor for 17 clipboard and formatting actions, from bold to tables and checklists; on a touch screen the same menu sits behind the T button. `Ctrl`/`⌘` + `B`, `I`, `U` and `K` make bold, italic, underline and a link.
 - **Dual split views.** Toggle between side-by-side and top-bottom editor layouts.
+- **Synchronized scrolling.** In a split view the editor and the preview scroll together, and the preview follows the line you are typing on.
+- **Note text size.** Four sizes for the editor and the preview, from Compact to Extra Large, remembered by the browser.
 
 ---
 
