@@ -1,6 +1,6 @@
 {
   "name": "lucid",
-  "version": "3.0.0",
+  "version": "3.1.0-dev",
   "description": "100% Free, E2EE, 3-Pane Web Note-Taking Application",
   "license": "AGPL-3.0-only",
   "private": true,
