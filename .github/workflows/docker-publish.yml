@@ -28,6 +28,9 @@ jobs:
           git diff --exit-code -- public/vendor \
             || (echo "::error::public/vendor is out of date — run 'npm run vendor' and commit." && exit 1)
 
+      - name: Verify every inline script is allowed by its CSP hash
+        run: npm run check:csp
+
       - name: FOSSA license & dependency analysis
         if: github.ref == 'refs/heads/main'
         uses: fossas/fossa-action@v2

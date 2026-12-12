@@ -10,7 +10,8 @@
   "main": "server.js",
   "scripts": {
     "start": "node server.js",
-    "vendor": "node scripts/vendor.js"
+    "vendor": "node scripts/vendor.js",
+    "check:csp": "node scripts/check-csp.js"
   },
   "dependencies": {
     "cors": "^2.8.6",

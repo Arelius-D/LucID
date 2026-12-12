@@ -14,6 +14,8 @@ The format is based on Keep a Changelog, and this project adheres to Semantic Ve
 
 ### Fixed
 
+- **Saved theme on first paint**: since 2.8.0 the small script that puts the saved theme on the page before it first paints was blocked by LucID's own Content Security Policy. Its text had changed and the hash the policy allows had not, so a theme other than Dusk Ember could show the default for a moment on every load. Both copies of the policy, the response header and the page's own, allow the script's current hash again, and CI now fails a build whose inline scripts and policy hashes disagree (`npm run check:csp`).
+
 ---
 
 ## [2.23.0] - 2026-12-10

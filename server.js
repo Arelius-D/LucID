@@ -33,7 +33,7 @@ const CSP_HEADER = [
   "default-src 'self'",
   // 'wasm-unsafe-eval' lets the page compile WebAssembly (the document
   // converter in vendor/anydoc). It does not allow eval() or new Function().
-  "script-src 'self' 'wasm-unsafe-eval' 'sha256-ZMl5Q4bsZIF4pDz2yEQ03V8J2tcYWAFBcZl4acDp6Yw='",
+  "script-src 'self' 'wasm-unsafe-eval' 'sha256-dJq/1PMXQ9JcYeoQvtff0Q54/eXdh5CBW5gd7+m3BKk='",
   "style-src 'self'",
   "font-src 'self'",
   "img-src 'self' data: blob:",
