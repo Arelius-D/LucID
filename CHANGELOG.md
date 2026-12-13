@@ -12,6 +12,9 @@ The format is based on Keep a Changelog, and this project adheres to Semantic Ve
 
 ### Fixed
 
+- **Amber Hour is readable everywhere**: error messages read at 1.9–2.6:1 against their background, and muted and gold text fell short too, most of all in menus. Panels and menus now sit a step darker than the page instead of lighter, and the error, muted and gold text colours are lighter, so every text colour reads at 4.6:1 or more on every surface while the three levels of text stay apart. Error text is a light coral with a dark label on error buttons, as in Dusk Ember.
+- **Warm Linen links and gold text are readable**: links in notes and gold labels read at 2.9–3.1:1. They now use a darker shade of the theme's gold, 5.0–5.4:1 on every surface; buttons and other gold fills keep their colour, a touch deeper so focus rings and selected states reach 3:1.
+
 ---
 
 ## [3.2.0] - 2026-12-13

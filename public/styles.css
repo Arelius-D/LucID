@@ -402,6 +402,10 @@
   --accent: oklch(0.773 0.14 78.6);
   --accent-hover: oklch(0.718 0.138 76.7);
   --accent-subtle: oklch(0.773 0.14 78.6 / 0.15);
+  /* The accent as the colour of text or a glyph. Fills, borders and rings stay
+     --accent; a theme whose accent is too light or too dark to read sets its
+     own shade here. This accent reads at AA on every surface. */
+  --accent-text: var(--accent);
   --on-accent: oklch(0.239 0.014 267); /* readable text ON accent */
 
   --text-primary: oklch(0.967 0.006 264);
@@ -447,9 +451,13 @@
   ); /* drag drop target — must clear hover AND active */
   --surface-hover: oklch(0.951 0.04 88.2);
 
-  --accent: oklch(0.643 0.055 81.4);
-  --accent-hover: oklch(0.579 0.053 81.1);
-  --accent-subtle: oklch(0.643 0.055 81.4 / 0.15);
+  /* 3.1-3.35:1 on every surface: rings and selected states need 3:1. */
+  --accent: oklch(0.625 0.055 81.4);
+  --accent-hover: oklch(0.561 0.053 81.1);
+  --accent-subtle: oklch(0.625 0.055 81.4 / 0.15);
+  /* The muted gold reads at only ~3:1 as text; this darker shade of it reads
+     at 5.0-5.4:1 on every surface. */
+  --accent-text: oklch(0.51 0.055 81.4);
   --on-accent: oklch(
     0.2 0.015 84.5
   ); /* dark text ON accent — AA on the muted-brown accent */
@@ -465,13 +473,13 @@
   --shadow-md: 0 0.125rem 0.5rem oklch(0 0 0 / 0.1);
   --shadow-lg: 0 0.5rem 1.5rem oklch(0 0 0 / 0.16);
   --scrim: oklch(0 0 0 / 0.45);
-  --accent-glow: oklch(0.643 0.055 81.4 / 0.45);
+  --accent-glow: oklch(0.625 0.055 81.4 / 0.45);
   --on-danger: oklch(0.985 0.005 92);
 
   --danger: oklch(0.543 0.174 29.7);
   --save-ok: var(--accent);
   --success: var(--accent);
-  --success-glow: oklch(0.643 0.055 81.4 / 0.35);
+  --success-glow: oklch(0.625 0.055 81.4 / 0.35);
   --danger-subtle: oklch(0.543 0.174 29.7 / 0.12);
 
   --scrollbar-track: var(--bg-base);
@@ -481,27 +489,32 @@
 /* ─── THEME: Amber Hour (twilight) ───
    The in-between: mid-dark, not a midpoint — bg L≈0.40 keeps light text at AA
    while reading warmer and softer than dusk. Hue pulled to bronze (70-72);
-   accent sits between dusk's bright gold and linen's muted brown-gold. */
+   accent sits between dusk's bright gold and linen's muted brown-gold.
+   Panels and menus step DARKER than the page (as in Catppuccin): on a mid-dark
+   page, surfaces lighter than it would leave muted, accent and error text no
+   room to reach 4.5:1 without merging into the secondary text. Every text
+   colour reads at AA on all three surfaces, the page being the lightest. */
 [data-theme="amber-hour"] {
   color-scheme: dark;
 
   --bg-base: oklch(0.395 0.018 70);
-  --bg-surface: oklch(0.43 0.021 71);
-  --bg-elevated: oklch(0.468 0.024 72);
-  --bg-input: oklch(0.37 0.016 70);
+  --bg-surface: oklch(0.365 0.017 70);
+  --bg-elevated: oklch(0.335 0.016 70);
+  --bg-input: oklch(0.35 0.016 70);
   --bg-hover: oklch(0.74 0.11 80 / 0.14);
   --bg-active: oklch(0.74 0.11 80 / 0.22);
   --bg-drop: oklch(0.74 0.11 80 / 0.34);
-  --surface-hover: oklch(0.468 0.024 72);
+  --surface-hover: oklch(0.335 0.016 70);
 
   --accent: oklch(0.74 0.11 80);
   --accent-hover: oklch(0.69 0.108 79);
   --accent-subtle: oklch(0.74 0.11 80 / 0.15);
+  --accent-text: oklch(0.776 0.11 80); /* 4.6:1 on the page, more elsewhere */
   --on-accent: oklch(0.28 0.02 75);
 
   --text-primary: oklch(0.955 0.008 85);
   --text-secondary: oklch(0.845 0.01 85);
-  --text-muted: oklch(0.755 0.012 85);
+  --text-muted: oklch(0.774 0.012 85);
 
   --border: oklch(0.955 0.008 85 / 0.14);
   --border-hover: oklch(0.955 0.008 85 / 0.26);
@@ -513,11 +526,13 @@
   --accent-glow: oklch(0.74 0.11 80 / 0.4);
   --on-danger: oklch(0.22 0.02 25);
 
-  --danger: oklch(0.64 0.168 26);
+  /* A light coral, as in Dusk Ember, with the dark label (--on-danger): the
+     deeper red read at only 1.9-2.6:1 as text on these surfaces. */
+  --danger: oklch(0.788 0.122 26);
   --save-ok: var(--accent);
   --success: var(--accent);
   --success-glow: oklch(0.74 0.11 80 / 0.32);
-  --danger-subtle: oklch(0.64 0.168 26 / 0.12);
+  --danger-subtle: oklch(0.788 0.122 26 / 0.12);
 
   --scrollbar-track: var(--bg-base);
   --scrollbar-thumb: var(--bg-elevated);
@@ -539,6 +554,7 @@
   --accent: oklch(0.724 0.145 298.5);
   --accent-hover: oklch(0.67 0.14 298);
   --accent-subtle: oklch(0.724 0.145 298.5 / 0.15);
+  --accent-text: var(--accent);
   --on-accent: oklch(0.268 0.027 277.5);
 
   --text-primary: oklch(0.978 0.005 106.8);
@@ -581,6 +597,7 @@
   --accent: oklch(0.781 0.124 302.1);
   --accent-hover: oklch(0.73 0.12 302);
   --accent-subtle: oklch(0.781 0.124 302.1 / 0.15);
+  --accent-text: var(--accent);
   --on-accent: oklch(0.185 0.018 268);
 
   --text-primary: oklch(0.885 0.024 256.3);
@@ -623,6 +640,7 @@
   --accent: oklch(0.77 0.122 302);
   --accent-hover: oklch(0.72 0.118 302);
   --accent-subtle: oklch(0.77 0.122 302 / 0.15);
+  --accent-text: var(--accent);
   --on-accent: oklch(0.208 0.02 268);
 
   --text-primary: oklch(0.875 0.023 256);
@@ -665,6 +683,7 @@
   --accent: oklch(0.76 0.118 302);
   --accent-hover: oklch(0.71 0.114 302);
   --accent-subtle: oklch(0.76 0.118 302 / 0.15);
+  --accent-text: var(--accent);
   --on-accent: oklch(0.245 0.021 268);
 
   --text-primary: oklch(0.865 0.022 256);
@@ -707,6 +726,7 @@
   --accent: oklch(0.55 0.22 302);
   --accent-hover: oklch(0.48 0.21 302);
   --accent-subtle: oklch(0.55 0.22 302 / 0.15);
+  --accent-text: var(--accent);
   --on-accent: oklch(0.99 0 0);
 
   --text-primary: oklch(0.41 0.025 256);
@@ -979,13 +999,13 @@ body {
 }
 @media (hover: hover) {
   .view-tab:hover {
-    color: var(--accent);
+    color: var(--accent-text);
     background: var(--bg-hover);
   }
 }
 .view-tab.active {
   background: var(--bg-elevated);
-  color: var(--accent);
+  color: var(--accent-text);
   border-color: transparent;
   box-shadow: var(--shadow-md);
   font-weight: 600;
@@ -1016,7 +1036,7 @@ body {
     opacity: 1;
     background: transparent;
     transform: translateY(-0.125rem) scale(1.15);
-    color: var(--accent);
+    color: var(--accent-text);
   }
 }
 
@@ -1167,7 +1187,7 @@ body {
 }
 @media (hover: hover) {
   .search-close:hover {
-    color: var(--accent);
+    color: var(--accent-text);
     background: var(--bg-hover);
   }
 }
@@ -1253,7 +1273,7 @@ body {
 }
 @media (hover: hover) {
   .explorer-pill-btn:hover {
-    color: var(--accent);
+    color: var(--accent-text);
     background: var(--bg-hover);
   }
   .explorer-pill-btn:hover .icon-svg {
@@ -1263,7 +1283,7 @@ body {
 }
 .explorer-pill-btn.active {
   background: var(--bg-elevated);
-  color: var(--accent);
+  color: var(--accent-text);
   border-color: transparent;
   box-shadow: var(--shadow-sm);
   font-weight: 600;
@@ -1290,7 +1310,7 @@ body {
 @media (hover: hover) {
   .action-pill-btn:hover {
     transform: none; /* KEEP OUTER HOVER BOX STRICTLY FLUSH AND ALIGNED */
-    color: var(--accent);
+    color: var(--accent-text);
     background: var(--bg-hover);
     opacity: 1;
   }
@@ -1420,7 +1440,7 @@ body {
   margin-left: auto;
   display: inline-flex;
   align-items: center;
-  color: var(--accent);
+  color: var(--accent-text);
   flex-shrink: 0;
 }
 .pin-marker .icon-svg {
@@ -1490,7 +1510,7 @@ select:focus-visible,
 @media (hover: hover) {
   .context-menu-item:hover {
     background: var(--bg-hover);
-    color: var(--accent);
+    color: var(--accent-text);
   }
   .context-menu-item.danger:hover {
     background: var(--danger-subtle);
@@ -1549,7 +1569,7 @@ select:focus-visible,
 /* The control whose view is open keeps the accent on its glyph. */
 .server-panel .server-panel-controls .icon-btn[aria-pressed="true"] {
   opacity: 1;
-  color: var(--accent);
+  color: var(--accent-text);
 }
 /* The views below the head (log, off-site storage, restore) scroll inside the
    frozen panel. */
@@ -1596,7 +1616,7 @@ select:focus-visible,
   display: none;
 }
 .backup-result.ok {
-  color: var(--accent);
+  color: var(--accent-text);
 }
 .backup-result.error {
   color: var(--danger);
@@ -1666,7 +1686,7 @@ select:focus-visible,
    means available. Colour carries the state, the knob position carries it too —
    never colour alone (WCAG 1.4.1). */
 .context-menu-item .menu-toggle.on {
-  color: var(--accent);
+  color: var(--accent-text);
 }
 .context-menu-item .menu-toggle.off {
   color: var(--text-muted);
@@ -1715,7 +1735,7 @@ select:focus-visible,
   }
 }
 .trash-row.open {
-  color: var(--accent);
+  color: var(--accent-text);
 }
 .trash-row.drop-target {
   color: var(--text-primary);
@@ -1811,7 +1831,7 @@ select:focus-visible,
 }
 @media (hover: hover) {
   .footer-pref-btn:hover {
-    color: var(--accent);
+    color: var(--accent-text);
     background: var(--surface-hover);
   }
 }
@@ -1888,7 +1908,7 @@ select:focus-visible,
 @media (hover: hover) {
   .sync-status-badge:hover,
   .runtime-badge:hover {
-    color: var(--accent);
+    color: var(--accent-text);
     background: var(--surface-hover);
   }
 }
@@ -1898,7 +1918,7 @@ select:focus-visible,
   outline-offset: 0.125rem;
 }
 .sync-status-badge.saving {
-  color: var(--accent);
+  color: var(--accent-text);
   animation: pulse-sync 1.2s infinite var(--ease-standard);
 }
 .sync-status-badge.error,
@@ -1966,7 +1986,7 @@ select:focus-visible,
   .lock-action-btn:hover {
     transform: none;
     background: var(--bg-hover);
-    color: var(--accent);
+    color: var(--accent-text);
     border-color: var(--border-hover);
   }
   .import-action-btn:hover .icon-svg,
@@ -1978,13 +1998,13 @@ select:focus-visible,
 }
 .import-action-btn.drop-over {
   background: var(--bg-drop);
-  color: var(--accent);
+  color: var(--accent-text);
   border-style: dashed;
   border-color: var(--accent);
   box-shadow: 0 0 0 0.125rem var(--accent-subtle);
 }
 .import-action-btn.is-importing {
-  color: var(--accent);
+  color: var(--accent-text);
 }
 .import-action-btn.is-importing .icon-svg {
   animation: logo-breathe-glow 2s var(--ease-standard) infinite;
@@ -2182,7 +2202,7 @@ select:focus-visible,
 @media (hover: hover) {
   .conflict-bar-btn:hover {
     background: var(--bg-hover);
-    color: var(--accent);
+    color: var(--accent-text);
     border-color: var(--border-hover);
   }
 }
@@ -2261,7 +2281,7 @@ select:focus-visible,
 }
 
 .preview-content a {
-  color: var(--accent);
+  color: var(--accent-text);
   text-decoration: none;
 }
 @media (hover: hover) {
@@ -2399,7 +2419,7 @@ select:focus-visible,
   border-radius: var(--radius-round);
   border: var(--hairline) solid var(--border);
   background: var(--bg-base);
-  color: var(--accent);
+  color: var(--accent-text);
   cursor: pointer;
   display: flex;
   align-items: center;
@@ -2431,7 +2451,7 @@ select:focus-visible,
 }
 @media (hover: hover) {
   .toc-item:hover {
-    color: var(--accent);
+    color: var(--accent-text);
     background: var(--bg-hover);
   }
 }
@@ -2473,7 +2493,7 @@ select:focus-visible,
 .tag-chip {
   font-size: var(--text-xs);
   background: var(--accent-subtle);
-  color: var(--accent);
+  color: var(--accent-text);
   padding: var(--space-2xs) var(--space-sm);
   border-radius: var(--radius-xl);
   font-weight: 500;
@@ -2551,7 +2571,7 @@ select:focus-visible,
 
 .modal-icon {
   margin-bottom: var(--space-md);
-  color: var(--accent);
+  color: var(--accent-text);
   display: flex;
   justify-content: center;
 }
@@ -2815,7 +2835,7 @@ select:focus-visible,
   padding: var(--space-3xs) var(--space-sm);
   font-size: var(--text-xs);
   font-weight: 600;
-  color: var(--accent);
+  color: var(--accent-text);
   background: var(--bg-elevated);
   border-radius: var(--radius-pill);
 }
@@ -2868,7 +2888,7 @@ select:focus-visible,
 }
 @media (hover: hover) {
   .lock-reveal:hover {
-    color: var(--accent);
+    color: var(--accent-text);
   }
 }
 .lock-reveal svg {
@@ -2901,7 +2921,7 @@ select:focus-visible,
   transform: translateY(-50%);
   display: inline-flex;
   align-items: center;
-  color: var(--accent);
+  color: var(--accent-text);
   pointer-events: none;
 }
 .lock-caps-flag svg {
@@ -3088,7 +3108,7 @@ select:focus-visible,
 }
 @media (hover: hover) {
   .lock-more-toggle:hover {
-    color: var(--accent);
+    color: var(--accent-text);
   }
 }
 .lock-more-toggle .icon-svg {
@@ -3164,7 +3184,7 @@ select:focus-visible,
 }
 @media (hover: hover) {
   .lock-alt-btn:hover {
-    color: var(--accent);
+    color: var(--accent-text);
   }
 }
 
@@ -3190,14 +3210,14 @@ select:focus-visible,
 }
 @media (hover: hover) {
   .footer-github-link:hover {
-    color: var(--accent);
+    color: var(--accent-text);
     background: var(--surface-hover);
   }
 }
 /* Update available: awareness, not a rave — a faint slow breath (INC-45).
    Self-hosted means this can stay on screen for days; it must whisper. */
 .footer-github-link.update-available {
-  color: var(--accent);
+  color: var(--accent-text);
   animation: pulse-update 4s infinite var(--ease-standard);
 }
 @keyframes pulse-update {
@@ -3569,7 +3589,7 @@ select:focus-visible,
   }
   .row-more:active {
     background: var(--bg-active);
-    color: var(--accent);
+    color: var(--accent-text);
   }
   .trash-row {
     min-height: var(--tap-target);
@@ -3737,7 +3757,7 @@ select:focus-visible,
   .icon-btn:active {
     opacity: 1;
     transform: translateY(-0.125rem) scale(1.15);
-    color: var(--accent);
+    color: var(--accent-text);
   }
   /* As under a cursor, these buttons stay put and only their glyph grows
      (an action pill is also an .icon-btn, whose lift this cancels). */
@@ -3746,7 +3766,7 @@ select:focus-visible,
   }
   .explorer-pill-btn:not(.active):active,
   .action-pill-btn:active {
-    color: var(--accent);
+    color: var(--accent-text);
     background: var(--bg-hover);
     opacity: 1;
   }
@@ -3762,7 +3782,7 @@ select:focus-visible,
   .lock-action-btn:active {
     transform: none;
     background: var(--bg-hover);
-    color: var(--accent);
+    color: var(--accent-text);
     border-color: var(--border-hover);
   }
   .import-action-btn.is-error:active {
@@ -3780,7 +3800,7 @@ select:focus-visible,
   }
   /* The Notes button's own colour (PHONE AND TABLET) outranks .icon-btn's. */
   #btn-expand-left:active {
-    color: var(--accent);
+    color: var(--accent-text);
   }
   /* Everything else a cursor lights up (colour and fill, no motion) lights up
      the same under a finger, and the states that keep their look under a
@@ -3789,7 +3809,7 @@ select:focus-visible,
   .view-tab:not(.active):active,
   .search-close:active,
   .toc-item:active {
-    color: var(--accent);
+    color: var(--accent-text);
     background: var(--bg-hover);
   }
   .tree-folder-header:active,
@@ -3802,7 +3822,7 @@ select:focus-visible,
   }
   .context-menu-item:active {
     background: var(--bg-hover);
-    color: var(--accent);
+    color: var(--accent-text);
   }
   .context-menu-item.danger:active {
     background: var(--danger-subtle);
@@ -3819,7 +3839,7 @@ select:focus-visible,
   .footer-github-link:active,
   .sync-status-badge:not(.error):active,
   .runtime-badge:not(.error):active {
-    color: var(--accent);
+    color: var(--accent-text);
     background: var(--surface-hover);
   }
   .sync-status-badge.error:active,
@@ -3828,7 +3848,7 @@ select:focus-visible,
   }
   .conflict-bar-btn:active {
     background: var(--bg-hover);
-    color: var(--accent);
+    color: var(--accent-text);
     border-color: var(--border-hover);
   }
   .btn-tag-add:active {
@@ -3849,10 +3869,10 @@ select:focus-visible,
   .lock-reveal:active,
   .lock-more-toggle:active,
   .lock-alt-btn:active {
-    color: var(--accent);
+    color: var(--accent-text);
   }
   .preview-content .code-copy:not(.done):active {
-    color: var(--accent);
+    color: var(--accent-text);
     border-color: var(--accent);
   }
   .preview-content a:active {
@@ -3954,7 +3974,7 @@ select:focus-visible,
     font-size: var(--text-sm);
     line-height: 1.5;
     text-align: center;
-    color: var(--accent);
+    color: var(--accent-text);
     overflow-y: auto;
     cursor: pointer;
   }
@@ -4224,7 +4244,7 @@ select:focus-visible,
 /* Menus mark the current entry by colour, keeping each entry's own glyph. A tick
    replacing the glyph told you which one was chosen but hid WHAT it was. */
 .context-menu-item.active {
-  color: var(--accent);
+  color: var(--accent-text);
 }
 .context-menu-item .icon-svg {
   width: 0.875rem;
@@ -4264,7 +4284,7 @@ select:focus-visible,
     opacity: 1;
   }
   .preview-content .code-copy:hover {
-    color: var(--accent);
+    color: var(--accent-text);
     border-color: var(--accent);
   }
 }
@@ -4458,7 +4478,7 @@ body.focus-mode .app-container > .center-pane .docked-expand-btn {
   display: none;
 }
 #btn-focus.active {
-  color: var(--accent);
+  color: var(--accent-text);
   opacity: 1;
 }
 
