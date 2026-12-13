@@ -128,7 +128,7 @@ LucID combines zero-trust client cryptography with transport-layer security:
 - **Server panel and update check.** The cloud badge shows whether your last save landed and opens the server panel: the state of the off-site backup, the server's request log, and the controls for off-site storage and restore. The footer's GitHub glyph pulses when a newer release is out.
 - **Multi-format in-browser document import engine.** 100% client-side RAM parsing and Markdown conversion for 12 document formats (`.md`, `.txt`, `.markdown`, `.docx`, `.doc`, `.pptx`, `.pdf`, `.html`, `.htm`, `.xml`, `.csv`, `.json`) prior to zero-trust AES-256-GCM vault encryption. Word, PowerPoint, PDF and CSV are converted by anydoc (WebAssembly, fetched from your own host only the first time it is needed), with the CSV separator and text encoding detected from the file itself. HTML is stripped of everything that could load something before it becomes a note, so opening an imported page fetches nothing. A post-import summary on the import glyph shows every file's outcome and can file the whole batch into any folder, or a new one, in one click.
 - **Eight standalone OKLCH themes.** Dusk Ember (dark), Amber Hour (twilight), Warm Linen (light), Dracula, and four Catppuccin palette flavors (Latte, Frappé, Macchiato, Mocha) grouped in a flyout menu with theme-adaptive scrollbars.
-- **Eight locally-served font sets.** Geist + Geist Mono (default), IBM Plex Sans + IBM Plex Mono, Source Sans 3 + Source Code Pro, Inter + JetBrains Mono, Meslo / Inconsolata Terminal, Cascadia Code, Nunito, and Roboto Slab: 12 `@fontsource` packages served from host origin, zero external CDN requests.
+- **Fonts for the interface, for reading and for code.** The font menu has three choices. The interface: Geist by default, or IBM Plex Sans, Source Sans 3, Inter, Atkinson Hyperlegible Next, Nunito, Roboto Slab, Inconsolata or Cascadia Code. The note as you read it in the preview: IBM Plex Serif by default, or Source Serif 4, Literata, Lora, Atkinson Hyperlegible Next, or the interface font. The editor and code: Geist Mono by default, or IBM Plex Mono, Source Code Pro, JetBrains Mono, Atkinson Hyperlegible Mono, Cascadia Code or Inconsolata. The three defaults share one x-height, so they sit together at the same size, and a note reads in a column about 70 characters wide. All 18 `@fontsource` packages are served from your own host, with no external requests.
 - **Full-text decrypted search.** Typing searches note titles, tags, and decrypted note contents simultaneously, with a flat-list dedicated search view.
 - **Print & PDF export.** Integrated print button renders note preview into a clean, un-styled printable layout for native browser Save-as-PDF without app chrome.
 - **Markdown & batch ZIP export.** Single-note `.md` Markdown download and zero-dependency folder batch `.zip` export.
@@ -288,7 +288,7 @@ One line per API request on stdout (`docker logs lucid-app`): timestamp, method,
 
 ## Dependencies
 
-LucID deliberately runs on a very small dependency surface: two runtime packages on the server, and 18 vendored browser packages (6 runtime libraries and 12 font packages across 8 font sets). Everything else is written in-house.
+LucID deliberately runs on a very small dependency surface: two runtime packages on the server, and 24 vendored browser packages (6 runtime libraries and 18 font packages). Everything else is written in-house.
 
 **Policy: always prefer the latest version.** An out-of-date dependency is treated as a standing vulnerability. When a new version ships it is usually because a bug, an issue, or a security flaw was fixed, and staying behind means knowingly serving that flaw to users. Major versions are therefore not held back. If a major upgrade breaks the build, that breakage is caught by CI and fixed. A broken build is a problem for the maintainer. An outdated dependency is a problem for every user.
 
@@ -309,7 +309,7 @@ LucID deliberately runs on a very small dependency surface: two runtime packages
 | `@joplin/turndown-plugin-gfm` | Table, strikethrough and task-list rules for turndown |
 | `@firecrawl/anydoc-wasm` | Word (`.doc`, `.docx`), PowerPoint (`.pptx`), PDF and CSV to Markdown, in WebAssembly; loaded only when such a file is imported |
 | `@highlightjs/cdn-assets` | Syntax highlighting for code blocks and its themes |
-| `@fontsource/*` (12 packages) | The eight user-selectable UI/editor font sets, served from your origin |
+| `@fontsource/*` (18 packages) | The interface, reading and code fonts you choose from, served from your origin |
 
 **How the policy is enforced:**
 
@@ -544,7 +544,7 @@ Nothing needs configuring. The bundled Caddy passes the stream through as it is.
 ### Phase 1: Core E2EE stack and infrastructure (completed)
 
 - [x] Client-side AES-256-GCM end-to-end encryption.
-- [x] Full OKLCH tokenised design system with rem sizing, WCAG contrast compliance, and no `!important` hacks.
+- [x] Full OKLCH tokenised design system with rem sizing, WCAG AA text contrast in LucID's own themes (Dusk Ember, Warm Linen, Amber Hour), and no `!important` hacks.
 - [x] Idle auto-lock engine, soft timeout of off, 5, 15, or 30 minutes plus a 60-minute hard ceiling.
 - [x] Lock screen UX with show/hide passphrase reveal, live Caps Lock detection, and a vault-locked status cue.
 - [x] UI state persistence: tree open and collapse state saved across sessions, default top-bottom split view.
@@ -621,7 +621,7 @@ LucID is built on excellent open-source work:
 - [anydoc](https://github.com/firecrawl/anydoc) by [Firecrawl](https://github.com/firecrawl) for in-browser Word, PowerPoint, PDF and CSV conversion.
 - [highlight.js](https://github.com/highlightjs/highlight.js) for syntax highlighting.
 - [Blade Iconsax](https://github.com/saade/blade-iconsax) by [@saade](https://github.com/saade) for the Iconsax Linear vector UI icons.
-- [Fontsource](https://fontsource.org/) for the self-hostable packages of the eight font sets, and the designers of those typefaces.
+- [Fontsource](https://fontsource.org/) for the self-hostable packages of every font LucID offers, and the designers of those typefaces.
 - [Caddy](https://github.com/caddyserver/caddy) for zero-touch Let's Encrypt TLS provisioning.
 - [DDNS Updater](https://github.com/qdm12/ddns-updater) by [@qmcgaw](https://github.com/qmcgaw) for automated multi-provider dynamic DNS syncing.
 

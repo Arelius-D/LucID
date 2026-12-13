@@ -99,6 +99,10 @@ const ICONS = {
   smallcaps: `<svg class="icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M2.5 7V5.5C2.5 4.67 3.17 4 4 4H14.5C15.33 4 16 4.67 16 5.5V7M9.25 20V4.5M6.25 20H12.25M13.5 12V10.75C13.5 10.06 14.06 9.5 14.75 9.5H20.25C20.94 9.5 21.5 10.06 21.5 10.75V12M17.5 20V9.88M15.5 20H19.5"/></svg>`,
   link: `<svg class="icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M3.27 12A5.46 5.46 0 012 8.5C2 5.48 4.47 3 7.5 3h5C15.52 3 18 5.48 18 8.5S15.53 14 12.5 14H10"/><path d="M20.73 12A5.46 5.46 0 0122 15.5c0 3.02-2.47 5.5-5.5 5.5h-5C8.48 21 6 18.52 6 15.5S8.47 10 11.5 10H14"/></svg>`,
   code: `<svg class="icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M9 13c-.66.33-1.21.82-1.62 1.43-.23.35-.23.79 0 1.14.41.61.96 1.1 1.62 1.43M15.21 13c.66.33 1.21.82 1.62 1.43.23.35.23.79 0 1.14-.41.61-.96 1.1-1.62 1.43"/><path d="M9 22h6c5 0 7-2 7-7V9c0-5-2-7-7-7H9C4 2 2 4 2 9v6c0 5 2 7 7 7zM2.23 8.01L21.45 8"/></svg>`,
+  // The font menu's three roles (lin-monitor, lin-book-1, lin-command).
+  monitor: `<svg class="icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M6.44 2h11.11C21.11 2 22 2.89 22 6.44v6.33c0 3.56-.89 4.44-4.44 4.44H6.44C2.89 17.22 2 16.33 2 12.78V6.44C2 2.89 2.89 2 6.44 2zM12 17.22V22M2 13h20M7.5 22h9"/></svg>`,
+  book1: `<svg class="icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M22 16.74V4.67c0-1.2-.98-2.09-2.17-1.99h-.06c-2.1.18-5.29 1.25-7.07 2.37l-.17.11c-.29.18-.77.18-1.06 0l-.25-.15C9.44 3.9 6.26 2.84 4.16 2.67 2.97 2.57 2 3.47 2 4.66v12.08c0 .96.78 1.86 1.74 1.98l.29.04c2.17.29 5.52 1.39 7.44 2.44l.04.02c.27.15.7.15.96 0 1.92-1.06 5.28-2.17 7.46-2.46l.33-.04c.96-.12 1.74-1.02 1.74-1.98zM12 5.49v15M7.75 8.49H5.5M8.5 11.49h-3"/></svg>`,
+  command: `<svg class="icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M16 8H8v8h8V8zM5 22c1.65 0 3-1.35 3-3v-3H5c-1.65 0-3 1.35-3 3s1.35 3 3 3zM5 8h3V5c0-1.65-1.35-3-3-3S2 3.35 2 5s1.35 3 3 3zM16 8h3c1.65 0 3-1.35 3-3s-1.35-3-3-3-3 1.35-3 3v3zM19 22c1.65 0 3-1.35 3-3s-1.35-3-3-3h-3v3c0 1.65 1.35 3 3 3z"/></svg>`,
   documentCode: `<svg class="icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M21 7v10c0 3-1.5 5-5 5H8c-3.5 0-5-2-5-5V7c0-3 1.5-5 5-5h8c3.5 0 5 2 5 5z"/><path d="M14.5 4.5v2c0 1.1.9 2 2 2h2M10 13l-2 2 2 2M14 13l2 2-2 2"/></svg>`,
   quoteDownSquare: `<svg class="icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M9 22h6c5 0 7-2 7-7V9c0-5-2-7-7-7H9C4 2 2 4 2 9v6c0 5 2 7 7 7z"/><path d="M7.7 8.7a1.8 1.8 0 00-1.8 1.8v1.8h3.6V8.7H7.7zM6.8 12.3v1.8c0 1 .8 1.8 1.8 1.8M14.5 8.7a1.8 1.8 0 00-1.8 1.8v1.8h3.6V8.7h-1.8zM13.6 12.3v1.8c0 1 .8 1.8 1.8 1.8"/></svg>`,
   grid2: `<svg class="icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M9 22h6c5 0 7-2 7-7V9c0-5-2-7-7-7H9C4 2 2 4 2 9v6c0 5 2 7 7 7zM2 12h20M12 2v20"/></svg>`,
@@ -3266,8 +3270,10 @@ function showTreeContextMenu(x, y, items) {
     // Leading icon = an action's affordance; trailing icon = an outcome read
     // at the end of the line. Status rows use iconTrailing.
     let labelHtml;
-    if (asSheet) {
+    if (asSheet || (item.showNote && item.title)) {
       // A sheet has no hover, so a row's tooltip is written under its label.
+      // A desktop row writes it too when the note is the row's value (the
+      // font menu's current fonts), which a tooltip would hide.
       // Classes, not style= (the CSP refuses inline style attributes).
       const note = item.title
         ? `<small class="menu-note">${escapeHtml(item.title)}</small>`
@@ -4838,53 +4844,145 @@ function initThemePicker() {
   });
 }
 
-// ─── FONT SET PICKER ───────────────────────────────
-// Four locally-vendored sets; the choice is a UI preference exactly like the
-// theme: stored in localStorage, applied by swapping the two font tokens via
-// data-fontset. Browsers download only the active set's files, so the three
-// unchosen sets cost nothing at runtime.
-const FONT_SETS = [
-  { id: "geist", label: "Geist + Geist Mono" },
-  { id: "plex", label: "IBM Plex Sans + IBM Plex Mono" },
-  { id: "source", label: "Source Sans 3 + Source Code Pro" },
-  { id: "inter", label: "Inter + JetBrains Mono" },
-  { id: "terminal", label: "Meslo / Inconsolata Terminal" },
-  { id: "cascadia", label: "Cascadia Code" },
-  { id: "nunito", label: "Nunito (Soft Rounded)" },
-  { id: "slab", label: "Roboto Slab (Industrial)" },
+// ─── FONT PICKER: THREE ROLES ──────────────────────
+// Each role is its own choice, a UI preference exactly like the theme: stored
+// in localStorage, applied as an attribute that swaps the role's font token
+// (FONT ROLES in styles.css). The interface sets the sidebar, menus and labels;
+// reading, the note text and headings in the preview; code, the editor and code
+// blocks. The first of each list is the default: Geist, IBM Plex Serif and
+// Geist Mono share one x-height, so out of the box the three sit on one line.
+// Browsers download only the chosen fonts' files.
+const FONT_ROLES = [
+  {
+    role: "ui",
+    label: "Interface",
+    attr: "data-font-ui",
+    key: "lucid-font-ui",
+    icon: ICONS.monitor,
+    fonts: [
+      { id: "geist", label: "Geist" },
+      { id: "plex", label: "IBM Plex Sans" },
+      { id: "source", label: "Source Sans 3" },
+      { id: "inter", label: "Inter" },
+      { id: "atkinson", label: "Atkinson Hyperlegible Next" },
+      { id: "nunito", label: "Nunito" },
+      { id: "slab", label: "Roboto Slab" },
+      { id: "inconsolata", label: "Inconsolata" },
+      { id: "cascadia", label: "Cascadia Code" },
+    ],
+  },
+  {
+    role: "reading",
+    label: "Reading",
+    attr: "data-font-reading",
+    key: "lucid-font-reading",
+    icon: ICONS.book1,
+    fonts: [
+      { id: "plex-serif", label: "IBM Plex Serif" },
+      { id: "source-serif", label: "Source Serif 4" },
+      { id: "literata", label: "Literata" },
+      { id: "lora", label: "Lora" },
+      { id: "atkinson", label: "Atkinson Hyperlegible Next" },
+      { id: "interface", label: "Same as interface" },
+    ],
+  },
+  {
+    role: "code",
+    label: "Code",
+    attr: "data-font-code",
+    key: "lucid-font-code",
+    icon: ICONS.command,
+    fonts: [
+      { id: "geist-mono", label: "Geist Mono" },
+      { id: "plex-mono", label: "IBM Plex Mono" },
+      { id: "source-code", label: "Source Code Pro" },
+      { id: "jetbrains", label: "JetBrains Mono" },
+      { id: "atkinson-mono", label: "Atkinson Hyperlegible Mono" },
+      { id: "cascadia", label: "Cascadia Code" },
+      { id: "inconsolata", label: "Inconsolata" },
+    ],
+  },
 ];
-const DEFAULT_FONT_SET = "geist";
 
-function applyFontSet(id) {
-  if (!FONT_SETS.some((s) => s.id === id)) id = DEFAULT_FONT_SET;
-  document.documentElement.setAttribute("data-fontset", id);
-  document.body.setAttribute("data-fontset", id);
-  localStorage.setItem("lucid-fontset", id);
+// Before 3.3.0 one choice set two fonts (lucid-fontset). Its interface and
+// code fonts carry over once, so nobody's fonts change on update beyond the
+// new reading font.
+const LEGACY_FONT_SETS = {
+  geist: ["geist", "geist-mono"],
+  plex: ["plex", "plex-mono"],
+  source: ["source", "source-code"],
+  inter: ["inter", "jetbrains"],
+  terminal: ["inconsolata", "inconsolata"],
+  cascadia: ["cascadia", "cascadia"],
+  nunito: ["nunito", "jetbrains"],
+  slab: ["slab", "source-code"],
+};
+
+function migrateLegacyFontSet() {
+  const legacy = LEGACY_FONT_SETS[localStorage.getItem("lucid-fontset")];
+  if (legacy) {
+    if (!localStorage.getItem("lucid-font-ui"))
+      localStorage.setItem("lucid-font-ui", legacy[0]);
+    if (!localStorage.getItem("lucid-font-code"))
+      localStorage.setItem("lucid-font-code", legacy[1]);
+  }
+  localStorage.removeItem("lucid-fontset");
+}
+
+function currentFont(role) {
+  const stored = localStorage.getItem(role.key);
+  return role.fonts.some((f) => f.id === stored) ? stored : role.fonts[0].id;
+}
+
+function applyFont(role, id) {
+  if (!role.fonts.some((f) => f.id === id)) id = role.fonts[0].id;
+  document.documentElement.setAttribute(role.attr, id);
+  document.body.setAttribute(role.attr, id);
+  localStorage.setItem(role.key, id);
 }
 
 function initFontPicker() {
-  applyFontSet(localStorage.getItem("lucid-fontset") || DEFAULT_FONT_SET);
+  migrateLegacyFontSet();
+  FONT_ROLES.forEach((role) => applyFont(role, currentFont(role)));
   const btn = document.getElementById("btn-fontset");
   if (!btn) return;
   btn.addEventListener("click", (e) => {
     e.stopPropagation();
-    const current = localStorage.getItem("lucid-fontset") || DEFAULT_FONT_SET;
     const rect = btn.getBoundingClientRect();
-    const items = FONT_SETS.map((s) => ({
-      label: s.label,
-      active: s.id === current,
-      icon:
-        s.id === current ? ICONS.text : '<span class="menu-icon-blank"></span>',
-      action: () => applyFontSet(s.id),
-    }));
+    nextMenuTitle = "Fonts";
+    // One row per role, its fonts a second list (beside it on a desktop,
+    // unfolding under it on a touch screen), as the theme menu's Catppuccin
+    // flavours. The chosen font carries the font button's T; the others keep
+    // its room, so the names line up. The row's note names the role's current
+    // font, on a desktop too, and the first font of each list, the default,
+    // says so.
+    const items = FONT_ROLES.map((role) => {
+      const current = currentFont(role);
+      return {
+        label: role.label,
+        title: role.fonts.find((f) => f.id === current).label,
+        showNote: true,
+        icon: role.icon,
+        submenuItems: role.fonts.map((f, i) => ({
+          label: i === 0 ? `${f.label} (Default)` : f.label,
+          active: f.id === current,
+          icon:
+            f.id === current
+              ? ICONS.text
+              : '<span class="menu-icon-blank"></span>',
+          action: () => applyFont(role, f.id),
+        })),
+      };
+    });
     showTreeContextMenu(rect.left, rect.top, items);
   });
 }
 
 // ─── FONT SIZE PICKER (lin-computing diagonal stepper) ──────
+// Default is 16px (1rem), the size body text is read at most comfortably.
 const FONT_SIZE_PRESETS = [
   { id: "sm", scale: "0.8125rem", label: "Compact (0.8125rem)" },
-  { id: "base", scale: "0.9375rem", label: "Default (0.9375rem)" },
+  { id: "base", scale: "1rem", label: "Default (1rem)" },
   { id: "lg", scale: "1.125rem", label: "Large (1.125rem)" },
   { id: "xl", scale: "1.3125rem", label: "Extra Large (1.3125rem)" },
 ];

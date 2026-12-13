@@ -10,8 +10,16 @@ The format is based on Keep a Changelog, and this project adheres to Semantic Ve
 
 ### Added
 
+- **Fonts for the interface, for reading and for code**: the font menu now holds three choices instead of one: Interface (sidebar, menus, buttons), Reading (the note as you read it in the preview) and Code (the editor, code spans and code blocks). Each row has its own glyph and shows the font it uses, and each list names its default; on a desktop a list opens beside the menu, on a phone it unfolds in place, like the Catppuccin themes. A note now reads in IBM Plex Serif by default, in a column about 70 characters wide, while the interface stays Geist and code Geist Mono; the three share one x-height, so they sit together at the same size. New: five reading fonts (IBM Plex Serif, Source Serif 4, Literata, Lora, Atkinson Hyperlegible Next, each with real italics), Atkinson Hyperlegible Next for the interface and Atkinson Hyperlegible Mono for code, both drawn for low vision. "Same as interface" under Reading keeps the one-font look. A font set chosen before carries over as its interface and code fonts. Every font is served from your own host.
+
+### Changed
+
+- **Note text starts at 16px**: the default note text size is 1rem (16px) instead of 15px, the size body text is read at on the web. Compact, Large and Extra Large are unchanged.
+
 ### Fixed
 
+- **Fields are easy to find in Dusk Ember, Warm Linen and Amber Hour**: the outline of a text field (the passphrase, dialogs, the off-site storage form) read at 1.2–1.5:1 against what is around it, and the box of an open task in a note at 1.6–2.0:1, so on a dim screen a field was hard to find. Both now read at 3.1:1 or more on the page, on panels and in menus. Dividers between panels stay as faint as before, and Dracula and Catppuccin keep their own look.
+- **The font menu named a font LucID never shipped**: its "Meslo / Inconsolata Terminal" choice was always Inconsolata. It is now listed as Inconsolata, for the interface and for code.
 - **Amber Hour is readable everywhere**: error messages read at 1.9–2.6:1 against their background, and muted and gold text fell short too, most of all in menus. Panels and menus now sit a step darker than the page instead of lighter, and the error, muted and gold text colours are lighter, so every text colour reads at 4.6:1 or more on every surface while the three levels of text stay apart. Error text is a light coral with a dark label on error buttons, as in Dusk Ember.
 - **Warm Linen links and gold text are readable**: links in notes and gold labels read at 2.9–3.1:1. They now use a darker shade of the theme's gold, 5.0–5.4:1 on every surface; buttons and other gold fills keep their colour, a touch deeper so focus rings and selected states reach 3:1.
 

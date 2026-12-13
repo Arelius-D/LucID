@@ -4,9 +4,10 @@
    ═══════════════════════════════════════════════════ */
 
 /* ═══════════════════════════════════════════════════
-   FONTS — four locally-vendored sets (latin, woff2), synced from @fontsource
-   packages by scripts/vendor.js. Only the active set's files are downloaded
-   by the browser; declaring all four costs nothing at runtime.
+   FONTS — every family behind the three font roles (interface, reading, code;
+   FONT ROLES below), locally vendored (latin, woff2) from @fontsource packages
+   by scripts/vendor.js. The browser downloads only the files the chosen fonts
+   use; declaring the rest costs nothing at runtime.
    ═══════════════════════════════════════════════════ */
 @font-face {
   font-family: "Geist";
@@ -312,6 +313,197 @@
   src: url("vendor/fonts/roboto-slab/roboto-slab-latin-700-normal.woff2")
     format("woff2");
 }
+/* Reading fonts: 400 and 700 with their italics, for note text and headings. */
+@font-face {
+  font-family: "IBM Plex Serif";
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url("vendor/fonts/ibm-plex-serif/ibm-plex-serif-latin-400-normal.woff2")
+    format("woff2");
+}
+@font-face {
+  font-family: "IBM Plex Serif";
+  font-style: italic;
+  font-weight: 400;
+  font-display: swap;
+  src: url("vendor/fonts/ibm-plex-serif/ibm-plex-serif-latin-400-italic.woff2")
+    format("woff2");
+}
+@font-face {
+  font-family: "IBM Plex Serif";
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url("vendor/fonts/ibm-plex-serif/ibm-plex-serif-latin-700-normal.woff2")
+    format("woff2");
+}
+@font-face {
+  font-family: "IBM Plex Serif";
+  font-style: italic;
+  font-weight: 700;
+  font-display: swap;
+  src: url("vendor/fonts/ibm-plex-serif/ibm-plex-serif-latin-700-italic.woff2")
+    format("woff2");
+}
+@font-face {
+  font-family: "Source Serif 4";
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url("vendor/fonts/source-serif-4/source-serif-4-latin-400-normal.woff2")
+    format("woff2");
+}
+@font-face {
+  font-family: "Source Serif 4";
+  font-style: italic;
+  font-weight: 400;
+  font-display: swap;
+  src: url("vendor/fonts/source-serif-4/source-serif-4-latin-400-italic.woff2")
+    format("woff2");
+}
+@font-face {
+  font-family: "Source Serif 4";
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url("vendor/fonts/source-serif-4/source-serif-4-latin-700-normal.woff2")
+    format("woff2");
+}
+@font-face {
+  font-family: "Source Serif 4";
+  font-style: italic;
+  font-weight: 700;
+  font-display: swap;
+  src: url("vendor/fonts/source-serif-4/source-serif-4-latin-700-italic.woff2")
+    format("woff2");
+}
+@font-face {
+  font-family: "Literata";
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url("vendor/fonts/literata/literata-latin-400-normal.woff2")
+    format("woff2");
+}
+@font-face {
+  font-family: "Literata";
+  font-style: italic;
+  font-weight: 400;
+  font-display: swap;
+  src: url("vendor/fonts/literata/literata-latin-400-italic.woff2")
+    format("woff2");
+}
+@font-face {
+  font-family: "Literata";
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url("vendor/fonts/literata/literata-latin-700-normal.woff2")
+    format("woff2");
+}
+@font-face {
+  font-family: "Literata";
+  font-style: italic;
+  font-weight: 700;
+  font-display: swap;
+  src: url("vendor/fonts/literata/literata-latin-700-italic.woff2")
+    format("woff2");
+}
+@font-face {
+  font-family: "Lora";
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url("vendor/fonts/lora/lora-latin-400-normal.woff2") format("woff2");
+}
+@font-face {
+  font-family: "Lora";
+  font-style: italic;
+  font-weight: 400;
+  font-display: swap;
+  src: url("vendor/fonts/lora/lora-latin-400-italic.woff2") format("woff2");
+}
+@font-face {
+  font-family: "Lora";
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url("vendor/fonts/lora/lora-latin-700-normal.woff2") format("woff2");
+}
+@font-face {
+  font-family: "Lora";
+  font-style: italic;
+  font-weight: 700;
+  font-display: swap;
+  src: url("vendor/fonts/lora/lora-latin-700-italic.woff2") format("woff2");
+}
+/* Atkinson Hyperlegible Next serves the interface and reading roles, so it
+   carries the interface weights and the reading italics. */
+@font-face {
+  font-family: "Atkinson Hyperlegible Next";
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url("vendor/fonts/atkinson-hyperlegible-next/atkinson-hyperlegible-next-latin-400-normal.woff2")
+    format("woff2");
+}
+@font-face {
+  font-family: "Atkinson Hyperlegible Next";
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+  src: url("vendor/fonts/atkinson-hyperlegible-next/atkinson-hyperlegible-next-latin-500-normal.woff2")
+    format("woff2");
+}
+@font-face {
+  font-family: "Atkinson Hyperlegible Next";
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: url("vendor/fonts/atkinson-hyperlegible-next/atkinson-hyperlegible-next-latin-600-normal.woff2")
+    format("woff2");
+}
+@font-face {
+  font-family: "Atkinson Hyperlegible Next";
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url("vendor/fonts/atkinson-hyperlegible-next/atkinson-hyperlegible-next-latin-700-normal.woff2")
+    format("woff2");
+}
+@font-face {
+  font-family: "Atkinson Hyperlegible Next";
+  font-style: italic;
+  font-weight: 400;
+  font-display: swap;
+  src: url("vendor/fonts/atkinson-hyperlegible-next/atkinson-hyperlegible-next-latin-400-italic.woff2")
+    format("woff2");
+}
+@font-face {
+  font-family: "Atkinson Hyperlegible Next";
+  font-style: italic;
+  font-weight: 700;
+  font-display: swap;
+  src: url("vendor/fonts/atkinson-hyperlegible-next/atkinson-hyperlegible-next-latin-700-italic.woff2")
+    format("woff2");
+}
+@font-face {
+  font-family: "Atkinson Hyperlegible Mono";
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url("vendor/fonts/atkinson-hyperlegible-mono/atkinson-hyperlegible-mono-latin-400-normal.woff2")
+    format("woff2");
+}
+@font-face {
+  font-family: "Atkinson Hyperlegible Mono";
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+  src: url("vendor/fonts/atkinson-hyperlegible-mono/atkinson-hyperlegible-mono-latin-500-normal.woff2")
+    format("woff2");
+}
 
 /* ═══════════════════════════════════════════════════
    DESIGN TOKENS — single source of truth
@@ -359,8 +551,8 @@
      which leaves the fades and drops every movement (ENTRANCES AND EXITS). */
   --motion-shift: 1;
 
-  /* Typography — the sans/mono tokens are assigned per font set in the
-     FONT SETS block after the theme scopes (user-selectable, Geist default) */
+  /* Typography — the font tokens (--font-sans, --font-reading, --font-mono)
+     are assigned per role in the FONT ROLES block after the theme scopes */
 
   /* Type scale (rem) */
   --text-2xs: 0.6875rem; /* 11px — count badges only */
@@ -414,6 +606,10 @@
 
   --border: oklch(0.967 0.006 264 / 0.1);
   --border-hover: oklch(0.967 0.006 264 / 0.2);
+  /* A field's outline is the only thing that shows where it is, so it reads at
+     3:1 on page, panels and menus (WCAG 1.4.11); dividers stay faint. */
+  --border-field: oklch(0.967 0.006 264 / 0.39);
+  --border-checkbox: var(--border-field);
   --shadow: 0 0.25rem 1rem oklch(0 0 0 / 0.35);
   --shadow-sm: 0 0.0625rem 0.1875rem oklch(0 0 0 / 0.25);
   --shadow-md: 0 0.125rem 0.5rem oklch(0 0 0 / 0.28);
@@ -468,6 +664,8 @@
 
   --border: oklch(0.267 0.019 84.5 / 0.12);
   --border-hover: oklch(0.267 0.019 84.5 / 0.24);
+  --border-field: oklch(0.267 0.019 84.5 / 0.52);
+  --border-checkbox: var(--border-field);
   --shadow: 0 0.125rem 0.5rem oklch(0 0 0 / 0.06);
   --shadow-sm: 0 0.0625rem 0.1875rem oklch(0 0 0 / 0.08);
   --shadow-md: 0 0.125rem 0.5rem oklch(0 0 0 / 0.1);
@@ -518,6 +716,8 @@
 
   --border: oklch(0.955 0.008 85 / 0.14);
   --border-hover: oklch(0.955 0.008 85 / 0.26);
+  --border-field: oklch(0.955 0.008 85 / 0.46);
+  --border-checkbox: var(--border-field);
   --shadow: 0 0.25rem 1rem oklch(0 0 0 / 0.22);
   --shadow-sm: 0 0.0625rem 0.1875rem oklch(0 0 0 / 0.16);
   --shadow-md: 0 0.125rem 0.5rem oklch(0 0 0 / 0.18);
@@ -563,6 +763,9 @@
 
   --border: oklch(0.978 0.005 106.8 / 0.12);
   --border-hover: oklch(0.978 0.005 106.8 / 0.24);
+  /* Another author's palette: fields and checkboxes keep the borders they had. */
+  --border-field: var(--border);
+  --border-checkbox: var(--border-hover);
   --shadow: 0 0.25rem 1rem oklch(0 0 0 / 0.35);
   --shadow-sm: 0 0.0625rem 0.1875rem oklch(0 0 0 / 0.25);
   --shadow-md: 0 0.125rem 0.5rem oklch(0 0 0 / 0.28);
@@ -606,6 +809,8 @@
 
   --border: oklch(0.885 0.024 256.3 / 0.12);
   --border-hover: oklch(0.885 0.024 256.3 / 0.24);
+  --border-field: var(--border);
+  --border-checkbox: var(--border-hover);
   --shadow: 0 0.25rem 1rem oklch(0 0 0 / 0.35);
   --shadow-sm: 0 0.0625rem 0.1875rem oklch(0 0 0 / 0.25);
   --shadow-md: 0 0.125rem 0.5rem oklch(0 0 0 / 0.28);
@@ -649,6 +854,8 @@
 
   --border: oklch(0.875 0.023 256 / 0.12);
   --border-hover: oklch(0.875 0.023 256 / 0.24);
+  --border-field: var(--border);
+  --border-checkbox: var(--border-hover);
   --shadow: 0 0.25rem 1rem oklch(0 0 0 / 0.35);
   --shadow-sm: 0 0.0625rem 0.1875rem oklch(0 0 0 / 0.25);
   --shadow-md: 0 0.125rem 0.5rem oklch(0 0 0 / 0.28);
@@ -692,6 +899,8 @@
 
   --border: oklch(0.865 0.022 256 / 0.12);
   --border-hover: oklch(0.865 0.022 256 / 0.24);
+  --border-field: var(--border);
+  --border-checkbox: var(--border-hover);
   --shadow: 0 0.25rem 1rem oklch(0 0 0 / 0.35);
   --shadow-sm: 0 0.0625rem 0.1875rem oklch(0 0 0 / 0.25);
   --shadow-md: 0 0.125rem 0.5rem oklch(0 0 0 / 0.28);
@@ -735,6 +944,8 @@
 
   --border: oklch(0.41 0.025 256 / 0.12);
   --border-hover: oklch(0.41 0.025 256 / 0.24);
+  --border-field: var(--border);
+  --border-checkbox: var(--border-hover);
   --shadow: 0 0.125rem 0.5rem oklch(0 0 0 / 0.06);
   --shadow-sm: 0 0.0625rem 0.1875rem oklch(0 0 0 / 0.08);
   --shadow-md: 0 0.125rem 0.5rem oklch(0 0 0 / 0.1);
@@ -753,41 +964,83 @@
   --scrollbar-thumb: var(--bg-elevated);
 }
 
-/* ─── FONT SETS — user-selectable, mirrors the theme mechanism ───
-   The picker in the sidebar footer sets data-fontset; each set assigns the
-   two font tokens. Geist is the out-of-the-box default (:root). */
+/* ─── FONT ROLES — user-selectable, mirrors the theme mechanism ───
+   Three roles, each its own choice in the footer's font menu (app.js
+   FONT_ROLES): the interface (--font-sans: sidebar, menus, labels), reading
+   (--font-reading: note text and headings in the preview) and code
+   (--font-mono: the editor, code blocks). Defaults (:root) are Geist, IBM Plex
+   Serif and Geist Mono, which share one x-height (0.531em), so the three sit
+   on one line. */
 :root,
-[data-fontset="geist"] {
+[data-font-ui="geist"] {
   --font-sans: "Geist", system-ui, -apple-system, sans-serif;
+}
+[data-font-ui="plex"] {
+  --font-sans: "IBM Plex Sans", system-ui, -apple-system, sans-serif;
+}
+[data-font-ui="source"] {
+  --font-sans: "Source Sans 3", system-ui, -apple-system, sans-serif;
+}
+[data-font-ui="inter"] {
+  --font-sans: "Inter", system-ui, -apple-system, sans-serif;
+}
+[data-font-ui="atkinson"] {
+  --font-sans: "Atkinson Hyperlegible Next", system-ui, -apple-system, sans-serif;
+}
+[data-font-ui="nunito"] {
+  --font-sans: "Nunito", system-ui, -apple-system, sans-serif;
+}
+[data-font-ui="slab"] {
+  --font-sans: "Roboto Slab", Georgia, serif;
+}
+[data-font-ui="inconsolata"] {
+  --font-sans: "Inconsolata", ui-monospace, monospace;
+}
+[data-font-ui="cascadia"] {
+  --font-sans: "Cascadia Code", ui-monospace, monospace;
+}
+
+:root,
+[data-font-reading="plex-serif"] {
+  --font-reading: "IBM Plex Serif", Georgia, serif;
+}
+[data-font-reading="source-serif"] {
+  --font-reading: "Source Serif 4", Georgia, serif;
+}
+[data-font-reading="literata"] {
+  --font-reading: "Literata", Georgia, serif;
+}
+[data-font-reading="lora"] {
+  --font-reading: "Lora", Georgia, serif;
+}
+[data-font-reading="atkinson"] {
+  --font-reading: "Atkinson Hyperlegible Next", system-ui, sans-serif;
+}
+[data-font-reading="interface"] {
+  --font-reading: var(--font-sans);
+}
+
+:root,
+[data-font-code="geist-mono"] {
   --font-mono: "Geist Mono", ui-monospace, monospace;
 }
-[data-fontset="plex"] {
-  --font-sans: "IBM Plex Sans", system-ui, -apple-system, sans-serif;
+[data-font-code="plex-mono"] {
   --font-mono: "IBM Plex Mono", ui-monospace, monospace;
 }
-[data-fontset="source"] {
-  --font-sans: "Source Sans 3", system-ui, -apple-system, sans-serif;
+[data-font-code="source-code"] {
   --font-mono: "Source Code Pro", ui-monospace, monospace;
 }
-[data-fontset="inter"] {
-  --font-sans: "Inter", system-ui, -apple-system, sans-serif;
+[data-font-code="jetbrains"] {
   --font-mono: "JetBrains Mono", ui-monospace, monospace;
 }
-[data-fontset="terminal"] {
-  --font-sans: "Inconsolata", ui-monospace, monospace;
-  --font-mono: "Inconsolata", ui-monospace, monospace;
+[data-font-code="atkinson-mono"] {
+  --font-mono: "Atkinson Hyperlegible Mono", ui-monospace, monospace;
 }
-[data-fontset="cascadia"] {
-  --font-sans: "Cascadia Code", ui-monospace, monospace;
+[data-font-code="cascadia"] {
   --font-mono: "Cascadia Code", ui-monospace, monospace;
 }
-[data-fontset="nunito"] {
-  --font-sans: "Nunito", system-ui, -apple-system, sans-serif;
-  --font-mono: "JetBrains Mono", ui-monospace, monospace;
-}
-[data-fontset="slab"] {
-  --font-sans: "Roboto Slab", Georgia, serif;
-  --font-mono: "Source Code Pro", ui-monospace, monospace;
+[data-font-code="inconsolata"] {
+  --font-mono: "Inconsolata", ui-monospace, monospace;
 }
 
 /* ─── RESETS & BASE ────────────────────────────── */
@@ -2212,7 +2465,12 @@ select:focus-visible,
   width: 100%;
   height: 100%;
   padding: var(--space-xl) var(--space-2xl);
+  /* A reading column of about 70 characters, centred: longer lines are hard
+     to follow back to their start. The pane itself stays full width, so its
+     scrollbar keeps to the edge; a narrower pane just keeps its padding. */
+  padding-inline: max(var(--space-2xl), calc((100% - 70ch) / 2));
   overflow-y: auto;
+  font-family: var(--font-reading);
   font-size: var(--editor-font-size, var(--text-base));
   line-height: 1.6;
   color: var(--text-primary);
@@ -2336,7 +2594,7 @@ select:focus-visible,
   height: 0.875rem;
   margin-right: var(--space-xs);
   vertical-align: text-top;
-  border: var(--hairline) solid var(--border-hover);
+  border: var(--hairline) solid var(--border-checkbox);
   border-radius: var(--radius-sm);
   background: var(--bg-input);
 }
@@ -2600,7 +2858,7 @@ select:focus-visible,
   font-size: var(--text-base);
   background: var(--bg-base);
   color: var(--text-primary);
-  border: var(--hairline) solid var(--border);
+  border: var(--hairline) solid var(--border-field);
   border-radius: var(--radius-sm);
   outline: none;
   margin-bottom: var(--space-lg);
@@ -2816,7 +3074,7 @@ select:focus-visible,
   font-family: var(--font-mono);
   background: var(--bg-input);
   color: var(--text-primary);
-  border: var(--hairline) solid var(--border);
+  border: var(--hairline) solid var(--border-field);
   border-radius: var(--radius-md);
   outline: none;
   text-align: center;
@@ -4077,13 +4335,14 @@ select:focus-visible,
   flex-shrink: 0;
 }
 /* An entry's words take the row's free room, so a trailing glyph sits at the far
-   end; what its tooltip says is written under them. */
-.as-sheet .menu-label {
+   end; what its tooltip says is written under them. Every row of a sheet, and
+   on a desktop the rows whose note is their value (the font menu). */
+.menu-label {
   flex: 1;
   min-width: 0;
   text-align: left;
 }
-.as-sheet .menu-note {
+.menu-note {
   display: block;
   font-size: var(--text-xs);
 }
