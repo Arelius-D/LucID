@@ -1444,6 +1444,7 @@ app.get('/api/backup/states', async (req, res) => {
       writtenAt: new Date(t).toISOString(),
       source: m.source || null,
       restoredFrom: m.restoredFrom || null,
+      fromFile: m.from === 'file',
       unclaimed: unclaimed(m, held),
       notes: count('notes'),
       folders: count('folders'),
@@ -1529,6 +1530,68 @@ app.post('/api/backup/restore', sameOriginOnly, oneBackupChange(async (req, res)
   } finally {
     scheduleOffsite(0);
   }
+}));
+
+// The whole vault as one file, for its owner: exactly what data/store.json holds,
+// so any LucID opens it with the same passphrase (Restore from a file, or copied
+// into a data directory by hand). Ciphertext, ids and timestamps, plus the key
+// metadata and write check that make it the same vault again.
+app.get('/api/backup/export', (req, res) => {
+  if (!vaultOwner(req, res)) return;
+  let vault;
+  try {
+    vault = readData();
+  } catch (err) {
+    return res.status(409).json({ error: 'STORE_CORRUPT', message: 'The vault file is unreadable, so there is nothing to download' });
+  }
+  if (!vault.authVerifier) {
+    return res.status(409).json({ error: 'NOT_INITIALIZED', message: 'Not set up yet: there is no vault to download' });
+  }
+  res.set('Content-Disposition', `attachment; filename="lucid-${new Date().toISOString().slice(0, 10)}.lucid"`);
+  res.type('application/json').send(JSON.stringify(vault, null, 2));
+});
+
+// What a vault file must hold to be one: the key metadata a passphrase is checked
+// against, and the record lists. Kept whole as written, like a restored state.
+function vaultFromFile(v) {
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return null;
+  if (!v.kdf || typeof v.kdf !== 'object' || typeof v.kdf.salt !== 'string' || !v.kdf.salt) return null;
+  if (typeof v.authVerifier !== 'string' || !v.authVerifier) return null;
+  if (!Array.isArray(v.folders) || !v.folders.every(wellFormed)) return null;
+  if (!Array.isArray(v.notes) || !v.notes.every(wellFormed)) return null;
+  if (v.tags !== undefined && (!Array.isArray(v.tags) || !v.tags.every(t => typeof t === 'string'))) return null;
+  return v;
+}
+
+// A vault file brought back: the vault it holds becomes this server's vault. The
+// vault in place now is recorded first, so this can be undone like any restore,
+// and every open tab receives the change (a tab holding a different vault is
+// never merged into: it stops and asks to lock and unlock).
+app.post('/api/backup/import', sameOriginOnly, oneBackupChange(async (req, res) => {
+  const vault = vaultFromFile(req.body);
+  if (!vault) return res.status(400).json({ error: 'NOT_A_VAULT', message: 'Not a LucID vault file' });
+  await waitForOffsiteIdle();
+  const live = readLiveForRestore();
+  const liveHash = live ? vaultHash(live) : null;
+  try {
+    if (BACKUP_DIR && live && live.authVerifier) syncHistory(live, liveHash);
+    writeData(vault);
+  } catch (err) {
+    scheduleOffsite(0);
+    return res.status(409).json({ error: 'RESTORE_FAILED', message: `${err.message.replace(/\.?$/, '.')} Nothing was changed.` });
+  }
+  let entry = null;
+  if (BACKUP_DIR) {
+    try {
+      entry = commitVault(vault, 'import', new Date(), { from: 'file' });
+    } catch (err) {
+      console.error('Vault history failed:', err.message);
+    }
+  }
+  if (live) broadcastChange(live, liveHash, vault, vaultHash(vault), entry ? entry.rev : null);
+  logEvent(`restored the vault from a file${entry ? `, recorded as revision ${entry.rev}` : ''}`);
+  scheduleOffsite(0);
+  res.json({ ok: true, recordedAs: entry ? entry.rev : null });
 }));
 
 app.get('/api/store', (req, res) => {

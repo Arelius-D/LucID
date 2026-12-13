@@ -10,6 +10,8 @@ The format is based on Keep a Changelog, and this project adheres to Semantic Ve
 
 ### Added
 
+- **Vault file**: the server panel's restore page downloads the whole encrypted vault as one `.lucid` file and restores one, and a new or emptied server restores one from its first screen (the file glyph at the top of **Restore from a backup instead**). The file is the vault exactly as the server stores it and opens with its own passphrase. Restoring records the vault it replaces first, so it can be undone; a file holding a different vault locks the tab and asks for that vault's passphrase. Restore lists name a state that came from a file. On the first screen's storage form, the region and folder line now sits on top, with the file glyph at its right.
+
 ### Fixed
 
 - **Restore when the vault file is gone**: the lock screen's **Restore from a backup instead** looked only in a bucket. A vault whose `data/store.json` was lost while its history in `data/backups/` survived could come back only from the command line, and on a server without off-site storage the screen offered nothing at all. The restore view now lists this server's own history first, under "This server"; the storage glyph above the list leads to a bucket as before.

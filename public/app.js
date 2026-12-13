@@ -81,6 +81,10 @@ const ICONS = {
   // corner opened for its arrows.
   driver2: `<svg class="icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M6 6.25v2M10 6.25v2M9 22h6c5 0 7-2 7-7V9c0-5-2-7-7-7H9C4 2 2 4 2 9v6c0 5 2 7 7 7zM6 16v2M10 16v2M14 7.25h4M14 17h4M2 12h20"/></svg>`,
   driverRefresh: `<svg class="icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M6 6.25v2M22 12V9c0-5-2-7-7-7H9C4 2 2 4 2 9v6c0 5 2 7 7 7h3M10 6.25v2M6 16v2M10 16v2M14 7.25h4M2 12h20"/><path d="M21.56 20.33a3.24 3.24 0 01-2.81 1.62c-1.79 0-2.89-1.8-2.89-1.8m.07-3.06c.56-.98 1.61-1.63 2.82-1.63 2.17 0 3.25 1.8 3.25 1.8m0-2.01v2h-2m-2.14 2.89h-2V22"/></svg>`,
+  // The vault as one file: a copy leaves the box, a copy goes back into it. One
+  // silhouette in two states, lin-directbox-send and lin-directbox-receive.
+  directboxSend: `<svg class="icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" stroke-miterlimit="10"><path d="M12 8V2l-2 2M12 2l2 2"/><path d="M7 12c-4 0-4 1.79-4 4v1c0 2.76 0 5 5 5h8c4 0 5-2.24 5-5v-1c0-2.21 0-4-4-4-1 0-1.28.21-1.8.6l-1.02 1.08a2.999 2.999 0 01-4.37 0L8.8 12.6C8.28 12.21 8 12 7 12zM5 12v-2c0-2.01 0-3.67 3-3.96M19 12v-2c0-2.01 0-3.67-3-3.96"/></svg>`,
+  directboxReceive: `<svg class="icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" stroke-miterlimit="10"><path d="M12 2v6l2-2M12 8l-2-2"/><path d="M7 12c-4 0-4 1.79-4 4v1c0 2.76 0 5 5 5h8c4 0 5-2.24 5-5v-1c0-2.21 0-4-4-4-1 0-1.28.21-1.8.6l-1.02 1.08a2.999 2.999 0 01-4.37 0L8.8 12.6C8.28 12.21 8 12 7 12zM5 12V8c0-2.01 0-3.67 3-3.96M19 12V8c0-2.01 0-3.67-3-3.96"/></svg>`,
   // The passphrase field's reveal pair (inline in index.html), for the fields the
   // app builds: the secret access key on the lock screen.
   eye: `<svg class="icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M15.58 12c0 1.98-1.6 3.58-3.58 3.58S8.42 13.98 8.42 12s1.6-3.58 3.58-3.58 3.58 1.6 3.58 3.58z"/><path d="M12 20.27c3.53 0 6.82-2.08 9.11-5.68.9-1.41.9-3.78 0-5.19-2.29-3.6-5.58-5.68-9.11-5.68-3.53 0-6.82 2.08-9.11 5.68-.9 1.41-.9 3.78 0 5.19 2.29 3.6 5.58 5.68 9.11 5.68z"/></svg>`,
@@ -427,6 +431,42 @@ async function loadOffsitePreset() {
   }
 }
 
+// Opens the file picker for a vault file (the hidden #vault-file-input) and reads
+// what is picked. A touch screen gets no filter: an iPhone greys out a file type
+// it does not know. The shape is checked here only to say so at once; the server
+// checks the file properly.
+function pickVaultFile(onVault, onFail) {
+  const input = document.getElementById("vault-file-input");
+  if (!input) return;
+  input.accept = isTouchPointer() ? "" : ".lucid,application/json";
+  input.value = "";
+  // Opening the picker is not a click elsewhere: a panel it was opened from stays.
+  input.onclick = (e) => e.stopPropagation();
+  input.onchange = async () => {
+    const file = input.files && input.files[0];
+    input.value = "";
+    if (!file) return;
+    let vault = null;
+    try {
+      vault = JSON.parse(await file.text());
+    } catch (err) {
+      vault = null;
+    }
+    if (
+      !vault ||
+      typeof vault !== "object" ||
+      !Array.isArray(vault.notes) ||
+      !vault.kdf ||
+      !vault.authVerifier
+    ) {
+      onFail(`Not a LucID vault file: ${file.name}`);
+      return;
+    }
+    onVault(vault, file.name);
+  };
+  input.click();
+}
+
 function showBackupResult(el, text, tone) {
   el.textContent = text;
   el.classList.toggle("error", tone === "error");
@@ -498,7 +538,8 @@ const UNCLAIMED_STATE = "before setup";
 function backupStateWhat(s) {
   return (
     `${s.notes} note${s.notes === 1 ? "" : "s"}, ${s.folders} folder${s.folders === 1 ? "" : "s"}` +
-    (s.source === "restore" && s.restoredFrom ? `, restore of ${s.restoredFrom}` : "")
+    (s.source === "restore" && s.restoredFrom ? `, restore of ${s.restoredFrom}` : "") +
+    (s.fromFile ? ", from a file" : "")
   );
 }
 
@@ -7022,8 +7063,40 @@ document.addEventListener("DOMContentLoaded", async () => {
       for (const b of list.querySelectorAll("button")) b.disabled = false;
     }
   };
-  // The line above a list of states: where they are, and the storage glyph that
-  // leads to other storage (left out where there is no other to choose).
+  // A vault file picked on this device: the vault it holds becomes this server's,
+  // and the card turns to unlocking it.
+  const restoreFromFile = () =>
+    pickVaultFile(
+      async (vault, name) => {
+        restoreStatus(`Restoring ${name}…`);
+        try {
+          await backupRequest("POST", "api/backup/import", vault);
+          lockRestoring = false;
+          await fetchStore();
+          if (state.authVerifier) setLockStatus("lock", "Vault restored: enter its passphrase", false);
+          if (lockInput) lockInput.focus();
+        } catch (err) {
+          restoreStatus(err.message, true);
+        }
+      },
+      (message) => restoreStatus(message, true),
+    );
+  const lockRestoreGlyph = (icon, label, onPick) => {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "icon-btn";
+    btn.title = label;
+    btn.setAttribute("aria-label", label);
+    btn.innerHTML = ICONS[icon];
+    btn.addEventListener("click", () => {
+      restoreStatus();
+      onPick();
+    });
+    return btn;
+  };
+  // The line above a list of states or the storage form: where they are, then the
+  // file glyph (a vault file from this device), and the storage glyph that leads to
+  // other storage (left out where there is no other to choose).
   const lockRestoreHead = (text, title, onOther) => {
     const head = document.createElement("div");
     head.className = "lock-restore-where";
@@ -7031,19 +7104,11 @@ document.addEventListener("DOMContentLoaded", async () => {
     where.textContent = text;
     where.title = title;
     head.appendChild(where);
-    if (onOther) {
-      const other = document.createElement("button");
-      other.type = "button";
-      other.className = "icon-btn";
-      other.title = "Use other storage";
-      other.setAttribute("aria-label", "Use other storage");
-      other.innerHTML = ICONS.driver2;
-      other.addEventListener("click", () => {
-        restoreStatus();
-        onOther();
-      });
-      head.appendChild(other);
-    }
+    const glyphs = document.createElement("div");
+    glyphs.className = "lock-restore-glyphs";
+    glyphs.appendChild(lockRestoreGlyph("directboxReceive", "Restore from a file", restoreFromFile));
+    if (onOther) glyphs.appendChild(lockRestoreGlyph("driver2", "Use other storage", onOther));
+    head.appendChild(glyphs);
     return head;
   };
   // This server's own history, newest first, in the same list as the bucket's.
@@ -7104,10 +7169,11 @@ document.addEventListener("DOMContentLoaded", async () => {
       });
     return view;
   };
-  // The storage form, read top to bottom inside the first-run frame: two rows of
-  // fields where the passphrase fields are, the settings most never need (region,
-  // folder) folded into one line under them, then Find Backups. The chevron opens
-  // that line into their two fields in the same space, so the button never moves.
+  // The storage form, read top to bottom inside the first-run frame: the settings
+  // most never need (region, folder) folded into one line on top, with the file
+  // glyph at its right where every restore view has it, then two rows of fields
+  // where the passphrase fields are, then Find Backups. The chevron opens that line
+  // into their two fields in the same space, so nothing below it moves.
   // Fields carry the card's own style: centred, the placeholder as their label.
   // Filled from data/offsite.env when the host's owner left the settings there, so
   // finding the backups is one press.
@@ -7212,8 +7278,12 @@ document.addEventListener("DOMContentLoaded", async () => {
       if (open) inputs.region.focus();
     });
     setOpen(false);
-    more.append(toggle, moreRow);
-    view.append(group, more, slot, submit);
+    more.append(
+      toggle,
+      moreRow,
+      lockRestoreGlyph("directboxReceive", "Restore from a file", restoreFromFile),
+    );
+    view.append(more, group, slot, submit);
     // A new attempt starts clean: typing clears the last failure from the status line.
     view.addEventListener("input", () => {
       describe();
@@ -7724,6 +7794,96 @@ document.addEventListener("DOMContentLoaded", async () => {
       }
       loadStates(list, result);
     };
+    // The vault as one file. Downloading saves first, so the file holds what was
+    // just typed. Restoring a file with the same vault works as any restore: the
+    // list comes back with it on top. A file holding a different vault locks this
+    // tab once it is in, and the card asks for that vault's passphrase.
+    const downloadVault = async (result) => {
+      showBackupResult(result, "", "");
+      try {
+        await flushPendingSave();
+        const pending = pendingSave();
+        if (pending) await pending;
+        const headers = {};
+        if (state.writeToken) headers.Authorization = "Bearer " + state.writeToken;
+        let res;
+        try {
+          res = await fetch(apiPath("api/backup/export"), { headers, cache: "no-store" });
+        } catch (err) {
+          throw new Error("Server unreachable");
+        }
+        if (!res.ok) {
+          const data = await res.json().catch(() => ({}));
+          throw new Error(data.message || `Server refused (HTTP ${res.status})`);
+        }
+        // Named by this device's date, the day the person sees, not the server's.
+        const d = new Date();
+        const day = [d.getFullYear(), d.getMonth() + 1, d.getDate()]
+          .map((n) => String(n).padStart(2, "0"))
+          .join("-");
+        const url = URL.createObjectURL(await res.blob());
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = `lucid-${day}.lucid`;
+        // The link's click is not a click elsewhere: the panel stays open.
+        a.addEventListener("click", (e) => e.stopPropagation());
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        URL.revokeObjectURL(url);
+      } catch (err) {
+        panelSays(result, err.message, "error");
+      }
+    };
+    const restoreVaultFile = (list, result) =>
+      pickVaultFile(
+        async (vault, name) => {
+          const other = !isSameVault(vault);
+          const what = backupStateWhat({
+            notes: vault.notes.length,
+            folders: (vault.folders || []).length,
+          });
+          const ok = await showConfirmModal(
+            "Restore from a File",
+            `Replace the vault with the one in ${name} (${what})? The current vault is kept, so this can be undone.` +
+              (other ? " It is a different vault: you unlock it with its own passphrase." : ""),
+            { confirmLabel: "Restore", icon: "directboxReceive", tone: "primary" },
+          );
+          if (!ok) return;
+          for (const b of list.querySelectorAll("button")) b.disabled = true;
+          panelSays(result, `Restoring ${name}…`, "");
+          try {
+            // Typing not yet saved is saved first, so it is part of the vault the
+            // file replaces, and can be gone back to.
+            await flushPendingSave();
+            const pending = pendingSave();
+            if (pending) await pending;
+            await backupRequest("POST", "api/backup/import", vault);
+          } catch (err) {
+            showBackupResult(result, err.message, "error");
+            loadStates(list, result);
+            return;
+          }
+          if (other) {
+            closeServerPanel();
+            await lockVault();
+            setLockStatus("lock", "Vault restored: enter its passphrase", false);
+            return;
+          }
+          showBackupResult(result, "", "");
+          loadStates(list, result);
+        },
+        (message) => panelSays(result, message, "error"),
+      );
+    // One of the view's actions: a row like a menu's, its glyph and its words.
+    const panelAction = (icon, label, onPick) => {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "context-menu-item";
+      btn.innerHTML = `${ICONS[icon]}<span>${escapeHtml(label)}</span>`;
+      btn.addEventListener("click", onPick);
+      return btn;
+    };
     const buildRestoreView = () => {
       const view = document.createElement("div");
       view.className = "server-panel-view backup-form";
@@ -7733,7 +7893,14 @@ document.addEventListener("DOMContentLoaded", async () => {
       const list = document.createElement("div");
       list.className = "backup-state-list";
       list.textContent = "Reading states…";
-      view.append(result, list);
+      const actions = document.createElement("div");
+      actions.append(
+        panelAction("directboxSend", "Download the vault", () => downloadVault(result)),
+        panelAction("directboxReceive", "Restore from a file", () => restoreVaultFile(list, result)),
+      );
+      const divider = document.createElement("div");
+      divider.className = "context-menu-divider";
+      view.append(actions, divider, result, list);
       loadStates(list, result);
       return view;
     };
