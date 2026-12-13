@@ -354,6 +354,10 @@
   --motion-base: 0.2s;
   --motion-slow: 0.35s;
   --ease-standard: cubic-bezier(0.16, 1, 0.3, 1);
+  --motion-step: 0.02s; /* the gap between rows arriving one after another */
+  /* How far things move as they come and go: 1, or 0 with reduced motion,
+     which leaves the fades and drops every movement (ENTRANCES AND EXITS). */
+  --motion-shift: 1;
 
   /* Typography — the sans/mono tokens are assigned per font set in the
      FONT SETS block after the theme scopes (user-selectable, Geist default) */
@@ -4272,6 +4276,170 @@ select:focus-visible,
 .preview-content .code-copy svg {
   width: 0.875rem;
   height: 0.875rem;
+}
+
+/* ─── ENTRANCES AND EXITS ────────────────────────────
+   What appears comes from where it belongs, and what leaves gets out of the way,
+   so a menu, sheet, dialog or note never just pops. Plain CSS: @starting-style
+   gives an element shown by removing .hidden its first frame, and a discrete
+   display transition keeps it painted while it fades out, so app.js opens and
+   closes everything exactly as before. A browser without them shows and hides at
+   once, as LucID always did. A fading-out surface takes no taps. Movement is
+   always a multiple of --motion-shift, so reduced motion keeps only the fades. */
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --motion-shift: 0;
+    --motion-step: 0s;
+  }
+}
+
+/* Menus and the desktop server panel: grow from the point they open at (app.js
+   sets the menu's origin as it places it; the panel rises from its badge). Fast,
+   because menus come and go all day. */
+.context-menu {
+  transition:
+    opacity var(--motion-fast) var(--ease-standard),
+    transform var(--motion-fast) var(--ease-standard),
+    display var(--motion-fast);
+  transition-behavior: allow-discrete;
+}
+.server-panel {
+  transform-origin: bottom left;
+}
+.context-menu.hidden {
+  opacity: 0;
+  pointer-events: none;
+}
+@starting-style {
+  .context-menu:not(.hidden) {
+    opacity: 0;
+    transform: scale(calc(1 - 0.04 * var(--motion-shift)));
+  }
+}
+
+/* A bottom sheet rises from the edge it sits on, under the thumb, and drops back
+   there, quicker going than coming. */
+.context-menu.as-sheet,
+.server-panel.as-sheet {
+  transition-duration: var(--motion-base);
+}
+.context-menu.as-sheet.hidden,
+.server-panel.as-sheet.hidden {
+  transform: translateY(calc(100% * var(--motion-shift)));
+  transition-duration: var(--motion-fast);
+}
+@starting-style {
+  .context-menu.as-sheet:not(.hidden),
+  .server-panel.as-sheet:not(.hidden) {
+    transform: translateY(calc(100% * var(--motion-shift)));
+  }
+}
+
+/* A new page of the server panel, or of the lock card's restore view, fades in
+   where the last one was: the frame holds still, only what it says changes. */
+.server-panel-view,
+.lock-restore > * {
+  transition: opacity var(--motion-base) var(--ease-standard);
+}
+@starting-style {
+  .server-panel-view,
+  .lock-restore > * {
+    opacity: 0;
+  }
+}
+
+/* The scrims under drawers and sheets dim the page in step with them. */
+.pane-scrim,
+.menu-scrim {
+  opacity: 0;
+  pointer-events: none;
+  transition:
+    opacity var(--motion-base) var(--ease-standard),
+    display var(--motion-base);
+  transition-behavior: allow-discrete;
+}
+.right-pane:not(.collapsed) ~ .pane-scrim,
+.left-pane:not(.collapsed) ~ .pane-scrim,
+.context-menu.as-sheet:not(.hidden) ~ .menu-scrim,
+.server-panel.as-sheet:not(.hidden) ~ .menu-scrim {
+  opacity: 1;
+  pointer-events: auto;
+}
+@starting-style {
+  .right-pane:not(.collapsed) ~ .pane-scrim,
+  .left-pane:not(.collapsed) ~ .pane-scrim,
+  .context-menu.as-sheet:not(.hidden) ~ .menu-scrim,
+  .server-panel.as-sheet:not(.hidden) ~ .menu-scrim {
+    opacity: 0;
+  }
+}
+
+/* A dialog arrives over the work instead of replacing it: the dimming fades in
+   and the card rises into place. It leaves with a quicker fade. */
+.modal-backdrop {
+  transition:
+    opacity var(--motion-base) var(--ease-standard),
+    display var(--motion-base);
+  transition-behavior: allow-discrete;
+}
+.modal-backdrop.hidden {
+  opacity: 0;
+  pointer-events: none;
+  transition-duration: var(--motion-fast);
+}
+.modal-card {
+  transition: transform var(--motion-base) var(--ease-standard);
+}
+@starting-style {
+  .modal-backdrop:not(.hidden) {
+    opacity: 0;
+  }
+  .modal-backdrop:not(.hidden) .modal-card {
+    transform: translateY(calc(0.75rem * var(--motion-shift)));
+  }
+}
+
+/* The lock screen. Locking covers the notes at once, as it always has: only the
+   card then rises into place, as it does when the page opens. Unlocking fades
+   the screen away over the vault coming in beneath it. */
+.lock-screen {
+  transition:
+    opacity var(--motion-base) var(--ease-standard),
+    display var(--motion-base);
+  transition-behavior: allow-discrete;
+}
+.lock-screen.hidden {
+  opacity: 0;
+  pointer-events: none;
+}
+.lock-card {
+  transition:
+    opacity var(--motion-slow) var(--ease-standard),
+    transform var(--motion-slow) var(--ease-standard);
+}
+@starting-style {
+  .lock-screen:not(.hidden) .lock-card {
+    opacity: 0;
+    transform: translateY(calc(0.75rem * var(--motion-shift)));
+  }
+}
+
+/* The vault opening: the explorer's rows come in from the top, in the order they
+   are read (playVaultEntrance numbers the first ones in view; the rest arrive
+   with the last of them). A note put on screen settles in the same way. */
+@keyframes enter-from-above {
+  from {
+    opacity: 0;
+    transform: translateY(calc(-0.375rem * var(--motion-shift)));
+  }
+}
+.app-container.is-entering :is(.tree-folder-header, .tree-note) {
+  animation: enter-from-above var(--motion-base) var(--ease-standard) backwards;
+  animation-delay: calc(var(--entrance-order, 12) * var(--motion-step));
+}
+#markdown-textarea.note-enter,
+#markdown-preview.note-enter {
+  animation: enter-from-above var(--motion-base) var(--ease-standard);
 }
 
 /* ─── VISIBILITY UTILITY ─────────────────────────────── */

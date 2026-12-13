@@ -10,6 +10,8 @@ The format is based on Keep a Changelog, and this project adheres to Semantic Ve
 
 ### Added
 
+- **Motion**: what appears now comes from where it belongs instead of popping. A right-click menu grows from the corner you clicked; a phone's menus and server panel rise from the bottom edge and drop back down; dialogs fade in over the page with the card rising into place; the scrims under drawers and sheets fade with them; a new page of the server panel or of the lock card's restore view fades in where the last one was. Unlocking fades the lock screen away while the explorer's rows come in from the top, in reading order, and a note settles in whenever a different one comes on screen. The lock card rises into place when the page opens and after locking; locking itself still covers the notes at once. Plain CSS with no library and nothing downloaded. With reduced motion turned on in the system, everything still fades but nothing moves. Browsers without these CSS features show and hide everything at once, as before.
+
 ### Fixed
 
 ---

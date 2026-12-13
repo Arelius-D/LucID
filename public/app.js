@@ -3344,6 +3344,10 @@ function showTreeContextMenu(x, y, items) {
 
   menu.style.left = posX + "px";
   menu.style.top = posY + "px";
+  // It grows from the corner nearest the click (ENTRANCES AND EXITS,
+  // styles.css): the top, or the bottom when it had to open upward.
+  menu.style.transformOrigin =
+    (posY < y ? "bottom" : "top") + " " + (posX < x ? "right" : "left");
 }
 
 function openSubmenuForItem(parentBtn, subItems) {
@@ -4156,6 +4160,51 @@ async function removeTagGlobal(tag) {
   requestSave();
 }
 
+// A note put on screen settles in from the top (ENTRANCES AND EXITS, styles.css).
+// Only when it is a different note: a save, a sync or a re-render of the same
+// note never moves it. The class goes once the motion ends, so switching between
+// editor and preview does not play it again.
+let shownNoteKey = null;
+function replayNoteEntrance() {
+  ["markdown-textarea", "markdown-preview"].forEach((id) => {
+    const el = document.getElementById(id);
+    if (!el) return;
+    if (!el.dataset.entranceWired) {
+      el.dataset.entranceWired = "y";
+      el.addEventListener("animationend", (e) => {
+        if (e.target === el) el.classList.remove("note-enter");
+      });
+    }
+    el.classList.remove("note-enter");
+    void el.offsetWidth; // restyle without it, so the motion starts over
+    el.classList.add("note-enter");
+  });
+}
+
+// The vault opening: the explorer's rows come in top to bottom, in the order
+// they are read, and the open note settles in. Only the first rows in view are
+// numbered; the rest arrive with the last of them. The class goes when they are
+// all in, so a later re-render of the tree draws its rows still.
+const ENTRANCE_ROWS = 12;
+function playVaultEntrance() {
+  const app = document.getElementById("app");
+  if (!app) return;
+  const rows = [
+    ...app.querySelectorAll("#sidebar-left :is(.tree-folder-header, .tree-note)"),
+  ].filter((el) => el.offsetParent !== null);
+  rows
+    .slice(0, ENTRANCE_ROWS)
+    .forEach((el, i) => el.style.setProperty("--entrance-order", i));
+  app.classList.add("is-entering");
+  replayNoteEntrance();
+  const arriving = app
+    .getAnimations({ subtree: true })
+    .filter((a) => a.animationName === "enter-from-above");
+  Promise.all(arriving.map((a) => a.finished.catch(() => {}))).then(() =>
+    app.classList.remove("is-entering"),
+  );
+}
+
 // Not async: the vault is decrypted into memory on unlock, so this reads plaintext
 // straight out of state. It awaited a per-note decrypt before that boundary moved,
 // and the leftover keyword advertised an ordering guarantee its one caller does not
@@ -4164,6 +4213,12 @@ function renderActiveNote() {
   const textarea = document.getElementById("markdown-textarea");
   const preview = document.getElementById("markdown-preview");
   const splitContainer = document.getElementById("editor-split");
+
+  const shownKey = state.trashPreviewId || state.activeNoteId || "";
+  if (shownKey !== shownNoteKey) {
+    if (shownNoteKey !== null) replayNoteEntrance();
+    shownNoteKey = shownKey;
+  }
 
   // Leaving a note's other version (see below): the editor is editable again
   // unless the note being rendered decides otherwise.
@@ -6998,6 +7053,7 @@ document.addEventListener("DOMContentLoaded", async () => {
       document.getElementById("app").classList.remove("hidden");
       updateVaultShield();
       renderAll();
+      playVaultEntrance();
       reportInterruptedImport();
       startLiveSync();
     } catch (err) {
@@ -8038,6 +8094,9 @@ document.addEventListener("DOMContentLoaded", async () => {
         // desktop a click on its badge does this, a sheet covers that badge here.
         updateRuntimeIndicator();
       }
+      // A sheet before it shows, so it rises from the bottom edge rather than
+      // growing like the desktop panel (ENTRANCES AND EXITS, styles.css).
+      serverPanel.classList.toggle("as-sheet", isCompactLayout());
       serverPanel.classList.remove("hidden");
       // The log is there at once and the controls work at once. The status line
       // shows what the live stream last sent, then what the server says now; the
@@ -8108,6 +8167,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     document.getElementById("app").classList.remove("hidden");
     updateVaultShield();
     renderAll();
+    playVaultEntrance();
     reportInterruptedImport();
     startLiveSync();
   } else {
