@@ -1077,6 +1077,18 @@ body {
     color var(--motion-base) var(--ease-standard);
 }
 
+/* Controls take the interface font like the rest of the page. A browser draws
+   buttons and fields in its own system font otherwise, so menus, tabs, dialog
+   buttons and the search field ignored the font menu. Only the family: each
+   control's size stays as its own rule sets it, and the editor and passphrase
+   fields keep the code font their rules give them. */
+button,
+input,
+select,
+textarea {
+  font-family: inherit;
+}
+
 .icon-svg {
   width: 1.125rem;
   height: 1.125rem;
