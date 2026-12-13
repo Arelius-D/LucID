@@ -5854,7 +5854,7 @@ async function checkVersionAndUpdateIndicator() {
   const githubLink = document.querySelector(".footer-github-link");
   if (!githubLink) return;
 
-  let currentVersion = "3.2.0";
+  let currentVersion = "3.3.0-dev";
   try {
     const res = await fetch(apiPath("api/version"));
     if (res.ok) {
