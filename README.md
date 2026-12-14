@@ -216,38 +216,34 @@ The encryption boundary is your browser. Everything you author is encrypted clie
 ```mermaid
 sequenceDiagram
     autonumber
-    actor User as User (Browser)
-    participant Crypto as Web Crypto API (client-side)
-    participant Caddy as Caddy TLS Reverse Proxy (caddy:latest)
-    participant Server as Express Backend (published host-loopback only)
-    participant Storage as Encrypted Vault (data/store.json)
-    participant Bucket as Your S3 bucket (off-site backup)
+    actor User as You<br/>(browser)
+    participant Crypto as Web Crypto API<br/>(in the browser)
+    participant Caddy as Caddy<br/>(TLS, sole ingress)
+    participant Server as Express backend<br/>(host loopback only)
+    participant Storage as Encrypted vault<br/>(data/store.json)
+    participant Bucket as Your S3 bucket<br/>(off-site backup)
 
     Note over User,Bucket: Unlock
     User->>Caddy: Open LucID over HTTPS
-    Caddy->>Caddy: Automatic Let's Encrypt TLS provisioning
-    Caddy->>Server: Reverse proxy to app:3000 on the compose network (sole ingress)
+    Caddy->>Server: Proxy to app:3000
     Server->>Storage: Read the vault
-    Server-->>User: Ciphertext, the salt and the passphrase check, never anything readable
-    User->>Crypto: Master passphrase (never leaves the browser, never stored)
-    Crypto->>Crypto: PBKDF2-SHA256, 600,000 iterations, random per-vault salt, an encryption key and a write key
-    Crypto->>Crypto: Both keys held in the page's memory only, never in browser storage
-    Crypto-->>User: The vault decrypted in the browser
+    Server-->>User: Ciphertext, salt,<br/>passphrase check
+    User->>Crypto: Passphrase<br/>(never sent, never stored)
+    Crypto->>Crypto: PBKDF2, two keys,<br/>held in memory only
+    Crypto-->>User: Vault decrypted
 
     Note over User,Bucket: Save
-    Crypto->>Crypto: AES-256-GCM encrypt what changed, titles, bodies, tags, folder names, pinned and trashed flags
-    Crypto->>Crypto: HMAC-SHA256 write token from the write key
-    Crypto->>Caddy: HTTPS request carrying ciphertext only, the changed records, the write token and the vault state they were built on
-    Caddy->>Server: Passed on to app:3000
-    Server->>Server: Write refused (403) from another site, (401) unless the token's SHA-256 matches the vault's, (428) if it names no vault state
-    Server->>Server: Write refused (412) if the vault changed since the browser read it, the browser merges and retries
-    Server->>Storage: Atomic write, temp file then fsync then rename, the new state recorded in the vault history
-    Server->>Bucket: When connected, the new state copied off-site within seconds, still ciphertext
-    Server-->>User: Every other open tab and device receives the changed records, still ciphertext, on its live stream
+    Crypto->>Crypto: AES-256-GCM on what changed,<br/>HMAC write token
+    Crypto->>Caddy: Changed records,<br/>token, If-Match
+    Caddy->>Server: Proxy to app:3000
+    Server->>Server: 403, 401, 428 refused,<br/>412 merge and retry
+    Server->>Storage: Atomic write,<br/>vault history
+    Server->>Bucket: Copy within seconds
+    Server-->>User: Live stream to<br/>other tabs and devices
 
     Note over User,Bucket: Lock
-    User->>Crypto: Lock, idle auto-lock, a reload or closing the tab
-    Crypto->>Crypto: Both keys dropped from memory, the passphrase is needed again
+    User->>Crypto: Lock, auto-lock,<br/>reload or close
+    Crypto->>Crypto: Both keys dropped
 ```
 
 ### What is encrypted
