@@ -133,6 +133,7 @@ const state = {
   encryptionKey: null,
   writeToken: null, // bearer token for vault writes; derived on unlock, cleared on lock
   saveTimeout: null,
+  unsaved: false, // a save did not reach the vault: this tab holds changes it lacks (noteUnsaved)
   pendingNoteId: null, // note the debounced save is bound to (J-02)
   rawStore: null, // encrypted store exactly as received from the server
   kdf: null, // { algo, iterations, salt } — per-vault, from the store
@@ -354,6 +355,51 @@ function showPromptModal(title, message, defaultValue = "", opts = {}) {
     submitBtn.addEventListener("click", onSubmit);
     inputEl.addEventListener("keydown", onKeyDown);
   });
+}
+
+// A notice: something to read and close, with one button. Unlike the two dialogs
+// above it asks nothing, and code can close it (closeNoticeModal) once what it
+// reported is over.
+let closeNoticeHook = null;
+function showNoticeModal(title, message, opts = {}) {
+  closeNoticeModal();
+  const modal = document.getElementById("modal-notice");
+  const iconEl = document.getElementById("modal-notice-icon");
+  const okBtn = document.getElementById("modal-notice-btn-ok");
+  document.getElementById("modal-notice-title").textContent = title;
+  document.getElementById("modal-notice-msg").textContent = message;
+  iconEl.innerHTML =
+    opts.icon && ICONS[opts.icon]
+      ? ICONS[opts.icon].replace("icon-svg", "modal-prompt-svg")
+      : "";
+  okBtn.textContent = opts.okLabel || "OK";
+  modal.classList.remove("hidden");
+  const releaseFocus = trapFocus(modal);
+  okBtn.focus();
+
+  function close() {
+    modal.classList.add("hidden");
+    okBtn.removeEventListener("click", close);
+    modal.removeEventListener("keydown", onKeyDown);
+    releaseFocus();
+    closeNoticeHook = null;
+  }
+  // As in the prompt: the Enter that closes it must not reach the control focus
+  // returns to (the editor would take it as a new line).
+  function onKeyDown(e) {
+    if (e.key === "Escape" || e.key === "Enter") {
+      e.preventDefault();
+      e.stopPropagation();
+      close();
+    }
+  }
+  okBtn.addEventListener("click", close);
+  modal.addEventListener("keydown", onKeyDown);
+  closeNoticeHook = close;
+}
+
+function closeNoticeModal() {
+  if (closeNoticeHook) closeNoticeHook();
 }
 
 // ─── OFF-SITE BACKUP: CONNECTING AND RESTORING ─────
@@ -1410,6 +1456,45 @@ function saveStore() {
   return syncExclusive(saveStoreNow);
 }
 
+// ─── UNSAVED CHANGES ───────────────────────────────
+// A save that did not reach the vault (the server down or out of reach, the
+// connection gone) leaves this tab holding changes the vault lacks, and once that
+// save has ended nothing else counts them as pending. So they are tracked here:
+// the user is told once, in a dialog, to keep the tab open; the tab tries again
+// every 30 s, and at once when its live stream gets through again (the server is
+// back); and a desktop browser asks before the tab is closed. A save sends every
+// change since the last one the vault took, so nothing typed meanwhile is left
+// out. The dialog comes again only after a save has gone through and a later
+// one fails.
+const UNSAVED_RETRY_MS = 30000;
+let unsavedRetryTimer = null;
+
+function noteUnsaved() {
+  if (!state.unsaved) {
+    state.unsaved = true;
+    showNoticeModal(
+      "Not saved yet",
+      "Your latest changes did not reach the vault, so for now they are only in this tab. Keep it open: LucID saves them by itself as soon as the server takes them.",
+      { icon: "cloudCross" },
+    );
+  }
+  if (!unsavedRetryTimer) {
+    unsavedRetryTimer = setTimeout(() => {
+      unsavedRetryTimer = null;
+      if (state.unsaved && state.encryptionKey) requestSave();
+    }, UNSAVED_RETRY_MS);
+  }
+}
+
+// The vault took this tab's changes, or locking dropped them with the key.
+function clearUnsaved() {
+  clearTimeout(unsavedRetryTimer);
+  unsavedRetryTimer = null;
+  if (!state.unsaved) return;
+  state.unsaved = false;
+  closeNoticeModal();
+}
+
 // The server's ETag without its quotes: the name of one vault state, as the
 // change stream uses it.
 function bareEtag(etag) {
@@ -1609,11 +1694,13 @@ async function saveStoreNow() {
         ? applyVaultDelta(state.rawStore, changeList)
         : full;
       showSave(mergeNote ? "Synced to vault · " + mergeNote : "Synced to vault", "");
+      clearUnsaved();
       return true;
     }
   } catch (err) {
     console.error("saveStore failed:", err);
     showSave("Sync error: changes were not saved to the vault", "error");
+    noteUnsaved();
     return false;
   }
 }
@@ -2054,6 +2141,8 @@ function startLiveSync() {
   liveSource = es;
   es.addEventListener("open", () => {
     liveRetryDelay = 1000;
+    // The server answers again: changes a failed save left here go now.
+    if (state.unsaved) requestSave();
   });
   es.addEventListener("change", (e) => {
     let change;
@@ -5560,6 +5649,28 @@ function initPhoneLayout() {
     right.classList.toggle("collapsed", !open);
     expandRight.classList.toggle("hidden", open);
   };
+
+  // A phone held sideways (styles.css, FOOTER FOLD): the footer folds into the
+  // Trash row and its chevron raises it over the tree. It folds again whenever
+  // the drawer closes, however it closed, so the drawer always opens on the tree.
+  const footerFold = document.getElementById("btn-footer-fold");
+  const setFooterOpen = (open) => {
+    left.classList.toggle("footer-open", open);
+    if (!footerFold) return;
+    const label = open ? "Hide settings and status" : "Show settings and status";
+    footerFold.setAttribute("aria-expanded", String(open));
+    footerFold.setAttribute("aria-label", label);
+    footerFold.title = label;
+  };
+  if (footerFold) {
+    footerFold.addEventListener("click", () =>
+      setFooterOpen(!left.classList.contains("footer-open")),
+    );
+  }
+  new MutationObserver(() => {
+    if (left.classList.contains("collapsed") && left.classList.contains("footer-open"))
+      setFooterOpen(false);
+  }).observe(left, { attributes: true, attributeFilter: ["class"] });
   // Below 25rem the Inspector's bar button gives way (styles.css sets this flag
   // in the same rule) and the Inspector opens from the note's "..." menu, so
   // that is where focus goes back to as its drawer closes.
@@ -6127,7 +6238,7 @@ window.addEventListener("pagehide", () => {
 // Encryption + upload cannot complete synchronously in beforeunload, so if a
 // save is still pending we ask the browser to confirm rather than lose the text.
 window.addEventListener("beforeunload", (e) => {
-  if (state.saveTimeout || pendingSave()) {
+  if (state.saveTimeout || pendingSave() || state.unsaved) {
     e.preventDefault();
     e.returnValue = "";
     return "";
@@ -7555,6 +7666,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     stopLiveSync(); // nothing from elsewhere is merged into a vault that is locking
     applyOffsiteStatus(null); // the next unlock's stream sends it afresh
     await drainSaves(); // J-02 + coalescer: neither a debounced edit nor a flying write may outrun the lock
+    clearUnsaved(); // what a failed save left here goes with the key
     clearSessionKey(); // wipes the stored CryptoKeys + session token
     state.encryptionKey = null;
     state.writeToken = null;

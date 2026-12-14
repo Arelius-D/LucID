@@ -1970,6 +1970,11 @@ select:focus-visible,
 }
 
 /* ─── TRASH ROW & PANEL ─────────────────────────── */
+/* The Trash row's wrapper lays out nothing except in the footer fold (a phone
+   held sideways), where it is the bar the footer folds into. */
+.trash-bar {
+  display: contents;
+}
 .trash-row {
   display: flex;
   align-items: center;
@@ -2477,10 +2482,6 @@ select:focus-visible,
   width: 100%;
   height: 100%;
   padding: var(--space-xl) var(--space-2xl);
-  /* A reading column of about 70 characters, centred: longer lines are hard
-     to follow back to their start. The pane itself stays full width, so its
-     scrollbar keeps to the edge; a narrower pane just keeps its padding. */
-  padding-inline: max(var(--space-2xl), calc((100% - 70ch) / 2));
   overflow-y: auto;
   font-family: var(--font-reading);
   font-size: var(--editor-font-size, var(--text-base));
@@ -3567,6 +3568,7 @@ select:focus-visible,
 .pane-scrim,
 .menu-scrim,
 .row-more,
+.footer-fold-btn,
 .trash-empty-btn,
 .docked-label,
 #btn-editor-actions,
@@ -3600,7 +3602,7 @@ select:focus-visible,
     right: 0;
     bottom: 0;
     z-index: var(--z-drawer);
-    width: min(20rem, calc(100vw - 2.5rem));
+    width: min(calc(20rem + env(safe-area-inset-right)), calc(100vw - 2.5rem));
     min-width: 0;
     max-width: none;
     padding: env(safe-area-inset-top) env(safe-area-inset-right)
@@ -3639,7 +3641,9 @@ select:focus-visible,
     bottom: 0;
     left: 0;
     z-index: var(--z-drawer);
-    width: min(21rem, calc(100vw - 2.5rem));
+    /* The notch's inset is added, not taken from the 21rem: held sideways, an
+       iPhone's 59px inset cut the toolbar's last button off. */
+    width: min(calc(21rem + env(safe-area-inset-left)), calc(100vw - 2.5rem));
     min-width: 0;
     max-width: none;
     padding: env(safe-area-inset-top) 0 env(safe-area-inset-bottom)
@@ -3684,12 +3688,83 @@ select:focus-visible,
     display: inline-flex;
   }
   /* The view, create and search controls stay at the top of the drawer while a
-     long tree scrolls under them. */
+     long tree scrolls under them. They stick at the body's edge, above its top
+     padding: at 0 they stuck that padding lower, and the rows scrolling past
+     showed through the strip between them and the logo row. */
   .tree-header-row {
     position: sticky;
-    top: 0;
+    top: calc(var(--space-sm) * -1);
     z-index: 1;
     background: var(--bg-surface);
+  }
+}
+
+/* ─── FOOTER FOLD: A PHONE HELD SIDEWAYS ─────────────
+   Under 30rem tall the drawer's fixed parts (logo row, toolbar, Trash row and a
+   two-row footer) left the tree one row. Here the footer folds into the Trash
+   row: Trash on the left, a chevron at its end that raises the whole footer over
+   the tree and lowers it again. It folds whenever the drawer closes
+   (initPhoneLayout), so the drawer always opens on the tree. */
+@media (max-height: 30rem) and (pointer: coarse) {
+  .trash-bar {
+    display: flex;
+    align-items: stretch;
+    border-top: var(--hairline) solid var(--border);
+    background: var(--bg-surface);
+  }
+  .trash-bar .trash-row {
+    flex: 1;
+    min-width: 0;
+    border-top: none;
+  }
+  .footer-fold-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: var(--tap-target);
+    min-height: var(--tap-target);
+    padding: 0;
+    border: none;
+    background: none;
+    color: var(--text-secondary);
+    cursor: pointer;
+  }
+  /* The tree's chevron, turned: up while the footer is folded, down while it
+     is open. */
+  .footer-fold-btn .icon-svg {
+    transform: rotate(-90deg);
+    transition: transform var(--motion-base) var(--ease-standard);
+  }
+  .left-pane.footer-open .footer-fold-btn .icon-svg {
+    transform: rotate(90deg);
+  }
+  /* Raised: over the tree, its bottom on the Trash row. */
+  .left-pane .sidebar-footer {
+    position: absolute;
+    left: env(safe-area-inset-left);
+    right: 0;
+    bottom: calc(var(--tap-target) + env(safe-area-inset-bottom));
+    z-index: 2;
+    margin-top: 0;
+    border-top: var(--hairline) solid var(--border);
+    box-shadow: var(--shadow-lg);
+    transition:
+      opacity var(--motion-base) var(--ease-standard),
+      transform var(--motion-base) var(--ease-standard),
+      display var(--motion-base);
+    transition-behavior: allow-discrete;
+  }
+  .left-pane:not(.footer-open) .sidebar-footer {
+    display: none;
+    opacity: 0;
+    transform: translateY(calc(100% * var(--motion-shift)));
+    transition-duration: var(--motion-fast);
+  }
+  @starting-style {
+    .left-pane.footer-open .sidebar-footer {
+      opacity: 0;
+      transform: translateY(calc(100% * var(--motion-shift)));
+    }
   }
 }
 /* The narrowest phones: the drawer takes the whole width, so the six-button

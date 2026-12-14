@@ -261,6 +261,10 @@
             Empty Trash
           </button>
         </div>
+        <!-- The Trash row. On a phone held sideways it also carries the footer's
+           fold (styles.css, FOOTER FOLD); everywhere else the wrapper is invisible
+           to layout (display: contents). -->
+        <div class="trash-bar">
         <button
           id="btn-mode-trash"
           class="trash-row"
@@ -281,6 +285,24 @@
           ></span>
           <span>Trash</span>
         </button>
+        <button
+          type="button"
+          id="btn-footer-fold"
+          class="footer-fold-btn"
+          title="Show settings and status"
+          aria-label="Show settings and status"
+          aria-expanded="false"
+        >
+          <svg
+            class="icon-svg"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+          >
+            <path d="M8.91 19.92l6.52-6.52c.77-.77.77-2.03 0-2.8L8.91 4.08" />
+          </svg>
+        </button>
+        </div>
         <!-- SIDEBAR FOOTER CONTAINING E2EE STATUS, SYNC INDICATOR & LOCK BUTTON -->
         <footer class="sidebar-footer">
           <div class="e2ee-card" id="e2ee-card">
@@ -875,6 +897,25 @@
             Cancel
           </button>
           <button id="modal-btn-danger" class="btn-modal-danger">Delete</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- IN-APP NOTICE MODAL: something to read and close, one button -->
+    <div
+      id="modal-notice"
+      class="modal-backdrop hidden"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="modal-notice-title"
+      aria-describedby="modal-notice-msg"
+    >
+      <div class="modal-card">
+        <div class="modal-icon" id="modal-notice-icon"></div>
+        <h3 id="modal-notice-title">Notice</h3>
+        <p id="modal-notice-msg"></p>
+        <div class="modal-actions">
+          <button id="modal-notice-btn-ok" class="btn-modal-primary">OK</button>
         </div>
       </div>
     </div>

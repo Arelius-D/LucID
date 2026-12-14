@@ -10,7 +10,15 @@ The format is based on Keep a Changelog, and this project adheres to Semantic Ve
 
 ### Added
 
+### Changed
+
+- **Notes use the full width of the preview again**: 3.3.0 set the preview in a centred column of about 70 characters. It uses the full width of its pane again, as before 3.3.0.
+
 ### Fixed
+
+- **The notes panel works on a phone held sideways**: its fixed parts (the logo row, the toolbar, the Trash row and the footer) left the list of notes less than one row, and on an iPhone the notch cut the toolbar's last buttons off. Now the footer folds into the Trash row: a chevron at the row's end raises the footer over the list and lowers it again, and it folds by itself whenever the panel closes, so the panel always opens on your notes. The panel grows by the notch's width instead of losing it, so the whole toolbar fits; the inspector does the same on its side.
+- **Notes no longer show above the notes panel's toolbar while scrolling**: on a phone the pinned toolbar sat a few pixels low, and the notes scrolling past showed through the strip between it and the logo row.
+- **Changes that could not be saved are no longer lost quietly**: when a save could not reach the server (the server down or out of reach, the connection gone), the cloud badge showed it, but nothing tried again until the next keystroke, and closing the tab meanwhile lost those changes without a word. Now a dialog says the latest changes are only in this tab and to keep it open. The tab saves them by itself every 30 seconds and the moment the server answers again, then closes the dialog. Closing the dialog keeps everything as it is; it comes back only after a later save fails again. A desktop browser also asks before such a tab is closed.
 
 ---
 
