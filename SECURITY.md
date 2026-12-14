@@ -14,7 +14,8 @@ LucID is maintained by one person as an open-source project. There is no paid su
 
 | Version | Supported |
 | :--- | :--- |
-| 2.x | Yes |
+| 3.x | Yes |
+| 2.x | No; superseded by 3.0.0, a drop-in upgrade |
 | 1.x | No; superseded by 2.0.0, which changed the vault format and key derivation |
 
 Fixes land on the latest release. Older versions are not patched.

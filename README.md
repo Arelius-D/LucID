@@ -196,7 +196,7 @@ CPU is a percentage of one core. At rest, the application backend's peaks are it
 | Asset | Size | Category |
 | :--- | :--- | :--- |
 | Data directory after the busy session | **2.1 MB**: the vault, **198 KB** for 61 notes, and its history, **1.9 MB** for the 20 states retention keeps | Configuration & Local Storage |
-| Application Container Image (`assarelius/lucid`) | **288 MB** on disk, **71.2 MB** compressed | Docker Container Image |
+| Application Container Image (`assarelius/lucid`, 3.4.0, amd64) | **290 MB** on disk, **75.6 MB** compressed | Docker Container Image |
 | Caddy Reverse Proxy Image (`caddy:latest`) | **92 MB** on disk, **23.6 MB** compressed | Docker Container Image |
 | Dynamic DNS Updater Image (`qmcgaw/ddns-updater:latest`) | **19.5 MB** on disk, **5.28 MB** compressed | Docker Container Image |
 | TLS Certificate & ACME Config Cache (`lucid_caddy_data`, `lucid_caddy_config`) | **35.27 KB** | Named Docker Volumes |
@@ -562,7 +562,7 @@ Nothing needs configuring. The bundled Caddy passes the stream through as it is.
 ### Phase 2: Security hardening, vault format v2 & feature evolution (completed in 2.0.0 – 2.12.0)
 
 - [x] Full-vault encryption (titles, bodies, tags, folder names, pinned flags encrypted client-side).
-- [x] Random per-vault PBKDF2 salt (600,000 iterations), non-extractable CryptoKey in IndexedDB (`v2.0.0`).
+- [x] Random per-vault PBKDF2 salt (600,000 iterations), non-extractable CryptoKey (`v2.0.0`), held in IndexedDB up to `v3.4.0` and in the page's memory only after it.
 - [x] Rendered Markdown sanitised with DOMPurify, backed by a strict Content-Security-Policy (`v2.0.0`).
 - [x] Note Pinning and dedicated Pinned Explorer view (`v2.1.0`).
 - [x] Trash can soft-deletion, read-only trashed preview, and drag-and-drop restore (`v2.2.0`).
