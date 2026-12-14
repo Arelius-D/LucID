@@ -214,30 +214,40 @@ The encryption boundary is your browser. Everything you author is encrypted clie
 ### Encryption flow
 
 ```mermaid
-%%{init: {"flowchart": {"wrappingWidth": 380}}}%%
-flowchart TD
-    subgraph unlock ["Unlock"]
-        U1["The browser opens LucID over HTTPS"] --> U2["Caddy, the only way in: Let's Encrypt TLS, passes the request to app:3000"]
-        U2 --> U3["The server reads data/store.json and returns ciphertext, the salt and the passphrase check, never anything readable"]
-        U3 --> U4["You type the master passphrase. It never leaves the browser and is never stored"]
-        U4 --> U5["Web Crypto: PBKDF2-SHA256, 600,000 iterations, the vault's random salt. Two keys: one encrypts, one signs writes"]
-        U5 --> U6["Both keys stay in the page's memory only, never in browser storage"]
-        U6 --> U7["The vault is decrypted in the browser"]
-    end
-    subgraph save ["Save"]
-        S1["AES-256-GCM encrypts what changed: titles, bodies, tags, folder names, pinned and trashed flags"] --> S2["Sent over HTTPS through Caddy: only the changed records, the write token, and the vault state they were built on"]
-        S2 --> S3{"The server checks the write"}
-        S3 -- "from another site: 403<br/>no matching write token: 401<br/>no vault state named: 428" --> S4["Refused, nothing written"]
-        S3 -- "the vault changed since: 412" --> S5["The browser merges both sides and saves again"]
-        S5 --> S2
-        S3 -- "accepted" --> S6["Atomic write: temp file, fsync, rename. The new state is recorded in the vault history"]
-        S6 --> S7["When connected: copied to your S3 bucket within seconds, still ciphertext"]
-        S6 --> S8["Every other open tab and device gets the changed records on its live stream, still ciphertext"]
-    end
-    subgraph lock ["Lock"]
-        L1["Lock, idle auto-lock, a reload or closing the tab"] --> L2["Both keys are dropped from memory: the passphrase is needed again"]
-    end
-    unlock --> save --> lock
+sequenceDiagram
+    autonumber
+    actor User as User (Browser)
+    participant Crypto as Web Crypto API (client-side)
+    participant Caddy as Caddy TLS Reverse Proxy (caddy:latest)
+    participant Server as Express Backend (published host-loopback only)
+    participant Storage as Encrypted Vault (data/store.json)
+    participant Bucket as Your S3 bucket (off-site backup)
+
+    Note over User,Bucket: Unlock
+    User->>Caddy: Open LucID over HTTPS
+    Caddy->>Caddy: Automatic Let's Encrypt TLS provisioning
+    Caddy->>Server: Reverse proxy to app:3000 on the compose network (sole ingress)
+    Server->>Storage: Read the vault
+    Server-->>User: Ciphertext, the salt and the passphrase check, never anything readable
+    User->>Crypto: Master passphrase (never leaves the browser, never stored)
+    Crypto->>Crypto: PBKDF2-SHA256, 600,000 iterations, random per-vault salt, an encryption key and a write key
+    Crypto->>Crypto: Both keys held in the page's memory only, never in browser storage
+    Crypto-->>User: The vault decrypted in the browser
+
+    Note over User,Bucket: Save
+    Crypto->>Crypto: AES-256-GCM encrypt what changed, titles, bodies, tags, folder names, pinned and trashed flags
+    Crypto->>Crypto: HMAC-SHA256 write token from the write key
+    Crypto->>Caddy: HTTPS request carrying ciphertext only, the changed records, the write token and the vault state they were built on
+    Caddy->>Server: Passed on to app:3000
+    Server->>Server: Write refused (403) from another site, (401) unless the token's SHA-256 matches the vault's, (428) if it names no vault state
+    Server->>Server: Write refused (412) if the vault changed since the browser read it, the browser merges and retries
+    Server->>Storage: Atomic write, temp file then fsync then rename, the new state recorded in the vault history
+    Server->>Bucket: When connected, the new state copied off-site within seconds, still ciphertext
+    Server-->>User: Every other open tab and device receives the changed records, still ciphertext, on its live stream
+
+    Note over User,Bucket: Lock
+    User->>Crypto: Lock, idle auto-lock, a reload or closing the tab
+    Crypto->>Crypto: Both keys dropped from memory, the passphrase is needed again
 ```
 
 ### What is encrypted
