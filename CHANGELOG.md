@@ -12,6 +12,8 @@ The format is based on Keep a Changelog, and this project adheres to Semantic Ve
 
 ### Fixed
 
+- **The README screenshots show the preview as 3.4.0 draws it**: seven desktop pictures still showed the preview in the centred column that 3.4.0 removed, and the server panel pictures named 3.3.0. They are retaken, and both slideshows rebuilt. Already on `main` since 3.4.0, as a documentation correction.
+
 ---
 
 ## [3.4.0] - 2026-12-14
