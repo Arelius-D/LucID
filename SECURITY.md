@@ -40,7 +40,7 @@ However, **the implementation as a whole has not been reviewed by an independent
 
 **Not protected:**
 
-- **A compromised endpoint.** If your device has malware, a keylogger, or a hostile browser extension, the passphrase can be captured as you type it. No client-side encryption survives a compromised client.
+- **A compromised endpoint.** If your device has malware, a keylogger, or a hostile browser extension, the passphrase can be captured as you type it, and while the vault is unlocked the keys can be read from the page's memory. No client-side encryption survives a compromised client. Two things outlast the session on a device: a passphrase saved in the browser's own password store, which tools that read browser profiles can decrypt as you, and, from versions up to 3.4.0, the keys those versions left in the browser's IndexedDB on disk, which stay there until the browser rewrites its storage or the site's data is deleted (README, Session handling).
 - **A weak passphrase.** Key strength derives from your passphrase. 600,000 PBKDF2 iterations raise the cost per guess, but a short or common passphrase remains brute-forceable.
 - **Metadata.** Record identifiers, timestamps, and the count and structure of notes and folders are stored in plaintext. Identifiers are deliberately non-descriptive (randomly generated) so they reveal nothing about content, but they are readable. An observer with server access can see *that* you have 40 notes across 5 folders and when they were modified, never *what* they contain. The vault history adds the times of past saves to that metadata, since each copy is named by when its state was written. And because a record nobody touched keeps its ciphertext between saves, and a save sends only the records it changed, the server can also tell which records a save changed. For notes, their plaintext `updatedAt` already said as much. A note changed on the same lines in two places carries the other version, encrypted, until you choose; the name of that field is not encrypted, so the server can tell that such a note is waiting for a choice.
 - **Lost passphrases.** There is no backdoor, no recovery key, no reset. If you lose your passphrase your notes are permanently unreadable. This is a deliberate consequence of zero-knowledge encryption, not an oversight.
@@ -63,7 +63,7 @@ However, **the implementation as a whole has not been reviewed by an independent
 | Key handling | Non-extractable `CryptoKey`; raw key material is never exposed to JavaScript |
 | Write authorization | HMAC-SHA256 token from a second PBKDF2 derivation (vault salt plus a fixed label, same iterations) under a non-extractable key; the server stores only the token's SHA-256 |
 | Passphrase storage | Never persisted, in any form, anywhere |
-| Session handling | Non-extractable keys (encryption and write authorization) held in IndexedDB, gated by a per-tab session token; destroyed on lock and on idle auto-lock |
+| Session handling | Both keys (encryption and write authorization) held in the page's memory only, never in browser storage; a reload or a closed tab asks for the passphrase again; dropped on lock and on idle auto-lock |
 
 The salt is stored unencrypted by necessity: it must be readable to derive the key. A salt is not a secret; its purpose is to make every vault's derivation unique so that one precomputed attack cannot be reused across vaults.
 

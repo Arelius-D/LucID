@@ -264,7 +264,11 @@ A second key is derived the same way from the same passphrase, with a fixed labe
 
 ### Session handling
 
-While unlocked, the two non-extractable keys, one for encryption and one for write authorization, are held in IndexedDB and gated by a per-tab session token. The passphrase itself is never persisted in any form. Locking the vault, or the idle auto-lock firing, destroys both.
+While unlocked, the two keys, one for encryption and one for write authorization, exist only in the page's memory. Nothing derived from the passphrase is written to the browser's storage, so reloading the page, closing the tab, or a phone discarding a tab in the background asks for the passphrase again. Locking the vault, or the idle auto-lock firing, drops both keys. The passphrase itself is never persisted in any form.
+
+Up to 3.4.0 both keys were kept in the browser's IndexedDB, so a reload stayed unlocked. Being non-extractable, they could not be read by any script, but the browser stored their raw bytes in its profile on disk, where any program that copies the profile could read them, and they stayed there after the tab closed, Lock included. Since then every page load deletes that database, but the browser keeps deleted data on disk until it rewrites its storage. To remove it at once, delete the site's data for your LucID address in each browser where you unlocked a version up to 3.4.0 (in the browser's site settings for that address). That also resets LucID's display settings there, such as theme and fonts, and if LucID shares its address with other apps (served under a path), their data in that browser goes too.
+
+A passphrase you let the browser save sits in the browser's own password store, which tools that read browser profiles can decrypt as you. Keep it in a separate password manager, or in your head.
 
 ### Hardening
 
