@@ -730,137 +730,38 @@ async function writeAuthToken(writeAuthKey) {
   return bytesToB64(new Uint8Array(sig));
 }
 
-// ─── SESSION KEY STORAGE (S-03) ────────────────────
-// The master passphrase is NEVER persisted. We keep the derived, non-extractable
-// CryptoKey in IndexedDB — its bytes cannot be read back by any script (unlike a
-// passphrase string in sessionStorage, which an XSS could simply read). A per-tab
-// session token gates reuse, preserving the previous "unlocked until tab closes"
-// behaviour.
-const IDB_NAME = "lucid-vault";
-const IDB_STORE = "keys";
-const IDB_RECORD = "session-key";
-const SESSION_TOKEN = "lucid-session";
+// ─── SESSION KEYS (S-03) ───────────────────────────
+// The master passphrase is never persisted, and neither are the two keys derived
+// from it: they live only in this page's memory (state.encryptionKey, and the
+// write token made from the write key), so a reload, a closed tab or a tab the
+// browser discarded asks for the passphrase again.
+//
+// Up to 3.4.0 both keys were kept in IndexedDB so a reload stayed unlocked.
+// "Non-extractable" only stops scripts: the browser wrote their raw bytes into its
+// profile on disk, readable by any program that copies the profile, and they stayed
+// there after the tab closed. Deleting them did not take them off the disk either:
+// tested in Chrome, deleting the record (what Lock did) and deleting the whole
+// database both left the bytes in the profile's files, and only clearing the site's
+// data removed them.
+//
+// Every page load removes what an older version stored, the key database and this
+// tab's token, so a page can no longer reach those keys. The bytes leave the disk
+// when the browser rewrites its storage, or at once when the site's data is cleared
+// (README, Session handling).
+const LEGACY_KEY_DB = "lucid-vault";
+const LEGACY_SESSION_TOKEN = "lucid-session";
 
-function idbOpen() {
-  return new Promise((resolve, reject) => {
-    const req = indexedDB.open(IDB_NAME, 1);
-    req.onupgradeneeded = () => {
-      if (!req.result.objectStoreNames.contains(IDB_STORE))
-        req.result.createObjectStore(IDB_STORE);
-    };
-    req.onsuccess = () => resolve(req.result);
-    req.onerror = () => reject(req.error);
-  });
-}
-
-function idbPut(value) {
-  return idbOpen().then(
-    (db) =>
-      new Promise((resolve, reject) => {
-        const tx = db.transaction(IDB_STORE, "readwrite");
-        tx.objectStore(IDB_STORE).put(value, IDB_RECORD);
-        tx.oncomplete = () => {
-          db.close();
-          resolve(true);
-        };
-        tx.onerror = () => {
-          db.close();
-          reject(tx.error);
-        };
-      }),
-  );
-}
-
-function idbGet() {
-  return idbOpen().then(
-    (db) =>
-      new Promise((resolve, reject) => {
-        const tx = db.transaction(IDB_STORE, "readonly");
-        const r = tx.objectStore(IDB_STORE).get(IDB_RECORD);
-        r.onsuccess = () => {
-          db.close();
-          resolve(r.result || null);
-        };
-        r.onerror = () => {
-          db.close();
-          reject(r.error);
-        };
-      }),
-  );
-}
-
-async function persistSessionKey(key, writeAuthKey) {
+function removeLegacySessionKeys() {
   try {
-    const token =
-      (crypto.randomUUID && crypto.randomUUID()) ||
-      String(Date.now()) + Math.random().toString(36).slice(2);
-    await idbPut({ key, writeAuthKey, token });
-    sessionStorage.setItem(SESSION_TOKEN, token);
+    sessionStorage.removeItem(LEGACY_SESSION_TOKEN);
   } catch (e) {
-    console.warn(
-      "Session key not persisted; passphrase will be required after reload.",
-      e,
-    );
+    /* storage unavailable: nothing was kept there either */
   }
-}
-
-async function clearSessionKey() {
-  sessionStorage.removeItem(SESSION_TOKEN);
   try {
-    const db = await idbOpen();
-    await new Promise((resolve) => {
-      const tx = db.transaction(IDB_STORE, "readwrite");
-      tx.objectStore(IDB_STORE).delete(IDB_RECORD);
-      tx.oncomplete = () => {
-        db.close();
-        resolve();
-      };
-      tx.onerror = () => {
-        db.close();
-        resolve();
-      };
-    });
+    indexedDB.deleteDatabase(LEGACY_KEY_DB);
   } catch (e) {
-    /* nothing to clear */
+    /* IndexedDB unavailable: nothing was kept there either */
   }
-}
-
-async function restoreKeyFromSession() {
-  const token = sessionStorage.getItem(SESSION_TOKEN);
-  if (!token) return false;
-  try {
-    const rec = await idbGet();
-    // A record saved by a version before 2.20.0 has no writeAuthKey, and nothing
-    // could save with it, so it is not restored: the passphrase is asked once.
-    if (
-      rec &&
-      rec.key &&
-      rec.writeAuthKey &&
-      rec.token === token &&
-      state.authVerifier
-    ) {
-      const check = await tryDecryptText(state.authVerifier, rec.key);
-      if (check === AUTH_MAGIC_SENTINEL) {
-        state.encryptionKey = rec.key;
-        state.writeToken = await writeAuthToken(rec.writeAuthKey);
-        const src = state.rawStore || {
-          folders: state.folders,
-          notes: state.notes,
-        };
-        const plain = await decryptVaultIntoState(src, rec.key);
-        state.folders = plain.folders;
-        state.notes = plain.notes;
-        state.tagLibrary = plain.tags;
-        adoptSyncBase(src, plain);
-        state.vaultPlain = true;
-        return true;
-      }
-    }
-  } catch (e) {
-    console.warn("Session key restore failed:", e);
-  }
-  await clearSessionKey();
-  return false;
 }
 
 function bytesToBase64(bytes) {
@@ -1223,13 +1124,12 @@ async function fetchStore() {
     } else {
       openAll();
     }
-    localStorage.removeItem("lucid-open-tags"); // S-13: purge the legacy plaintext copy from disk
-    const savedOpenTags = sessionStorage.getItem("lucid-open-tags");
-    if (savedOpenTags !== null) {
-      try {
-        state.openTagNames = new Set(JSON.parse(savedOpenTags));
-      } catch (e) {}
-    }
+    // S-13: which tags are open is a list of tag names, which are content, so it is
+    // kept in memory only. Both copies older versions stored are removed: the one in
+    // localStorage, and the one in sessionStorage, which the browser writes to disk
+    // as well (to restore sessions).
+    localStorage.removeItem("lucid-open-tags");
+    sessionStorage.removeItem("lucid-open-tags");
 
     // No selection here: at this point the notes are still ciphertext, so the
     // trashed flag cannot be read (it is an encrypted 'y'/'n'). The first LIVE
@@ -1423,17 +1323,13 @@ function updateLockScreenUI() {
 // Persist tree open/collapse state. Folder ids are opaque and may live in
 // localStorage; tag names are USER CONTENT in plaintext (S-13) — the vault
 // encrypts tags at rest precisely because taxonomy is content, so the open-tags
-// set is session-scoped: it dies with the tab like the unlock token, and never
-// touches disk unencrypted.
+// set (state.openTagNames) stays in memory and is never written anywhere. It was
+// kept in sessionStorage until 3.4.0, which the browser writes to disk too.
 function saveTreeState() {
   try {
     localStorage.setItem(
       "lucid-open-folders",
       JSON.stringify([...state.openFolderIds]),
-    );
-    sessionStorage.setItem(
-      "lucid-open-tags",
-      JSON.stringify([...state.openTagNames]),
     );
   } catch (e) {}
 }
@@ -7205,7 +7101,6 @@ document.addEventListener("DOMContentLoaded", async () => {
           lockBtn.textContent = "Unlock";
           lockBtn.disabled = false;
           state.encryptionKey = null;
-          await clearSessionKey();
           return;
         }
       }
@@ -7252,12 +7147,12 @@ document.addEventListener("DOMContentLoaded", async () => {
         // primed it before unlock, when every title was still ciphertext, and
         // nothing re-primed it here — so the cache held ENC: strings for the whole
         // session and each renderer quietly fell back to note.title to cover it.
-        // The session-restore path already did this; the passphrase path did not.
+        // The old session-restore path did this; the passphrase path did not.
         await preloadDecryptedTitles();
       }
       await settleVaultOnEntry();
 
-      await persistSessionKey(derived, writeAuthKey); // non-extractable keys, never the passphrase
+      // The keys stay in this page's memory only (SESSION KEYS, S-03).
       lockScreen.classList.add("hidden");
       document.getElementById("app").classList.remove("hidden");
       updateVaultShield();
@@ -7667,7 +7562,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     applyOffsiteStatus(null); // the next unlock's stream sends it afresh
     await drainSaves(); // J-02 + coalescer: neither a debounced edit nor a flying write may outrun the lock
     clearUnsaved(); // what a failed save left here goes with the key
-    clearSessionKey(); // wipes the stored CryptoKeys + session token
+    // The keys were only ever in memory (SESSION KEYS, S-03): dropping them is the lock.
     state.encryptionKey = null;
     state.writeToken = null;
     state.vaultPlain = false; // nothing may be written until the next decrypt
@@ -8369,21 +8264,10 @@ document.addEventListener("DOMContentLoaded", async () => {
   // After every desktop control is wired: its listeners run after theirs.
   initPhoneLayout();
 
-  const restored = await restoreKeyFromSession();
-  if (restored) {
-    await preloadDecryptedTitles();
-    await settleVaultOnEntry();
-    lockScreen.classList.add("hidden");
-    document.getElementById("app").classList.remove("hidden");
-    updateVaultShield();
-    renderAll();
-    playVaultEntrance();
-    reportInterruptedImport();
-    startLiveSync();
-  } else {
-    lockScreen.classList.remove("hidden");
-    updateLockScreenUI();
-  }
+  // Every page load starts locked: the keys exist only in a page's memory.
+  removeLegacySessionKeys();
+  lockScreen.classList.remove("hidden");
+  updateLockScreenUI();
 
   document.addEventListener("keydown", (e) => {
     if ((e.ctrlKey || e.metaKey) && e.key === "s") {
