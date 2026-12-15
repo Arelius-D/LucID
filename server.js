@@ -3,6 +3,7 @@ const fs = require('fs');
 const path = require('path');
 const cors = require('cors');
 const crypto = require('crypto');
+const os = require('os');
 
 const app = express();
 const PORT = process.env.PORT || 3000;
@@ -74,8 +75,10 @@ function newestUpdatedAt(notes) {
 }
 app.use('/api', (req, res, next) => {
   // The server panel polls these two while it is open; logging them would flood
-  // the very log it shows.
+  // the very log it shows. Replicas ask each other every few seconds; what that
+  // changes is logged as an event of its own (see Replicas).
   if (req.path === '/log' || req.path === '/backup') return next();
+  if (REPLICAS && req.path.startsWith('/peer')) return next();
   const started = process.hrtime.bigint();
   // One line per request, written when its response finishes. The live change
   // stream (GET /api/events) never finishes on its own, so its line is written
@@ -431,10 +434,29 @@ function loadHistory({ sweep = false } = {}) {
       continue;
     }
     for (const h of manifestHashes(manifest)) vaultHistory.refs.set(h, (vaultHistory.refs.get(h) || 0) + 1);
-    vaultHistory.entries.push({ name, rev: Number(m[1]), t: timeOfStamp(m[2]), storeHash: manifest.storeSha256 });
+    vaultHistory.entries.push({
+      name,
+      rev: Number(m[1]),
+      t: timeOfStamp(m[2]),
+      storeHash: manifest.storeSha256,
+      commit: STATE_RE.test(manifest.commit || '') ? manifest.commit : null,
+      parents: Array.isArray(manifest.parents) ? manifest.parents.filter(p => STATE_RE.test(p)) : null,
+      mergeOf: Array.isArray(manifest.mergeOf) ? manifest.mergeOf : null,
+      origin: typeof manifest.origin === 'string' ? manifest.origin : null
+    });
   }
   vaultHistory.entries.sort((a, b) => a.rev - b.rev);
+  // A manifest written before commits had names gets one made from its file name
+  // and state, the same on every copy of that file, with the revision before it as
+  // its parent.
+  let previous = null;
+  for (const e of vaultHistory.entries) {
+    if (!e.commit) e.commit = sha256hex(`lucid-commit|legacy|${e.name}|${e.storeHash}`);
+    if (!e.parents) e.parents = previous ? [previous.commit] : [];
+    previous = e;
+  }
   vaultHistory.head = vaultHistory.entries[vaultHistory.entries.length - 1] || null;
+  lineageFromHistory();
 
   if (sweep && vaultHistory.sweepable && fs.existsSync(OBJECTS_DIR)) {
     for (const shard of fs.readdirSync(OBJECTS_DIR)) {
@@ -457,6 +479,12 @@ function pruneHistory() {
   const newestFirst = [...vaultHistory.entries].sort((a, b) => b.t - a.t || b.rev - a.rev);
   const keep = new Set(newestFirst.slice(0, BACKUP_KEEP.recent).map(e => e.name));
   if (vaultHistory.head) keep.add(vaultHistory.head.name);
+  // A replica keeps the last state it knows it shares with each peer: a merge after
+  // the two were apart starts from it (see Replicas).
+  for (const hash of pinnedStates()) {
+    const e = newestFirst.find(x => x.storeHash === hash);
+    if (e) keep.add(e.name);
+  }
   const tiers = [
     [BACKUP_KEEP.hours, 3600e3],
     [BACKUP_KEEP.days, 86400e3],
@@ -496,6 +524,15 @@ function pruneHistory() {
 
 // Records a vault state as the new newest revision. Objects are written before the
 // manifest that names them, so a manifest on disk never points at a missing object.
+//
+// Each revision is also a commit: a name of its own (commit), the commits it was
+// made from (parents: the revision before it; the two heads it joins, for a merge),
+// the state it was built on (parentHash), and the instance that wrote it (origin).
+// A state's hash says what the vault holds; a commit says where in its story that
+// is, which a state hash cannot: a restore, or a note created and then deleted,
+// brings back an earlier state's exact hash. Replicas compare commits to tell
+// whether one is behind the other (see Replicas). A replica taking another's
+// revision keeps that revision's commit and parents, so both name it alike.
 function commitVault(vault, source, writtenAt, extra = {}) {
   ensureDir(MANIFESTS_DIR);
   const meta = {};
@@ -505,18 +542,32 @@ function commitVault(vault, source, writtenAt, extra = {}) {
     else meta[key] = value;
   }
   const head = vaultHistory.head;
+  const storeSha256 = vaultHash(vault);
+  const { commit: givenCommit, parents: givenParents, ...more } = extra;
+  const parents = givenParents || (head ? [head.commit] : []);
+  const commit = givenCommit || sha256hex(canonical({
+    state: storeSha256,
+    parents,
+    origin: INSTANCE_ID,
+    writtenAt: writtenAt.toISOString(),
+    nonce: crypto.randomBytes(8).toString('hex')
+  }));
   const manifest = {
     format: HISTORY_FORMAT,
     rev: (head ? head.rev : 0) + 1,
     parent: head ? head.rev : null,
     writtenAt: writtenAt.toISOString(),
     source,
-    ...extra,
+    origin: INSTANCE_ID,
+    commit,
+    parents,
+    parentHash: head ? head.storeHash : null,
+    ...more,
     // A vault not set up yet: the starter notes a new install opens with. Such a
     // state is never restored, since that would leave the server without an owner,
     // and saying so here lets a list mark it without reading its records.
     ...(vault.authVerifier ? {} : { unclaimed: true }),
-    storeSha256: vaultHash(vault),
+    storeSha256,
     meta: putObject(meta),
     records
   };
@@ -524,9 +575,19 @@ function commitVault(vault, source, writtenAt, extra = {}) {
   writeFileAtomic(path.join(MANIFESTS_DIR, name), JSON.stringify(manifest, null, 2));
 
   for (const h of manifestHashes(manifest)) vaultHistory.refs.set(h, (vaultHistory.refs.get(h) || 0) + 1);
-  const entry = { name, rev: manifest.rev, t: writtenAt.getTime(), storeHash: manifest.storeSha256 };
+  const entry = {
+    name,
+    rev: manifest.rev,
+    t: writtenAt.getTime(),
+    storeHash: storeSha256,
+    commit,
+    parents,
+    mergeOf: Array.isArray(more.mergeOf) ? more.mergeOf : null,
+    origin: INSTANCE_ID
+  };
   vaultHistory.entries.push(entry);
   vaultHistory.head = entry;
+  lineageFromHistory([entry]);
 
   try {
     pruneHistory();
@@ -536,6 +597,7 @@ function commitVault(vault, source, writtenAt, extra = {}) {
     console.error('Vault history prune failed:', err.message);
   }
   scheduleOffsite();
+  notifyPeers();
   return entry;
 }
 
@@ -927,19 +989,48 @@ const offsiteKey = {
   manifest: name => `${S3.prefix}/manifests/${name}`,
   // Names the one vault whose backups live under this prefix, so a second vault
   // pointed at the same place is refused instead of mixed in.
-  marker: () => `${S3.prefix}/vault.json`
+  marker: () => `${S3.prefix}/vault.json`,
+  // With replicas (PEERS), names the one instance whose backups live under this
+  // prefix. Every replica holds the same vault, so the marker above lets them all
+  // in; but each prunes by its own history, and two sharing one prefix would delete
+  // records the other's states still need.
+  instance: () => `${S3.prefix}/instance.json`
 };
+
+// The replica whose backups this prefix holds, or null when none has claimed it.
+// With claim, an unclaimed prefix becomes this instance's (write-once, so two
+// replicas starting together cannot both get it).
+async function offsiteInstanceOwner(claim) {
+  let there = await s3Get(offsiteKey.instance());
+  if (!there && claim) {
+    const mine = Buffer.from(JSON.stringify({ format: 'lucid-offsite-instance/1', instance: INSTANCE_ID }));
+    there = await s3PutOnce(offsiteKey.instance(), mine) === 'stored' ? mine : await s3Get(offsiteKey.instance());
+  }
+  if (!there) return null;
+  try {
+    return String(JSON.parse(there.toString('utf8')).instance);
+  } catch (err) {
+    return '?';
+  }
+}
+
+const replicaPrefixTaken = owner => `bucket ${S3.bucket} holds the backups of another LucID instance of this vault, "${owner}", under ${S3.prefix}/. ` +
+  `Each replica prunes by its own history, so two sharing one folder would delete records the other still needs. ` +
+  `Give each replica its own BACKUP_S3_PREFIX (or, if "${owner}" is this instance under its earlier name, set INSTANCE_ID=${owner}).`;
 
 // A vault's identity off-site: a hash of its salt, which is random per vault and
 // already public. Null until the vault has been set up (the seed has no salt), and
 // nothing is uploaded before then.
 function vaultIdentity() {
   try {
-    const v = readData();
-    return v && v.kdf && v.kdf.salt ? sha256hex('lucid-vault|' + v.kdf.salt) : null;
+    return identityOf(readData());
   } catch (err) {
     return null;
   }
+}
+
+function identityOf(v) {
+  return v && v.kdf && v.kdf.salt ? sha256hex('lucid-vault|' + v.kdf.salt) : null;
 }
 
 // What this process knows about the bucket, and the deletions retention still owes.
@@ -949,6 +1040,7 @@ const offsite = {
   deletes: [], // { kind: 'manifest' | 'object', name, hashes? } in pruning order
   keptByLock: new Set(), // objects a locked manifest still needs: never deleted
   identity: null, // the vault identity confirmed against the bucket's marker
+  claimed: null, // with replicas: this instance, once the prefix is confirmed as its own
   lastOk: null,
   lastError: null,
   failures: 0,
@@ -1006,6 +1098,11 @@ async function runOffsite() {
         throw new Error(`bucket ${S3.bucket} holds the backups of a different vault under ${S3.prefix}/. Give this vault its own BACKUP_S3_PREFIX.`);
       }
       offsite.identity = identity;
+    }
+    if (REPLICAS && offsite.claimed !== INSTANCE_ID) {
+      const owner = await offsiteInstanceOwner(true);
+      if (owner !== INSTANCE_ID) throw new Error(replicaPrefixTaken(owner));
+      offsite.claimed = INSTANCE_ID;
     }
     if (!offsite.manifests) {
       const name = k => k.slice(k.lastIndexOf('/') + 1);
@@ -1133,7 +1230,7 @@ async function waitForOffsiteIdle() {
 function useOffsiteSettings(next) {
   S3 = next;
   Object.assign(offsite, {
-    manifests: null, objects: null, deletes: [], keptByLock: new Set(), identity: null,
+    manifests: null, objects: null, deletes: [], keptByLock: new Set(), identity: null, claimed: null,
     lastOk: null, lastError: null, failures: 0, again: false
   });
   if (S3 && !s3SetupProblem()) {
@@ -1178,7 +1275,12 @@ async function markerConflict() {
   if (!there) return null;
   let theirs = null;
   try { theirs = JSON.parse(there.toString('utf8')).vault; } catch (err) {}
-  return theirs === identity ? null : `Folder taken: ${S3.prefix}/ in ${S3.bucket} holds another vault's backups`;
+  if (theirs !== identity) return `Folder taken: ${S3.prefix}/ in ${S3.bucket} holds another vault's backups`;
+  if (REPLICAS) {
+    const owner = await offsiteInstanceOwner(false);
+    if (owner && owner !== INSTANCE_ID) return `Folder taken: ${S3.prefix}/ in ${S3.bucket} holds another replica's backups (${owner})`;
+  }
+  return null;
 }
 
 async function remoteManifestNames() {
@@ -1274,6 +1376,845 @@ async function mapLimit(items, limit, fn) {
   return out;
 }
 
+// Replicas. Two or more LucID instances, each with its own data directory, can hold
+// the same vault and keep each other up to date, server to server: one at home and
+// one on a rented server, say, with a gateway in front sending browsers to whichever
+// answers. Each keeps working on its own while it cannot reach the others, and they
+// heal by themselves when they can again. PEERS names the others (their base URLs as
+// this server reaches them), PEER_TOKEN is a secret they all share, and INSTANCE_ID
+// names this one (the host name by default). Without PEERS none of this runs, and
+// none of its routes exist.
+//
+// What moves between replicas is the vault history: manifests and objects, the same
+// ciphertext store.json holds. Every PULL_EVERY_MS, and at once when a peer says it
+// has written something, each replica asks every peer for its newest commit (see
+// commitVault) and compares it with its own:
+//
+//   the same commit, or one this replica      nothing to do: the peer is behind and
+//   has already passed                        takes this replica's on its own pull
+//   one that follows from this replica's      taken as it is, under the same commit
+//   head (a fast-forward)                     and with the same state hash
+//   both wrote while apart                    merged, record by record, against the
+//                                             newest commit both have
+//
+// The merge works on ciphertext, so no replica ever reads a note, and it is
+// deterministic: two replicas merging the same two commits at the same moment write
+// the same vault under the same commit, and from then on agree. Per folder or note
+// (by id), against the common state:
+//
+//   changed on one side only                  that side's
+//   changed the same way on both              kept once
+//   deleted on one side, untouched on the     deleted
+//   other
+//   deleted on one side, changed on the       the change wins, as in the browser:
+//   other                                     losing an edit is worse than undoing a
+//                                             delete
+//   a note changed differently on both        the version with the later updatedAt
+//                                             wins and carries the other's title and
+//                                             text as conflictRemote, which the
+//                                             browser shows as a conflict to choose
+//                                             from; when the winner carries a
+//                                             conflict already, the other version is
+//                                             kept in the history only
+//   a folder changed differently on both      the one whose bytes hash higher; the
+//                                             other is kept in the history
+//
+// The tag library merges as a set the same way. The key metadata (kdf, passphrase
+// check, write check) must be the same on both sides; when it is not, nothing is
+// merged, and the log and the server panel say so.
+//
+// A browser cannot tell an older vault from a newer one: on a refused save or a
+// change it cannot apply it reads the whole vault and merges it into what it holds,
+// and a record missing from what the server sent, and untouched in the tab, is taken
+// as deleted elsewhere. A replica must therefore never answer a tab with a state
+// older than the one the tab holds. A save naming a state this replica has never
+// held (its lineage, below, does not have it) first pulls from every peer, for at
+// most CATCH_UP_MS. Known by then, the save goes on as usual (412 if the state is
+// older than the head). Still unknown while some peer could not be asked, it is
+// refused with 503 NOT_CAUGHT_UP: the browser keeps its changes and tries again.
+// Unknown although every peer answered, no replica has it (a tab older than any
+// lineage reaches back), and the save is answered as a single server answers it.
+// The change stream does the same with the state a tab names when it connects.
+// docs/multi-instance/replicas.md has the rest, including what this cannot cover.
+const PEERS = (process.env.PEERS || '').split(',').map(s => s.trim().replace(/\/+$/, '')).filter(Boolean);
+const REPLICAS = PEERS.length > 0;
+const PEER_TOKEN = process.env.PEER_TOKEN || '';
+const INSTANCE_ID_GIVEN = (process.env.INSTANCE_ID || '').trim();
+const INSTANCE_ID = INSTANCE_ID_GIVEN || os.hostname();
+const REPLICA_FORMAT = 'lucid-replica/1';
+const PULL_EVERY_MS = 5000;
+const CATCH_UP_MS = 3000;
+const PEER_TIMEOUT_MS = 5000;
+const NOTIFY_TIMEOUT_MS = 2000;
+const OBJECTS_TIMEOUT_MS = 30000;
+const PAGE_SIZE = 500;
+const MAX_PAGES = 200;
+const OBJECT_BATCH = 200;
+const LINEAGE_KEEP = 50000;
+const LINEAGE_FILE = BACKUP_DIR ? path.join(BACKUP_DIR, 'lineage.jsonl') : null;
+const PINS_FILE = BACKUP_DIR ? path.join(BACKUP_DIR, 'replicas.json') : null;
+const PEER_TOKEN_HASH = crypto.createHash('sha256').update(PEER_TOKEN, 'utf8').digest();
+const isHash = v => typeof v === 'string' && STATE_RE.test(v);
+
+// Why this server cannot run as a replica with the settings given, or null.
+function replicaConfigProblem() {
+  if (!PEER_TOKEN) return 'PEERS is set but PEER_TOKEN is not: every replica needs the same shared secret.';
+  if (PEER_TOKEN.length < 16) return 'PEER_TOKEN is shorter than 16 characters: use a long random secret (openssl rand -hex 32).';
+  if (!BACKUP_DIR) return 'replicas copy the vault history to each other, and it is switched off (BACKUP_DIR=off).';
+  for (const url of PEERS) {
+    let u;
+    try { u = new URL(url); } catch (err) { return `PEERS holds ${url}, which is not a web address.`; }
+    if (!/^https?:$/.test(u.protocol)) return `PEERS holds ${url}: a peer's address starts with http:// or https://.`;
+  }
+  return null;
+}
+
+const replicas = {
+  started: false,
+  timer: null,
+  pins: {}, // peer URL -> the newest state known to be on both sides
+  pinsLoaded: false,
+  lastMergeAt: null,
+  peers: PEERS.map(url => ({
+    url,
+    running: null, // the pull in progress
+    again: false, // asked for again while one was in progress
+    result: null, // { startedAt, ok } of the last pull that ended
+    reachable: null,
+    lastPullAt: null,
+    lastOkAt: null,
+    lastError: null,
+    problem: null, // why its vault is not being taken, when it answers but cannot be
+    theirs: null, // what it said about itself last
+    lastMergeAt: null,
+    lastAdoptAt: null
+  }))
+};
+
+// The lineage: every commit this replica's head descends from, back to LINEAGE_KEEP
+// commits, each with its parents and its state hash. The manifests cannot serve for
+// it, because retention deletes them; this is one short line per commit in
+// BACKUP_DIR/lineage.jsonl, kept by replicas only. It holds this replica's own
+// commits and the ones it took or merged from a peer, and nothing else, so every
+// state it names is one the head has come through: older than the head, or the head.
+const lineage = { loaded: false, byCommit: new Map(), order: [], states: new Map() };
+
+function lineageAdd(e, persist = true) {
+  if (lineage.byCommit.has(e.c)) return false;
+  const entry = { c: e.c, s: e.s, p: e.p, t: e.t || null, o: e.o || null };
+  if (Array.isArray(e.m) && e.m.every(isHash)) entry.m = e.m;
+  lineage.byCommit.set(entry.c, entry);
+  lineage.order.push(entry);
+  lineage.states.set(entry.s, (lineage.states.get(entry.s) || 0) + 1);
+  if (persist) {
+    // Not fsynced: a line lost in a crash is rebuilt from its manifest, or fetched
+    // from the peer again.
+    ensureDir(BACKUP_DIR);
+    fs.appendFileSync(LINEAGE_FILE, JSON.stringify(entry) + '\n');
+    if (lineage.order.length > LINEAGE_KEEP * 1.25) lineageCompact();
+  }
+  return true;
+}
+
+function lineageCompact() {
+  lineage.order = lineage.order.slice(-LINEAGE_KEEP);
+  lineage.byCommit = new Map(lineage.order.map(e => [e.c, e]));
+  lineage.states = new Map();
+  for (const e of lineage.order) lineage.states.set(e.s, (lineage.states.get(e.s) || 0) + 1);
+  writeFileAtomic(LINEAGE_FILE, lineage.order.map(e => JSON.stringify(e) + '\n').join(''));
+}
+
+// Commits the history holds and the lineage does not: written before this server
+// ran as a replica, or a line lost in a crash.
+function lineageFromHistory(entries = vaultHistory.entries) {
+  if (!lineage.loaded) return;
+  for (const e of entries) {
+    if (!isHash(e.commit) || !isHash(e.storeHash)) continue;
+    lineageAdd({ c: e.commit, s: e.storeHash, p: e.parents || [], t: new Date(e.t).toISOString(), o: e.origin, m: e.mergeOf });
+  }
+}
+
+function lineageLoad() {
+  Object.assign(lineage, { loaded: false, byCommit: new Map(), order: [], states: new Map() });
+  let text = '';
+  try {
+    text = fs.readFileSync(LINEAGE_FILE, 'utf8');
+  } catch (err) {
+    if (err.code !== 'ENOENT') console.error(`Replicas: cannot read ${LINEAGE_FILE} (${err.message}); rebuilding it from the history.`);
+  }
+  for (const line of text.split('\n')) {
+    if (!line.trim()) continue;
+    let e;
+    try { e = JSON.parse(line); } catch (err) { continue; } // a line cut short by a crash
+    if (e && isHash(e.c) && isHash(e.s) && Array.isArray(e.p) && e.p.every(isHash)) lineageAdd(e, false);
+  }
+  lineage.loaded = true;
+  lineageFromHistory();
+  if (lineage.order.length > LINEAGE_KEEP) lineageCompact();
+}
+
+// Whether this replica has ever held the state a browser names.
+function stateKnown(hash) {
+  return lineage.states.has(hash);
+}
+
+// Whether `ancestor` is `from` or one of the commits it descends from.
+function lineageReaches(from, ancestor) {
+  const stack = [from];
+  const seen = new Set();
+  while (stack.length) {
+    const c = stack.pop();
+    if (c === ancestor) return true;
+    if (seen.has(c)) continue;
+    seen.add(c);
+    const e = lineage.byCommit.get(c);
+    if (e) for (const p of e.p) stack.push(p);
+  }
+  return false;
+}
+
+// Per peer, the newest state this replica knows both hold. Retention keeps it
+// (pruneHistory), so after any time apart the two still have the state a merge
+// starts from. Kept in BACKUP_DIR/replicas.json, so a restart during a partition
+// does not lose it.
+function loadPins() {
+  replicas.pinsLoaded = true;
+  try {
+    const saved = JSON.parse(fs.readFileSync(PINS_FILE, 'utf8'));
+    for (const [url, hash] of Object.entries((saved && saved.pins) || {})) {
+      if (PEERS.includes(url) && isHash(hash)) replicas.pins[url] = hash;
+    }
+  } catch (err) {
+    // None yet.
+  }
+}
+
+function pinnedStates() {
+  if (!REPLICAS || !PINS_FILE) return [];
+  if (!replicas.pinsLoaded) loadPins();
+  return [...new Set(Object.values(replicas.pins))];
+}
+
+function setPin(peer, hash) {
+  if (replicas.pins[peer.url] === hash || !vaultHistory.entries.some(e => e.storeHash === hash)) return;
+  replicas.pins[peer.url] = hash;
+  try {
+    ensureDir(BACKUP_DIR);
+    writeFileAtomic(PINS_FILE, JSON.stringify({ format: 'lucid-replica-pins/1', pins: replicas.pins }, null, 2) + '\n');
+  } catch (err) {
+    console.error(`Replicas: cannot write ${PINS_FILE}: ${err.message}`);
+  }
+}
+
+// The vault on disk, summed up for the peers that ask every few seconds: read again
+// only when the file has changed.
+let liveCache = null;
+function liveSummary() {
+  let st;
+  try { st = fs.statSync(DATA_FILE); } catch (err) { return null; }
+  if (liveCache && liveCache.ino === st.ino && liveCache.mtimeMs === st.mtimeMs && liveCache.size === st.size) return liveCache;
+  const vault = readLiveForRestore();
+  if (!vault) return null;
+  liveCache = { ino: st.ino, mtimeMs: st.mtimeMs, size: st.size, hash: vaultHash(vault), identity: identityOf(vault), claimed: !!vault.authVerifier };
+  return liveCache;
+}
+
+class PeerUnreachable extends Error {}
+
+function peerName(peer) {
+  return peer.theirs && peer.theirs.instance ? `${peer.theirs.instance} (${peer.url})` : peer.url;
+}
+
+async function peerRequest(peer, route, { method = 'GET', body, timeoutMs = PEER_TIMEOUT_MS } = {}) {
+  const headers = { authorization: `Bearer ${PEER_TOKEN}` };
+  if (body !== undefined) headers['content-type'] = 'application/json';
+  try {
+    return await fetch(peer.url + route, {
+      method,
+      headers,
+      body: body === undefined ? undefined : JSON.stringify(body),
+      signal: AbortSignal.timeout(timeoutMs)
+    });
+  } catch (err) {
+    const why = err.name === 'TimeoutError'
+      ? `no answer within ${timeoutMs / 1000} s`
+      : (err.cause && (err.cause.code || err.cause.message)) || err.name || err.message;
+    throw new PeerUnreachable(`${peer.url} could not be reached (${why})`);
+  }
+}
+
+async function peerJson(peer, route, options) {
+  const res = await peerRequest(peer, route, options);
+  if (!res.ok) {
+    await res.arrayBuffer().catch(() => {});
+    throw new Error(res.status === 401
+      ? `${peer.url} refused this instance's PEER_TOKEN`
+      : `${peer.url}${route.split('?')[0]} answered ${res.status}`);
+  }
+  try {
+    return await res.json();
+  } catch (err) {
+    throw new PeerUnreachable(`${peer.url} broke off its answer (${err.name === 'TimeoutError' ? 'too slow' : err.message})`);
+  }
+}
+
+// A commit as a peer lists it, in the lineage's shape, or null when it is not one.
+function lineageEntryOf(e) {
+  if (!e || !isHash(e.commit) || !isHash(e.storeSha256) || !Array.isArray(e.parents)) return null;
+  if (e.parents.length > 8 || !e.parents.every(isHash)) return null;
+  return {
+    c: e.commit,
+    s: e.storeSha256,
+    p: e.parents,
+    t: typeof e.writtenAt === 'string' ? e.writtenAt.slice(0, 40) : null,
+    o: typeof e.origin === 'string' ? e.origin.slice(0, 200) : null,
+    m: Array.isArray(e.mergeOf) && e.mergeOf.length === 2 && e.mergeOf.every(isHash) ? e.mergeOf : undefined
+  };
+}
+
+// Walks back from a peer's head through the commits it listed until each path
+// reaches a commit this replica has. chain: the commits it lacks; frontier: where
+// the paths enter its own lineage; missing: commits neither side could describe.
+function walkTheirs(head, theirs) {
+  const chain = [];
+  const frontier = new Set();
+  const missing = new Set();
+  const seen = new Set();
+  const stack = [head];
+  while (stack.length) {
+    const c = stack.pop();
+    if (seen.has(c)) continue;
+    seen.add(c);
+    if (lineage.byCommit.has(c)) {
+      frontier.add(c);
+      continue;
+    }
+    const e = theirs.get(c);
+    if (!e) {
+      missing.add(c);
+      continue;
+    }
+    chain.push(e);
+    for (const p of e.p) stack.push(p);
+  }
+  return { chain, frontier, missing };
+}
+
+// A peer's lineage, newest first, a page at a time, until every path back from its
+// head reaches a commit this replica has (or the peer has no more to list).
+async function collectTheirs(peer, head) {
+  const theirs = new Map();
+  let before = null;
+  for (let page = 0; page < MAX_PAGES; page++) {
+    const got = await peerJson(peer, `/api/peer/state?limit=${PAGE_SIZE}${before === null ? '' : `&before=${before}`}`);
+    for (const raw of Array.isArray(got.entries) ? got.entries : []) {
+      const e = lineageEntryOf(raw);
+      if (e) theirs.set(e.c, e);
+    }
+    if (!walkTheirs(head, theirs).missing.size || !Number.isInteger(got.next)) break;
+    before = got.next;
+  }
+  return theirs;
+}
+
+// Adds a peer's commits to the lineage, each after its parents.
+function lineageImport(chain) {
+  const byCommit = new Map(chain.map(e => [e.c, e]));
+  const done = new Set();
+  for (const start of chain) {
+    if (done.has(start.c)) continue;
+    const stack = [[start, 0]];
+    const onStack = new Set([start.c]);
+    while (stack.length) {
+      const top = stack[stack.length - 1];
+      const e = top[0];
+      if (top[1] < e.p.length) {
+        const parent = byCommit.get(e.p[top[1]++]);
+        if (parent && !done.has(parent.c) && !onStack.has(parent.c)) {
+          stack.push([parent, 0]);
+          onStack.add(parent.c);
+        }
+        continue;
+      }
+      stack.pop();
+      onStack.delete(e.c);
+      done.add(e.c);
+      lineageAdd(e);
+    }
+  }
+}
+
+// The commit a merge starts from: of the commits both sides have where the peer's
+// history enters this one's, those no other of them descends from, and of those
+// the highest name. Both replicas see the same commits, so both choose the same.
+function pickBase(frontier) {
+  const candidates = [...frontier];
+  const newest = candidates.filter(f => !candidates.some(g => g !== f && lineageReaches(g, f))).sort();
+  return newest.length ? newest[newest.length - 1] : null;
+}
+
+// A state this replica's history holds, rebuilt and checked, or null.
+function localVault(hash) {
+  for (let i = vaultHistory.entries.length - 1; i >= 0; i--) {
+    if (vaultHistory.entries[i].storeHash !== hash) continue;
+    try {
+      return vaultAt(vaultHistory.entries[i].rev).vault;
+    } catch (err) {
+      return null;
+    }
+  }
+  return null;
+}
+
+// A state from a peer: its manifest, then only the records this replica does not
+// have, each checked against the hash it is named by, and the whole checked against
+// the state's own hash. Held in memory; commitVault stores the records with the
+// manifest that names them.
+async function fetchPeerVault(peer, hash) {
+  const local = localVault(hash);
+  if (local) return local;
+  const manifest = await peerJson(peer, `/api/peer/manifest-for/${hash}`);
+  if (!manifest || manifest.format !== HISTORY_FORMAT || manifest.storeSha256 !== hash || !isHash(manifest.meta)) {
+    throw new Error(`${peer.url} sent a manifest that is not the state asked for`);
+  }
+  const lists = Object.entries(manifest.records || {});
+  if (lists.some(([key, hashes]) => !RECORD_LISTS.includes(key) || !Array.isArray(hashes) || !hashes.every(isHash))) {
+    throw new Error(`${peer.url} sent a manifest this version cannot read`);
+  }
+  const texts = new Map();
+  const missing = [];
+  for (const h of new Set(manifestHashes(manifest))) {
+    try {
+      const text = fs.readFileSync(objectPath(h), 'utf8');
+      if (sha256hex(text) === h) {
+        texts.set(h, text);
+        continue;
+      }
+    } catch (err) {
+      // Not here: asked for below.
+    }
+    missing.push(h);
+  }
+  for (let i = 0; i < missing.length; i += OBJECT_BATCH) {
+    const batch = missing.slice(i, i + OBJECT_BATCH);
+    const got = await peerJson(peer, '/api/peer/objects', { method: 'POST', body: { hashes: batch }, timeoutMs: OBJECTS_TIMEOUT_MS });
+    for (const h of batch) {
+      const text = got && got.objects ? got.objects[h] : undefined;
+      if (typeof text !== 'string' || sha256hex(text) !== h) {
+        throw new Error(`${peer.url} could not send the record ${h.slice(0, 12)} of the state asked for`);
+      }
+      texts.set(h, text);
+    }
+  }
+  const vault = { ...JSON.parse(texts.get(manifest.meta)) };
+  for (const [key, hashes] of lists) vault[key] = hashes.map(h => JSON.parse(texts.get(h)));
+  if (vaultHash(vault) !== hash) throw new Error(`the state from ${peer.url} does not reassemble to ${hash.slice(0, 12)}; not used`);
+  return vault;
+}
+
+// Why a peer's vault cannot be taken, or null.
+function vaultProblem(v) {
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return 'not a vault';
+  if (!v.authVerifier) return 'not set up';
+  if (!Array.isArray(v.folders) || !v.folders.every(wellFormed)) return 'malformed folders';
+  if (!Array.isArray(v.notes) || !v.notes.every(wellFormed)) return 'malformed notes';
+  if (v.tags !== undefined && (!Array.isArray(v.tags) || !v.tags.every(t => typeof t === 'string'))) return 'malformed tag library';
+  return null;
+}
+
+// The three-way merge (see Replicas above). Symmetric by construction: nothing in it
+// depends on which side is this replica's. The side whose state hash is higher
+// gives the order; records only the other side has go on top, where the browser
+// puts records new from elsewhere.
+const EMPTY_VAULT = { folders: [], notes: [], tags: [] };
+const asList = v => (Array.isArray(v) ? v : []);
+const recordHash = r => sha256hex(canonical(r));
+
+function vaultMetaAll(v) {
+  const meta = {};
+  for (const [key, value] of Object.entries(v)) if (!RECORD_LISTS.includes(key)) meta[key] = value;
+  return meta;
+}
+
+// Of two versions of one note, [winner, loser]: the later updatedAt, then the
+// higher hash. updatedAt is plaintext and ISO 8601, so it compares as text.
+function laterNote(a, b) {
+  const ta = typeof a.updatedAt === 'string' ? a.updatedAt : '';
+  const tb = typeof b.updatedAt === 'string' ? b.updatedAt : '';
+  if (ta !== tb) return ta > tb ? [a, b] : [b, a];
+  return recordHash(a) > recordHash(b) ? [a, b] : [b, a];
+}
+
+function mergeRecordList(key, base, primary, secondary) {
+  const bytes = r => (r === undefined ? null : canonical(r));
+  const b = new Map(base.map(r => [r.id, r]));
+  const p = new Map(primary.map(r => [r.id, r]));
+  const s = new Map(secondary.map(r => [r.id, r]));
+  let conflicts = 0;
+  const decide = id => {
+    const rp = p.get(id);
+    const rs = s.get(id);
+    const cb = bytes(b.get(id));
+    const cp = bytes(rp);
+    const cs = bytes(rs);
+    if (cp === cs) return rp;
+    if (cp === cb) return rs;
+    if (cs === cb) return rp;
+    if (rp === undefined) return rs;
+    if (rs === undefined) return rp;
+    conflicts++;
+    if (key !== 'notes') return recordHash(rp) > recordHash(rs) ? rp : rs;
+    const [winner, loser] = laterNote(rp, rs);
+    if (winner.conflict !== undefined || winner.conflictRemote !== undefined) return winner;
+    return { ...winner, conflictRemote: { title: loser.title, content: loser.content, updatedAt: loser.updatedAt } };
+  };
+  const list = [];
+  const seen = new Set();
+  const take = id => {
+    if (seen.has(id)) return;
+    seen.add(id);
+    const r = decide(id);
+    if (r !== undefined) list.push(r);
+  };
+  for (const r of secondary) if (!p.has(r.id)) take(r.id);
+  for (const r of primary) take(r.id);
+  return { list, conflicts };
+}
+
+function mergeTagLibrary(base, primary, secondary) {
+  const b = new Set(base);
+  const p = new Set(primary);
+  const s = new Set(secondary);
+  const out = [];
+  const seen = new Set();
+  for (const t of [...primary, ...secondary]) {
+    if (typeof t !== 'string' || seen.has(t)) continue;
+    seen.add(t);
+    // Kept when it is new on either side, or still on both; gone when either side
+    // removed a tag both started with.
+    if (!b.has(t) || (p.has(t) && s.has(t))) out.push(t);
+  }
+  return out;
+}
+
+function mergeVaults(base, ours, theirs, oursHash, theirsHash) {
+  const meta = vaultMetaAll(ours);
+  if (canonical(meta) !== canonical(vaultMetaAll(theirs))) {
+    return { refused: 'it holds this vault with different key metadata (kdf, passphrase check or write check), so the two are not merged' };
+  }
+  const [primary, secondary] = oursHash > theirsHash ? [ours, theirs] : [theirs, ours];
+  const vault = { ...vaultMetaAll(primary) };
+  let conflicts = 0;
+  for (const key of ['folders', 'notes']) {
+    const merged = mergeRecordList(key, asList(base[key]), asList(primary[key]), asList(secondary[key]));
+    vault[key] = merged.list;
+    conflicts += merged.conflicts;
+  }
+  if (Array.isArray(primary.tags) || Array.isArray(secondary.tags)) {
+    vault.tags = mergeTagLibrary(asList(base.tags), asList(primary.tags), asList(secondary.tags));
+  }
+  return { vault, conflicts };
+}
+
+// Notes what a pull found wrong with a peer, or that it is right again, in the log
+// once rather than on every pull.
+function settle(peer, problem, ok = true) {
+  if (problem !== peer.problem) {
+    if (problem) logEvent(`replica: ${peerName(peer)}: ${problem}`);
+    else logEvent(`replica: ${peerName(peer)}: in order again`);
+    peer.problem = problem;
+  }
+  return ok ? 'settled' : 'refused';
+}
+
+// One pull from one peer. 'settled' when this replica has everything the peer had
+// (or has nothing to take from it), 'refused' when the peer answers but its vault
+// cannot be taken, 'retry' when the head moved while the peer was being read.
+async function pullOnce(peer) {
+  const startHead = vaultHistory.head ? vaultHistory.head.commit : null;
+  const st = await peerJson(peer, '/api/peer/state');
+  if (!st || st.format !== REPLICA_FORMAT) throw new Error(`${peer.url} does not answer as a LucID replica (${REPLICA_FORMAT})`);
+  const theirHead = st.head && isHash(st.head.commit) && isHash(st.head.hash) ? st.head : null;
+  peer.theirs = {
+    instance: typeof st.instance === 'string' ? st.instance.slice(0, 200) : null,
+    identity: isHash(st.identity) ? st.identity : null,
+    claimed: !!st.claimed,
+    head: theirHead ? { commit: theirHead.commit, hash: theirHead.hash, rev: theirHead.rev } : null
+  };
+  const live = liveSummary();
+  const ourClaimed = !!(live && live.claimed);
+  if (peer.theirs.identity && live && live.identity && peer.theirs.identity !== live.identity) {
+    return settle(peer, 'it holds a different vault (another salt); the two are never mixed');
+  }
+  // A peer not set up yet has nothing to give; it takes this vault on its own pull.
+  if (!peer.theirs.claimed || !theirHead) return settle(peer, null);
+  const ourHead = vaultHistory.head;
+  if (ourClaimed && ourHead && lineage.byCommit.has(theirHead.commit)) {
+    setPin(peer, theirHead.hash);
+    return settle(peer, null);
+  }
+
+  const theirs = await collectTheirs(peer, theirHead.commit);
+  if (!theirs.has(theirHead.commit)) throw new Error(`${peer.url} did not list its own newest commit`);
+  const walk = walkTheirs(theirHead.commit, theirs);
+  const theirVault = await fetchPeerVault(peer, theirHead.hash);
+  const unusable = vaultProblem(theirVault);
+  if (unusable) return settle(peer, `its newest state is ${unusable}; not taken`, false);
+  let mode = 'merge';
+  if (!ourClaimed || !ourHead) mode = 'adopt';
+  else if (walk.frontier.has(ourHead.commit)) mode = 'forward';
+  let baseCommit = null;
+  let base = null;
+  if (mode === 'merge') {
+    baseCommit = pickBase(walk.frontier);
+    if (baseCommit) {
+      const baseHash = lineage.byCommit.get(baseCommit).s;
+      base = localVault(baseHash) || await fetchPeerVault(peer, baseHash).catch(() => null);
+    }
+  }
+
+  // Nothing waits from here on: the decision above is checked against the head as
+  // it is now, and carried out in the same step.
+  if ((vaultHistory.head ? vaultHistory.head.commit : null) !== startHead) return 'retry';
+  const headEntry = theirs.get(theirHead.commit);
+
+  if (mode === 'adopt') {
+    // This replica holds no vault yet, or only the starter notes of one never set
+    // up: it takes the peer's. The starter notes are nobody's and are not recorded,
+    // as a restore does not record them.
+    const existing = readLiveForRestore();
+    if (existing && existing.authVerifier) return 'retry'; // set up meanwhile
+    lineageImport(walk.chain);
+    writeData(theirVault);
+    const entry = commitVault(theirVault, 'replica', new Date(), {
+      commit: theirHead.commit, parents: headEntry.p, replicaOf: peer.theirs.instance
+    });
+    if (existing) broadcastChange(existing, vaultHash(existing), theirVault, theirHead.hash, entry.rev);
+    peer.lastAdoptAt = new Date();
+    setPin(peer, theirHead.hash);
+    logEvent(`replica: took the vault from ${peerName(peer)}, recorded as revision ${entry.rev}`);
+    return settle(peer, null);
+  }
+
+  const existing = readData();
+  const existingHash = vaultHash(existing);
+  if (existingHash !== ourHead.storeHash) {
+    // The file changed outside this process: recorded first, then decided again.
+    syncHistory(existing, existingHash);
+    return 'retry';
+  }
+
+  if (mode === 'forward') {
+    lineageImport(walk.chain);
+    writeData(theirVault);
+    const entry = commitVault(theirVault, 'replica', new Date(), {
+      commit: theirHead.commit, parents: headEntry.p, replicaOf: peer.theirs.instance
+    });
+    broadcastChange(existing, existingHash, theirVault, theirHead.hash, entry.rev);
+    peer.lastAdoptAt = new Date();
+    setPin(peer, theirHead.hash);
+    return settle(peer, null);
+  }
+
+  // Both sides wrote while apart. Two different commits holding the same state are
+  // joined as well, so their lineages meet and the next merge has a recent base.
+  const same = existingHash === theirHead.hash;
+  const merged = same
+    ? { vault: existing, conflicts: 0 }
+    : mergeVaults(base || EMPTY_VAULT, existing, theirVault, existingHash, theirHead.hash);
+  if (merged.refused) return settle(peer, merged.refused, false);
+  if (!same && !base) {
+    logEvent(`replica: no state shared with ${peerName(peer)} is held on either side, so the merge starts from an empty vault: ` +
+      'every record that differs is kept, and a note that differs carries the other version as a conflict');
+  }
+  lineageImport(walk.chain);
+  const mergedHash = vaultHash(merged.vault);
+  const parents = [ourHead.commit, theirHead.commit].sort();
+  writeData(merged.vault);
+  const entry = commitVault(merged.vault, 'merge', new Date(), {
+    // Named by what it joins and what it holds, and nothing else: the peer merging
+    // the same two commits names its merge the same.
+    commit: sha256hex(canonical({ merge: parents, state: mergedHash })),
+    parents,
+    mergeOf: [existingHash, theirHead.hash].sort(),
+    mergeBase: base && baseCommit ? lineage.byCommit.get(baseCommit).s : null,
+    mergedWith: peer.theirs.instance
+  });
+  broadcastChange(existing, existingHash, merged.vault, mergedHash, entry.rev);
+  replicas.lastMergeAt = peer.lastMergeAt = new Date();
+  logEvent(`replica: merged with ${peerName(peer)}, recorded as revision ${entry.rev}` +
+    (merged.conflicts ? `; ${merged.conflicts} record(s) changed differently on both sides, the other version kept` : ''));
+  return settle(peer, null);
+}
+
+async function pullRound(peer) {
+  const startedAt = Date.now();
+  peer.lastPullAt = new Date(startedAt);
+  let ok = false;
+  try {
+    const outcome = await pullOnce(peer);
+    if (outcome === 'retry') peer.again = true;
+    ok = outcome === 'settled';
+    if (peer.reachable === false) logEvent(`replica: ${peerName(peer)} answers again`);
+    peer.reachable = true;
+    peer.lastError = null;
+    if (ok) peer.lastOkAt = new Date();
+  } catch (err) {
+    if (err.message !== peer.lastError) logEvent(`replica: pulling from ${peerName(peer)} failed: ${err.message}`);
+    peer.reachable = !(err instanceof PeerUnreachable);
+    peer.lastError = err.message;
+  }
+  peer.result = { startedAt, ok };
+}
+
+// Pulls from one peer, one pull at a time. Asked again while a pull is in progress,
+// it pulls once more when that one ends, so a caller always gets a pull that began
+// after it asked.
+function pullPeer(peer) {
+  if (peer.running) {
+    peer.again = true;
+    return peer.running;
+  }
+  peer.running = (async () => {
+    let rounds = 0;
+    do {
+      peer.again = false;
+      await pullRound(peer);
+    } while (peer.again && ++rounds < 4);
+  })().finally(() => {
+    peer.running = null;
+  });
+  return peer.running;
+}
+
+function pullAll() {
+  return Promise.all(replicas.peers.map(pullPeer));
+}
+
+// Pulls from every peer, for at most CATCH_UP_MS. True when every peer was asked,
+// after this call began, and everything it had is here now.
+async function catchUp() {
+  const started = Date.now();
+  await Promise.race([pullAll(), sleepMs(CATCH_UP_MS)]);
+  return replicas.peers.every(p => p.result && p.result.startedAt >= started && p.result.ok);
+}
+
+// After every commit: each peer is told, and pulls. Nobody waits for the answer.
+function notifyPeers() {
+  if (!replicas.started) return;
+  for (const peer of replicas.peers) {
+    peerRequest(peer, '/api/peer/notify', { method: 'POST', timeoutMs: NOTIFY_TIMEOUT_MS })
+      .then(res => res.arrayBuffer())
+      .catch(() => {});
+  }
+}
+
+const stateOfIfMatch = value => String(value || '').trim().replace(/^W\//, '').replace(/^"|"$/g, '');
+
+// Before a save: when it names a state this replica has never held, or it is the
+// first save of a vault this replica has not seen set up, the peers are asked first.
+// Only for a request that carries this vault's write token, so nobody else can make
+// a replica pull. res.locals.peersAnswered tells writeVault how that went.
+async function catchUpBeforeWrite(req, res) {
+  if (!replicas.started) return;
+  const token = bearerToken(req);
+  if (!token) return;
+  const ifMatch = req.get('If-Match');
+  const wanted = ifMatch && ifMatch.trim() !== '*' ? stateOfIfMatch(ifMatch) : null;
+  const unknown = isHash(wanted) && !stateKnown(wanted);
+  // The usual save names a state this replica holds: nothing to read, nothing to
+  // wait for. Only a first save (POST) is looked at whatever it names.
+  if (req.method !== 'POST' && !unknown) return;
+  let existing;
+  try {
+    existing = readData();
+  } catch (err) {
+    return;
+  }
+  if (existing.writeAuth && !writeAuthMatches(existing.writeAuth, tokenHash(token))) return;
+  const needed = !existing.authVerifier || (unknown && wanted !== vaultHash(existing));
+  if (needed) res.locals.peersAnswered = await catchUp();
+}
+
+// A save route, behind catchUpBeforeWrite. Without replicas it returns at once and
+// the save is exactly what it always was.
+const caughtUp = handler => async (req, res) => {
+  await catchUpBeforeWrite(req, res);
+  return handler(req, res);
+};
+
+// The same for the change stream: true when the state a tab names is still unknown
+// after pulling, and some peer could not be asked.
+async function streamNotCaughtUp(since) {
+  if (!replicas.started || !isHash(since) || stateKnown(since)) return false;
+  const current = () => {
+    try { return vaultHash(readData()); } catch (err) { return null; }
+  };
+  if (since === current()) return false;
+  const answered = await catchUp();
+  return !stateKnown(since) && !answered && since !== current();
+}
+
+const NOT_CAUGHT_UP = {
+  error: 'NOT_CAUGHT_UP',
+  message: 'This server has not caught up with the vault this page holds yet. Your changes stay in this tab and are saved when it has.'
+};
+
+function replicaStatus() {
+  const head = vaultHistory.head;
+  const iso = d => (d ? d.toISOString() : null);
+  return {
+    instance: INSTANCE_ID,
+    head: head ? { commit: head.commit, hash: head.storeHash, rev: head.rev } : null,
+    lastMergeAt: iso(replicas.lastMergeAt),
+    lineage: lineage.order.length,
+    peers: replicas.peers.map(p => ({
+      url: p.url,
+      instance: p.theirs ? p.theirs.instance : null,
+      reachable: p.reachable,
+      lastPullAt: iso(p.lastPullAt),
+      lastOkAt: iso(p.lastOkAt),
+      lastError: p.lastError,
+      problem: p.problem,
+      theirHead: p.theirs ? p.theirs.head : null,
+      inSync: !!(head && p.theirs && p.theirs.head && p.theirs.head.commit === head.commit),
+      lastMergeAt: iso(p.lastMergeAt),
+      lastAdoptAt: iso(p.lastAdoptAt),
+      sharedState: replicas.pins[p.url] || null
+    }))
+  };
+}
+
+// For the server panel (GET /api/backup), which anyone who can reach the server can
+// read: whether the peers answer and agree, never their addresses.
+function replicaSummary() {
+  const head = vaultHistory.head;
+  return {
+    instance: INSTANCE_ID,
+    peers: replicas.peers.map(p => ({
+      instance: p.theirs ? p.theirs.instance : null,
+      reachable: p.reachable,
+      inSync: !!(head && p.theirs && p.theirs.head && p.theirs.head.commit === head.commit),
+      problem: p.problem
+    }))
+  };
+}
+
+function startReplicas() {
+  replicas.started = true;
+  if (!replicas.pinsLoaded) loadPins();
+  console.log(`Replicas: this is ${INSTANCE_ID}` +
+    (INSTANCE_ID_GIVEN ? '' : ' (the host name; set INSTANCE_ID to keep it fixed, a container gets a new one when it is recreated)') +
+    `; peers ${PEERS.join(', ')}; lineage ${lineage.order.length} commits; pulling every ${PULL_EVERY_MS / 1000} s`);
+  if (S3) {
+    console.log('Replicas and off-site backup: every replica copies its own history, and prunes it by its own retention, ' +
+      'so each needs its own BACKUP_S3_PREFIX. A prefix another replica has claimed is refused.');
+  }
+  pullAll();
+  replicas.timer = setInterval(pullAll, PULL_EVERY_MS);
+  replicas.timer.unref();
+}
+
 const pkg = require('./package.json');
 const APP_VERSION = process.env.VERSION || pkg.version || '3.5.0-dev';
 
@@ -1289,10 +2230,117 @@ app.get('/api/log', (req, res) => {
 });
 
 // Where off-site copies go and whether they are reaching it, for the server panel:
-// bucket, endpoint host and folder, never a key.
+// bucket, endpoint host and folder, never a key. With replicas, also whether the
+// peers answer and agree, and what keeps one from being merged.
 app.get('/api/backup', (req, res) => {
-  res.json({ offsite: offsiteStatus() });
+  res.json(REPLICAS ? { offsite: offsiteStatus(), replicas: replicaSummary() } : { offsite: offsiteStatus() });
 });
+
+// The replica API (see Replicas). Only with PEERS set, and only for a caller that
+// presents PEER_TOKEN: it serves the history whole, key metadata and write check
+// included, which no other route does.
+function peerOnly(req, res, next) {
+  const m = /^Bearer (.+)$/.exec(req.get('Authorization') || '');
+  const presented = m ? crypto.createHash('sha256').update(m[1], 'utf8').digest() : null;
+  if (presented && crypto.timingSafeEqual(presented, PEER_TOKEN_HASH)) return next();
+  logEvent(`replica: refused ${req.method} ${req.originalUrl.split('?')[0]}: wrong or missing PEER_TOKEN`);
+  res.status(401).json({ error: 'PEER_UNAUTHORIZED' });
+}
+
+if (REPLICAS) {
+  app.use('/api/peer', peerOnly);
+
+  // This replica's newest commit, and its lineage newest first, a page at a time:
+  // ?limit=N (0 by default, at most 2000), then ?before=<next> for the page after.
+  app.get('/api/peer/state', (req, res) => {
+    let live = liveSummary();
+    if (live && live.claimed && (!vaultHistory.head || vaultHistory.head.storeHash !== live.hash)) {
+      // The file changed outside this process: recorded before anyone is told of it.
+      try {
+        const vault = readLiveForRestore();
+        if (vault) syncHistory(vault);
+      } catch (err) {
+        console.error('Vault history failed:', err.message);
+      }
+      live = liveSummary();
+    }
+    const head = vaultHistory.head;
+    const limit = Math.max(0, Math.min(2000, Number.parseInt(req.query.limit, 10) || 0));
+    let before = Number.parseInt(req.query.before, 10);
+    if (!Number.isInteger(before) || before < 0 || before > lineage.order.length) before = lineage.order.length;
+    const from = Math.max(0, before - limit);
+    const entries = limit
+      ? lineage.order.slice(from, before).reverse().map(e => ({
+        commit: e.c, parents: e.p, storeSha256: e.s, writtenAt: e.t, origin: e.o, ...(e.m ? { mergeOf: e.m } : {})
+      }))
+      : [];
+    res.json({
+      format: REPLICA_FORMAT,
+      instance: INSTANCE_ID,
+      identity: live ? live.identity : null,
+      claimed: !!(live && live.claimed),
+      head: head && live && live.claimed && head.storeHash === live.hash
+        ? { commit: head.commit, hash: head.storeHash, rev: head.rev, writtenAt: new Date(head.t).toISOString() }
+        : null,
+      entries,
+      next: limit && from > 0 ? from : null
+    });
+  });
+
+  // The manifest of a state this replica holds, as stored.
+  app.get('/api/peer/manifest-for/:hash', (req, res) => {
+    const hash = req.params.hash;
+    if (!isHash(hash)) return res.status(400).json({ error: 'INVALID' });
+    for (let i = vaultHistory.entries.length - 1; i >= 0; i--) {
+      const e = vaultHistory.entries[i];
+      if (e.storeHash !== hash) continue;
+      try {
+        return res.type('application/json').send(fs.readFileSync(path.join(MANIFESTS_DIR, e.name)));
+      } catch (err) {
+        break; // pruned meanwhile
+      }
+    }
+    res.status(404).json({ error: 'NOT_HELD' });
+  });
+
+  // One record, as stored (its bytes hash to its name).
+  app.get('/api/peer/object/:hash', (req, res) => {
+    if (!isHash(req.params.hash)) return res.status(400).json({ error: 'INVALID' });
+    try {
+      res.type('application/json').send(fs.readFileSync(objectPath(req.params.hash)));
+    } catch (err) {
+      res.status(404).json({ error: 'NOT_HELD' });
+    }
+  });
+
+  // Many records at once: { hashes: [...] } -> { objects: { <hash>: <stored text> } },
+  // leaving out any not held here.
+  app.post('/api/peer/objects', (req, res) => {
+    const hashes = req.body && Array.isArray(req.body.hashes) ? req.body.hashes : null;
+    if (!hashes || hashes.length > 1000 || !hashes.every(isHash)) return res.status(400).json({ error: 'INVALID' });
+    const objects = {};
+    for (const h of hashes) {
+      try {
+        objects[h] = fs.readFileSync(objectPath(h), 'utf8');
+      } catch (err) {
+        // Not held.
+      }
+    }
+    res.json({ objects });
+  });
+
+  // A peer has written something: pull now rather than at the next round.
+  app.post('/api/peer/notify', (req, res) => {
+    res.status(202).json({ ok: true });
+    if (replicas.started) pullAll();
+  });
+
+  // Per peer: whether it answers, when it was last asked, what went wrong, its head
+  // beside this one's, and the last merge.
+  app.get('/api/peer-status', peerOnly, (req, res) => {
+    res.json(replicaStatus());
+  });
+}
 
 // Managing backups belongs to the vault's owner: whoever holds the write key every
 // save carries, checked exactly as a save checks it. A vault that has not been set
@@ -1718,6 +2766,16 @@ function writeVault(req, res, { checkBody, build, allowAnyState }) {
   if (ifMatch.trim() !== '*') {
     const wanted = ifMatch.trim().replace(/^W\//, '').replace(/^"|"$/g, '');
     if (wanted !== existingHash) {
+      // A replica answers 412 only for a state it has held, so the vault the browser
+      // then reads and merges with is newer than its own. A state it has never held
+      // may be newer than everything here (written on a peer this replica has not
+      // heard from): catchUpBeforeWrite has pulled from the peers already, and if
+      // the state is still unknown while one of them could not be asked, the save
+      // waits instead (see Replicas).
+      if (replicas.started && isHash(wanted) && !stateKnown(wanted) && res.locals.peersAnswered !== true) {
+        res.set('Retry-After', '2');
+        return res.status(503).json(NOT_CAUGHT_UP);
+      }
       res.set('ETag', `"${existingHash}"`);
       return res.status(412).json({
         error: 'STALE_WRITE',
@@ -1776,7 +2834,7 @@ function writeVault(req, res, { checkBody, build, allowAnyState }) {
 
 // The whole vault. Used for the first save of a new vault (which sets its key
 // metadata) and by pages from before change lists existed.
-app.post('/api/store', sameOriginOnly, (req, res) => writeVault(req, res, {
+app.post('/api/store', sameOriginOnly, caughtUp((req, res) => writeVault(req, res, {
   allowAnyState: true,
   // B-06: this endpoint REPLACES the whole vault, so anything that isn't a
   // well-formed record is refused before it can land.
@@ -1803,13 +2861,13 @@ app.post('/api/store', sameOriginOnly, (req, res) => writeVault(req, res, {
       writeAuth: existing.writeAuth || presented.toString('base64')
     };
   }
-}));
+})));
 
 // A change list (see listDelta): only the records a save changed. This is what
 // the browser sends for every save after the first, so a save costs what changed
 // rather than the whole vault. It never carries key metadata: that is set once,
 // by the first save, and a change list cannot alter it.
-app.patch('/api/store', sameOriginOnly, (req, res) => writeVault(req, res, {
+app.patch('/api/store', sameOriginOnly, caughtUp((req, res) => writeVault(req, res, {
   allowAnyState: false,
   checkBody: body => {
     if (typeof body !== 'object' || Array.isArray(body)) return 'Invalid change list';
@@ -1846,12 +2904,23 @@ app.patch('/api/store', sameOriginOnly, (req, res) => writeVault(req, res, {
       writeAuth: existing.writeAuth || presented.toString('base64')
     };
   }
-}));
+})));
 
 // The live change stream (see liveStreams above). A tab names the state it holds
 // with ?since=<ETag without quotes>; a browser reconnecting on its own names it
 // with Last-Event-ID, the id of the last change it received, which wins.
-app.get('/api/events', (req, res) => {
+//
+// A replica that has never held the state a tab names pulls from its peers first.
+// If it still has not, and a peer could not be asked, the tab may hold something
+// newer than anything here: the stream is refused with 503, which the browser
+// answers by connecting again a little later, rather than sent a whole vault it
+// would merge as if it were newer (see Replicas).
+app.get('/api/events', async (req, res) => {
+  const since = String(req.get('Last-Event-ID') || req.query.since || '').trim();
+  if (await streamNotCaughtUp(since)) {
+    res.set('Retry-After', '2');
+    return res.status(503).json(NOT_CAUGHT_UP);
+  }
   res.status(200).set({
     'Content-Type': 'text/event-stream; charset=utf-8',
     'Cache-Control': 'no-cache, no-transform',
@@ -1882,7 +2951,6 @@ app.get('/api/events', (req, res) => {
       keepaliveTimer = null;
     }
   });
-  const since = String(req.get('Last-Event-ID') || req.query.since || '').trim();
   if (since) {
     try {
       const change = changesSince(since);
@@ -1950,6 +3018,9 @@ function offsiteReason(message) {
   }
   if (/InvalidAccessKeyId|SignatureDoesNotMatch|AccessDenied|Forbidden|Unauthorized| 40[13]\b/.test(m)) {
     return 'Access refused: check the access key ID and secret';
+  }
+  if ((r = /another LucID instance of this vault, "([^"]*)"/.exec(m))) {
+    return `Folder taken: ${S3 ? `${S3.prefix}/ in ${S3.bucket}` : 'this folder'} holds another replica's backups (${r[1]})`;
   }
   if (/different vault|another LucID vault/.test(m)) {
     return `Folder taken: ${S3 ? `${S3.prefix}/ in ${S3.bucket}` : 'this folder'} holds another vault's backups`;
@@ -2101,11 +3172,22 @@ if (command) {
 }
 
 function startServer() {
+  // A replica with settings it cannot run on does not start at all: serving the vault
+  // without replicating it would split it silently.
+  if (REPLICAS) {
+    const problem = replicaConfigProblem();
+    if (problem) {
+      console.error(`Replicas: ${problem} Not starting.`);
+      process.exit(1);
+    }
+  }
+
   // Record the vault on disk if the history has not seen it: the first start after
   // upgrading, or a file changed while the app was stopped.
   if (BACKUP_DIR) {
     try {
       loadHistory({ sweep: true });
+      if (REPLICAS) lineageLoad();
       if (fs.existsSync(DATA_FILE)) syncHistory(JSON.parse(fs.readFileSync(DATA_FILE, 'utf8')));
     } catch (err) {
       console.error('Vault history unavailable at start:', err.message);
@@ -2128,12 +3210,17 @@ function startServer() {
       offsiteEnabled = true;
       scheduleOffsite(0);
     }
+    if (REPLICAS) {
+      if (lineage.loaded) startReplicas();
+      else console.error('Replicas: NOT RUNNING, the vault history could not be read at start (see above). This server serves the vault on its own until it is restarted.');
+    }
   });
 
   // B-08: graceful shutdown so a write in flight is never truncated by SIGTERM.
   for (const sig of ['SIGTERM', 'SIGINT']) {
     process.on(sig, () => {
       console.log(`${sig} received — closing server.`);
+      if (replicas.timer) clearInterval(replicas.timer);
       // Open change streams would otherwise hold the close open until the timeout
       // below. Ending them is safe: each tab reconnects and catches up.
       for (const s of liveStreams) s.end();
