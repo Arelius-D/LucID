@@ -21,6 +21,14 @@
     <meta name="twitter:description" content="Ultra-lightweight note application with client-side AES-256-GCM end-to-end encryption, native Markdown, and zero subscriptions." />
     <meta name="twitter:image" content="assets/branding/logo.png" />
     <link rel="icon" type="image/png" href="assets/branding/favicon.png" />
+    <!-- Installs as an app: the manifest gives Chrome, Edge and Android the name,
+       the icons and a window of its own; iOS reads the touch icon and the title
+       below instead. Relative paths, so an instance under a path (/lucid/) is its
+       own app. No service worker on purpose: the app always loads from the server,
+       so it can never run an older copy of the code than the server serves. -->
+    <link rel="manifest" href="manifest.webmanifest" />
+    <link rel="apple-touch-icon" href="assets/branding/apple-touch-icon.png" />
+    <meta name="apple-mobile-web-app-title" content="LucID" />
     <!-- Clean Custom 2026 Design System -->
     <!-- Content-Security-Policy: scripts may load ONLY from this origin, so injected
        markup cannot execute inline JS even if the sanitizer were bypassed (S-04/S-11).
