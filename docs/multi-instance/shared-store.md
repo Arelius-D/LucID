@@ -279,7 +279,13 @@ The bucket must apply `PutObject` with `If-None-Match: *` and with `If-Match:
 "<etag>"` atomically, answer `412` (or `409`) when the condition fails, and be
 strongly consistent for reads and listings after writes.
 
-- Cloudflare R2: documents conditional `PutObject` and strong consistency. Yes.
+- Cloudflare R2: documents conditional `PutObject` and strong consistency. Yes,
+  tested (below). One trap, handled: when the client accepts gzip (as `fetch` does by
+  default), R2 compresses any answer large enough and sends a weak ETag (`W/"…"`)
+  with it, which its strict `If-Match` never matches. A server that learned
+  `head.json`'s ETag from such a read could never commit. Every request to the
+  bucket therefore asks for an uncompressed answer (`Accept-Encoding: identity`), and
+  a weak ETag that arrives anyway is used without its `W/`.
 - AWS S3: documents `If-None-Match` and `If-Match` on `PutObject` (and may answer
   `409 ConditionalRequestConflict` to a conditional write racing another, which is
   treated as `412`) and strong consistency. Yes.
@@ -288,7 +294,7 @@ strongly consistent for reads and listings after writes.
 - Versity S3 Gateway (posix backend), used for the tests below: honours both
   conditions (verified with racing writes, see below).
 
-Only Versity was tested in this work; R2 and AWS were not.
+Versity and Cloudflare R2 were tested in this work; AWS was not.
 
 ## Cost
 
@@ -366,8 +372,9 @@ has no owner, so anyone may restore into it, as anyone may set it up).
 - `head.json` disappearing after a server has read it makes that server refuse
   (`503`) rather than start a new vault over the old one: after deliberately
   emptying the bucket, restart the servers.
-- Tested only against Versity S3 Gateway v1.12.0 on one host. Not tested: R2, AWS,
-  a bucket that ignores conditional writes (the start-up check), the internal retry
+- Tested against Versity S3 Gateway v1.12.0 and Cloudflare R2, with the servers on
+  one host. Not tested: AWS, a bucket that ignores conditional writes (the start-up
+  check), the internal retry
   of an `If-Match: *` save that loses, and a restore that loses its race (`409
   BUSY`).
 
@@ -410,3 +417,27 @@ and `INSTANCE_ID`:
 | `store.json` copy | on all four servers, the hash of `store.json` equal to `head.json`'s `storeSha256` |
 | Operator commands | `history`, `restore 700` (recorded as 717, while the servers ran), `retention`, refusals |
 | Single server (no `VAULT_S3_*`) | the same scenario (`single.mjs`: seed, setup, PATCH, stale, `428`, `401`, `400`, no-op save, live stream catch-up and change, history list, restore, refused restore of the starter vault, download, restore from a file, request log, files on disk, manifests) against the unchanged `f12e8ae` and against this branch: the normalised outputs are identical; with off-site backup on, 6 states and 18 records copied, `remote-check` and `remote-history` work |
+
+### Cloudflare R2
+
+The same tests against a real R2 bucket (a throwaway folder in a dev bucket, deleted
+afterwards), two servers on one host (ports 4231 and 4232), `VAULT_S3_REGION=auto`:
+
+- The bucket itself, 50 rounds each: two racing `If-None-Match: *` uploads, and two
+  racing uploads with the same `If-Match`, gave exactly one `200` and one `412`
+  every time; a conditional GET with the current ETag gave `304`.
+- **Before the fix above, the second server could never commit.** Its compare-and-swap
+  on `head.json` was refused 451 times out of 451, even with no other save in
+  flight: it had learned `head.json`'s ETag from a gzipped read, as `W/"…"`. The
+  first server only won because it always wrote on top of the ETag of its own last
+  write. In the 50-round test the first server won all 50 and none of the second's
+  50 notes got in. Nothing was lost silently (every refusal was a `412`), but on
+  R2 the store was single-writer. A read of `head.json` with and without
+  compression showed the cause: `W/"9dc6…"` with `Content-Encoding: gzip`,
+  `"9dc6…"` without.
+- **After the fix:** setup and (a) as above, now in both directions; (b) 50 rounds:
+  exactly one `200` and one `412` in 50 of 50, winners A 25 and B 25, every loser
+  accepted on its first retry, 100 of 100 notes present and decrypting to the text
+  written, 0 lost; (c) 10 of 10 changes through A on B's stream, 380 ms to 2269 ms
+  (median 963 ms); verify: `head.json` names a complete state, no revision with two
+  manifests, none above `head.json`, both servers serving `head.json`'s state.
