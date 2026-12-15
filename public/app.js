@@ -846,10 +846,12 @@ async function decryptVaultIntoState(raw, key) {
   for (const n of raw.notes || []) {
     const tags = [];
     for (const t of n.tags || []) tags.push(await decryptText(t, key));
+    const title = await decryptText(n.title, key);
+    const content = await decryptText(n.content, key);
     notes.push({
       ...n,
-      title: await decryptText(n.title, key),
-      content: await decryptText(n.content, key),
+      title,
+      content,
       tags,
       // Absent on vaults written before pinning existed; treat as unpinned.
       pinned:
@@ -862,12 +864,7 @@ async function decryptVaultIntoState(raw, key) {
         n.trashed === undefined
           ? false
           : (await decryptText(n.trashed, key)) === "y",
-      // The other version of a note changed in two places on the same lines,
-      // kept until the user chooses (see mergeNoteVersions). Encrypted whole.
-      conflict:
-        typeof n.conflict === "string"
-          ? JSON.parse(await decryptText(n.conflict, key))
-          : undefined,
+      ...(await decryptConflict(n, title, content, key)),
     });
   }
   // The tag library rides encrypted like every other user string. A tag exists
@@ -876,6 +873,32 @@ async function decryptVaultIntoState(raw, key) {
   const tags = [];
   for (const t of raw.tags || []) tags.push(await decryptText(t, key));
   return { folders, notes, tags };
+}
+
+// The other version of a note changed in two places on the same lines, kept until
+// the user chooses (see mergeNoteVersions). Encrypted whole, as note.conflict.
+//
+// A note that two replicas of the vault both changed while apart (server.js,
+// Replicas) arrives with conflictRemote instead: the losing version's title and
+// text, each encrypted as a note's own are, and its time. It becomes the note's
+// conflict here, shown and chosen from like any other, and conflictRemote is
+// dropped, so the next save of the note writes the conflict the usual way. A note
+// that carries a conflict already keeps that one, and its conflictRemote rides
+// along untouched. When the other version's title and text are the note's own,
+// there is nothing to choose between.
+async function decryptConflict(n, title, content, key) {
+  if (typeof n.conflict === "string") {
+    return { conflict: JSON.parse(await decryptText(n.conflict, key)) };
+  }
+  const remote = n.conflictRemote;
+  if (!remote || typeof remote !== "object") return { conflict: undefined };
+  const other = {
+    title: await decryptText(remote.title || "", key),
+    content: await decryptText(remote.content || "", key),
+    updatedAt: typeof remote.updatedAt === "string" ? remote.updatedAt : "",
+  };
+  const same = other.title === title && other.content === content;
+  return { conflict: same ? undefined : other, conflictRemote: undefined };
 }
 
 // ─── STABLE CIPHERTEXT ─────────────────────────────
@@ -982,7 +1005,10 @@ function adoptSyncBase(raw, plain) {
       r.tags.every(isEncString) &&
       (r.pinned === undefined || isEncString(r.pinned)) &&
       (r.trashed === undefined || isEncString(r.trashed)) &&
-      (r.conflict === undefined || isEncString(r.conflict))
+      (r.conflict === undefined || isEncString(r.conflict)) &&
+      // A conflictRemote that became the note's conflict (decryptConflict) is
+      // not sent back as it came: the note is encrypted afresh when it is sent.
+      (r.conflictRemote === undefined || n.conflictRemote !== undefined)
     ) {
       cipherCache.notes.set(n.id, { sig, enc: r });
     }
