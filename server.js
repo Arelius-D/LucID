@@ -1936,6 +1936,9 @@ async function sharedCommit(vault, source, base, extra = {}) {
 // reached (a load balancer then tries another server), 500 when what it holds does
 // not verify.
 function sharedRefuse(res, err, reading = false) {
+  // The reason goes in the log too: the request line alone says 503, and a refusal
+  // seen once in a test run could not be explained without it.
+  logEvent(`shared store: refused a ${reading ? 'read' : 'save'}: ${err && err.message}`);
   if (err && err.corrupt) {
     return res.status(500).json({
       error: 'STORE_CORRUPT',
