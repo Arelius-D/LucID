@@ -862,7 +862,11 @@ function s3Request(method, key, { body, query = {}, headers = {}, settings = S3,
   const queryString = Object.keys(query).sort()
     .map(k => rfc3986(k) + '=' + rfc3986(String(query[k]))).join('&');
   const signed = { host: base.host, 'x-amz-content-sha256': payloadHash, 'x-amz-date': amzDate };
-  for (const [k, v] of Object.entries(headers)) signed[k.toLowerCase()] = String(v);
+  // Uncompressed answers, always. fetch asks for gzip/br by default, and Cloudflare R2
+  // then gzips any body large enough and sends a weak ETag (W/"…") with it, which its
+  // strict If-Match never matches: a server that learned head.json's ETag from a read
+  // could then never commit (found testing the shared store on R2, 2026-12-15).
+  for (const [k, v] of Object.entries({ 'accept-encoding': 'identity', ...headers })) signed[k.toLowerCase()] = String(v);
   const names = Object.keys(signed).sort();
   const canonicalRequest = [
     method, path, queryString,
@@ -1564,6 +1568,9 @@ function parseHead(text, etag) {
     throw err;
   }
   if (!etag) throw new Error('the bucket sent head.json without an ETag, so writes cannot be checked against it');
+  // A weak ETag (W/"…") only comes from a compressed answer, which s3Request no longer
+  // asks for; the quoted value is the object's own ETag, and If-Match needs it strong.
+  if (/^W\//i.test(etag)) etag = etag.slice(2);
   return {
     etag,
     rev: h.rev,
