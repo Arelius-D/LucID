@@ -94,6 +94,8 @@ Enter `y` when prompted for DuckDNS, then supply your domain and token. The inst
 
 Open `https://your-subdomain.duckdns.org`, set your master passphrase, and start writing. Moving a vault from another host instead? Choose **Restore from a backup instead** on that first screen (see [Off-site backup](#off-site-backup)).
 
+Want it as an app? Chrome and Edge install LucID from their menu, on a desktop and on Android; on an iPhone or iPad, use Safari's **Share → Add to Home Screen**.
+
 > **HTTPS is required.** The browser's Web Crypto API is only available in a secure context. Served over plain HTTP to a bare IP address, encryption is unavailable and LucID will refuse to unlock. Always access LucID through the bundled Caddy reverse proxy or your own TLS setup.
 
 ---
@@ -122,6 +124,7 @@ LucID combines zero-trust client cryptography with transport-layer security:
 - **Client-side E2EE.** Native Web Crypto API (`crypto.subtle`) encrypts your data locally before anything is transmitted.
 - **Live sync between tabs and devices.** A change saved anywhere shows in every other open tab and device the moment it lands, with no reload and no polling. A note changed in two places at once is merged line by line; only when both changed the same lines are you asked which version to keep, and nothing is lost meanwhile. See [Live sync](#live-sync).
 - **Phone and tablet.** On a touch screen LucID lays itself out for a finger: the note tree and the inspector become drawers, menus and dialogs rise from the bottom as sheets, every control is finger-sized, and the on-screen keyboard never covers the field you type in or its button. A desktop looks and works exactly as before.
+- **Installs as an app.** Chrome and Edge install LucID as an app with its own icon and window, on a desktop and on Android, and on an iPhone or iPad Safari's Add to Home Screen puts it on the Home Screen. It always loads from your server, so it runs the version your server serves, and closing it locks the vault like closing a tab.
 - **Vault history.** The server records every state of the vault and keeps them with generational retention: the last 20, then one per hour for 48 hours, per day for 30 days and per week for 52 weeks. Restore any of them from the server panel, and the restore itself can be undone. See [Vault history](#vault-history).
 - **Off-site backup and restore.** Every save, still encrypted, is copied within seconds to a bucket you already have on S3-compatible storage (Cloudflare R2, AWS S3, Backblaze B2 and others), with the same history and retention as the server. Connect the bucket and restore any earlier state from inside the app, and see it working on the cloud badge; a new host gets the vault back from its lock screen, or with one command, `install.sh --restore`. See [Off-site backup](#off-site-backup).
 - **Vault file.** Download the whole encrypted vault as one `.lucid` file to keep anywhere (a USB stick, a NAS, your own cloud drive), and restore it from the server panel, or on a new server from its first screen. It opens with the vault's own passphrase and nothing else. See [Vault file](#vault-file).
