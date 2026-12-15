@@ -14,6 +14,8 @@ The format is based on Keep a Changelog, and this project adheres to Semantic Ve
 
 ### Fixed
 
+- **Dependencies updated**: @highlightjs/cdn-assets 11.12.0 → 11.13.0, marked 18.4.1 → 18.4.2.
+
 ---
 
 ## [3.4.1] - 2026-12-14
