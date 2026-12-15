@@ -3,6 +3,7 @@ const fs = require('fs');
 const path = require('path');
 const cors = require('cors');
 const crypto = require('crypto');
+const os = require('os');
 
 const app = express();
 const PORT = process.env.PORT || 3000;
@@ -107,6 +108,13 @@ app.use('/api', (req, res, next) => {
       if (res.locals.history) detail += ` history=${res.locals.history}`;
     } else if (res.locals.events !== undefined) {
       detail = ` events=${res.locals.events}`;
+    }
+    // Shared store: which server answered, and for a write the head revision it
+    // ended at and whether its compare-and-swap on head.json won (ok) or lost.
+    if (SHARED) {
+      detail += ` instance=${SHARED.instance}`;
+      if (res.locals.head !== undefined) detail += ` head=${res.locals.head}`;
+      if (res.locals.cas) detail += ` cas=${res.locals.cas}`;
     }
     const line = `${new Date().toISOString()} ${req.method} ${req.originalUrl} ${res.statusCode} ${ms.toFixed(0)}ms${detail}`;
     console.log(line);
@@ -449,14 +457,13 @@ function loadHistory({ sweep = false } = {}) {
   }
 }
 
-// Generational retention over the manifests, then the objects only they referenced.
-// The manifest goes first: a crash after it leaves only unreferenced objects, which
-// the next start sweeps, never a manifest pointing at deleted objects.
-function pruneHistory() {
-  const now = Date.now();
-  const newestFirst = [...vaultHistory.entries].sort((a, b) => b.t - a.t || b.rev - a.rev);
-  const keep = new Set(newestFirst.slice(0, BACKUP_KEEP.recent).map(e => e.name));
-  if (vaultHistory.head) keep.add(vaultHistory.head.name);
+// The states generational retention keeps, by name: the newest `recent`, the live
+// one, and the newest per hour, per day and per week as they age. newestFirst is
+// the states sorted newest first. The local history and the shared store
+// (sharedRetention) keep by the same rule.
+function retentionKeep(newestFirst, headName, now, recent = BACKUP_KEEP.recent) {
+  const keep = new Set(newestFirst.slice(0, recent).map(e => e.name));
+  if (headName) keep.add(headName);
   const tiers = [
     [BACKUP_KEEP.hours, 3600e3],
     [BACKUP_KEEP.days, 86400e3],
@@ -474,6 +481,16 @@ function pruneHistory() {
       }
     }
   }
+  return keep;
+}
+
+// Generational retention over the manifests, then the objects only they referenced.
+// The manifest goes first: a crash after it leaves only unreferenced objects, which
+// the next start sweeps, never a manifest pointing at deleted objects.
+function pruneHistory() {
+  const now = Date.now();
+  const newestFirst = [...vaultHistory.entries].sort((a, b) => b.t - a.t || b.rev - a.rev);
+  const keep = retentionKeep(newestFirst, vaultHistory.head && vaultHistory.head.name, now);
 
   for (const e of vaultHistory.entries) {
     if (keep.has(e.name)) continue;
@@ -558,12 +575,21 @@ function vaultAt(rev) {
   const entry = vaultHistory.entries.find(e => e.rev === rev);
   if (!entry) throw new Error(`Revision ${rev} is not in the history.`);
   const manifest = readManifest(entry.name);
-  const vault = { ...loadObject(manifest.meta) };
-  for (const [key, hashes] of Object.entries(manifest.records || {})) vault[key] = hashes.map(loadObject);
+  return { vault: assembleState(manifest, loadObject, rev), manifest };
+}
+
+// A manifest's records put back together through `load` (hash -> record), refused
+// unless the whole hashes to the state the manifest recorded. The local history and
+// the shared store (sharedState) both reassemble through here.
+function assembleState(manifest, load, rev) {
+  const vault = { ...load(manifest.meta) };
+  for (const [key, hashes] of Object.entries(manifest.records || {})) vault[key] = hashes.map(load);
   if (vaultHash(vault) !== manifest.storeSha256) {
-    throw new Error(`Revision ${rev} does not reassemble to the state that was recorded. Refusing to use it.`);
+    const err = new Error(`Revision ${rev} does not reassemble to the state that was recorded. Refusing to use it.`);
+    err.corrupt = true;
+    throw err;
   }
-  return { vault, manifest };
+  return vault;
 }
 
 // Change lists. One vault state is turned into the next by a change list, and the
@@ -809,7 +835,13 @@ function s3SetupProblem() {
   if (!/^https?:$/.test(url.protocol)) return 'the endpoint must start with https://';
   if (!S3.bucket) return 'the bucket name is empty';
   if (!S3.keyId || !S3.secret) return 'both the access key ID and the secret access key are needed';
-  if (!BACKUP_DIR) return 'off-site backup copies the vault history, which is switched off (BACKUP_DIR=off)';
+  // Retention in the shared store deletes what its own states do not name, so a
+  // copy written into the same place would be removed, or mistaken for its own.
+  if (overlapsSharedStore(S3)) {
+    return `it would write into the shared vault store itself (bucket ${S3.bucket}: ${S3.prefix}/ and ${SHARED.prefix}/ overlap); give off-site backup another bucket or folder`;
+  }
+  // In shared mode the history it copies is the shared store's, not BACKUP_DIR.
+  if (!BACKUP_DIR && !SHARED) return 'off-site backup copies the vault history, which is switched off (BACKUP_DIR=off)';
   return null;
 }
 
@@ -818,9 +850,11 @@ const hmacSha256 = (key, data) => crypto.createHmac('sha256', key).update(data, 
 
 // One request to the bucket, signed with AWS Signature Version 4, the scheme every
 // S3-compatible service accepts. Path-style addressing: <endpoint>/<bucket>/<key>.
-function s3Request(method, key, { body, query = {}, headers = {} } = {}) {
-  const base = new URL(S3.endpoint);
-  const path = base.pathname.replace(/\/+$/, '') + '/' + rfc3986(S3.bucket) +
+// `settings` is the bucket to talk to: the off-site backup's (S3) unless another is
+// named, as the shared vault store (SHARED) names its own.
+function s3Request(method, key, { body, query = {}, headers = {}, settings = S3, timeoutMs = 30000 } = {}) {
+  const base = new URL(settings.endpoint);
+  const path = base.pathname.replace(/\/+$/, '') + '/' + rfc3986(settings.bucket) +
     (key ? '/' + key.split('/').map(rfc3986).join('/') : '');
   const amzDate = new Date().toISOString().replace(/[-:]|\.\d{3}/g, '');
   const day = amzDate.slice(0, 8);
@@ -835,16 +869,16 @@ function s3Request(method, key, { body, query = {}, headers = {} } = {}) {
     names.map(n => `${n}:${signed[n].trim()}\n`).join(''),
     names.join(';'), payloadHash
   ].join('\n');
-  const scope = `${day}/${S3.region}/s3/aws4_request`;
+  const scope = `${day}/${settings.region}/s3/aws4_request`;
   const stringToSign = ['AWS4-HMAC-SHA256', amzDate, scope,
     crypto.createHash('sha256').update(canonicalRequest).digest('hex')].join('\n');
-  let signingKey = hmacSha256('AWS4' + S3.secret, day);
-  for (const part of [S3.region, 's3', 'aws4_request']) signingKey = hmacSha256(signingKey, part);
+  let signingKey = hmacSha256('AWS4' + settings.secret, day);
+  for (const part of [settings.region, 's3', 'aws4_request']) signingKey = hmacSha256(signingKey, part);
   const signature = crypto.createHmac('sha256', signingKey).update(stringToSign).digest('hex');
   const { host, ...sent } = signed; // fetch sets Host itself, from the same URL
-  sent.authorization = `AWS4-HMAC-SHA256 Credential=${S3.keyId}/${scope}, SignedHeaders=${names.join(';')}, Signature=${signature}`;
+  sent.authorization = `AWS4-HMAC-SHA256 Credential=${settings.keyId}/${scope}, SignedHeaders=${names.join(';')}, Signature=${signature}`;
   return fetch(base.origin + path + (queryString ? '?' + queryString : ''), {
-    method, headers: sent, body, signal: AbortSignal.timeout(30000)
+    method, headers: sent, body, signal: AbortSignal.timeout(timeoutMs)
   }).catch(err => {
     const why = (err.cause && (err.cause.code || err.cause.message)) || err.name || err.message;
     throw new Error(`${base.origin} could not be reached (${why})`);
@@ -862,16 +896,26 @@ async function s3Failure(res) {
 const xmlText = s => s.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"')
   .replace(/&apos;/g, "'").replace(/&amp;/g, '&');
 
-async function s3List(prefix) {
+// The keys under a prefix. With detailed, { key, modified } per object instead,
+// modified being its LastModified in ms (NaN when the bucket does not say).
+async function s3List(prefix, settings = S3, { detailed = false } = {}) {
   const keys = [];
   let token = null;
   do {
     const query = { 'list-type': '2', prefix };
     if (token) query['continuation-token'] = token;
-    const res = await s3Request('GET', '', { query });
+    const res = await s3Request('GET', '', { query, settings });
     if (!res.ok) throw new Error(`listing the bucket failed: ${await s3Failure(res)}`);
     const xml = await s3Body(res, 'the bucket listing', r => r.text());
-    for (const m of xml.matchAll(/<Key>([^<]*)<\/Key>/g)) keys.push(xmlText(m[1]));
+    if (detailed) {
+      for (const m of xml.matchAll(/<Contents>([\s\S]*?)<\/Contents>/g)) {
+        const key = (/<Key>([^<]*)<\/Key>/.exec(m[1]) || [])[1];
+        const modified = (/<LastModified>([^<]*)<\/LastModified>/.exec(m[1]) || [])[1];
+        if (key !== undefined) keys.push({ key: xmlText(key), modified: Date.parse(modified || '') });
+      }
+    } else {
+      for (const m of xml.matchAll(/<Key>([^<]*)<\/Key>/g)) keys.push(xmlText(m[1]));
+    }
     token = /<IsTruncated>true<\/IsTruncated>/.test(xml)
       ? xmlText((/<NextContinuationToken>([^<]*)<\/NextContinuationToken>/.exec(xml) || [])[1] || '') || null
       : null;
@@ -880,22 +924,23 @@ async function s3List(prefix) {
 }
 
 // Write-once upload. 'stored', or 'present' when that key was already there.
-async function s3PutOnce(key, bytes) {
+async function s3PutOnce(key, bytes, settings = S3) {
   const res = await s3Request('PUT', key, {
     body: bytes,
     headers: {
       'content-type': 'application/json',
       'content-md5': crypto.createHash('md5').update(bytes).digest('base64'),
       'if-none-match': '*'
-    }
+    },
+    settings
   });
   if (res.ok) { await res.arrayBuffer(); return 'stored'; }
   if (res.status === 412) { await res.arrayBuffer(); return 'present'; }
   throw new Error(`uploading ${key} failed: ${await s3Failure(res)}`);
 }
 
-async function s3Get(key) {
-  const res = await s3Request('GET', key);
+async function s3Get(key, settings = S3) {
+  const res = await s3Request('GET', key, { settings });
   if (res.status === 404) { await res.arrayBuffer(); return null; }
   if (!res.ok) throw new Error(`reading ${key} failed: ${await s3Failure(res)}`);
   return Buffer.from(await s3Body(res, key, r => r.arrayBuffer()));
@@ -903,19 +948,19 @@ async function s3Get(key) {
 
 // A download that breaks off before it is complete (a dropped connection, the
 // 30-second limit) says so, instead of the bare "terminated" fetch reports.
-async function s3Body(res, what, read) {
+async function s3Body(res, what, read, timeoutMs = 30000) {
   try {
     return await read(res);
   } catch (err) {
-    throw new Error(`reading ${what} broke off before it was complete (${err.name === 'TimeoutError' ? 'no answer within 30 s' : err.message}); try again`);
+    throw new Error(`reading ${what} broke off before it was complete (${err.name === 'TimeoutError' ? `no answer within ${timeoutMs / 1000} s` : err.message}); try again`);
   }
 }
 
 // 'deleted', or 'kept' when the bucket refuses: a bucket lock (409 on Cloudflare
 // R2) or a key that may write but not delete (403). Both are deliberate ways to
 // stop a hacked host from wiping its own backups, so neither is an error.
-async function s3Delete(key) {
-  const res = await s3Request('DELETE', key);
+async function s3Delete(key, settings = S3) {
+  const res = await s3Request('DELETE', key, { settings });
   if (res.ok || res.status === 404) { await res.arrayBuffer(); return 'deleted'; }
   const why = await s3Failure(res);
   if (res.status === 409 || res.status === 403 || /ObjectLocked/i.test(why)) return 'kept';
@@ -935,7 +980,8 @@ const offsiteKey = {
 // nothing is uploaded before then.
 function vaultIdentity() {
   try {
-    const v = readData();
+    // Shared mode: the vault this server last read from the shared store.
+    const v = SHARED ? sharedLatestVault() : readData();
     return v && v.kdf && v.kdf.salt ? sha256hex('lucid-vault|' + v.kdf.salt) : null;
   } catch (err) {
     return null;
@@ -988,6 +1034,7 @@ async function runOffsite() {
   const started = Date.now();
   let states = 0, records = 0, removed = 0, locked = 0;
   try {
+    if (SHARED) await sharedNow(); // the vault whose identity the marker records
     const identity = vaultIdentity();
     if (!identity) {
       // Not set up yet: there is nothing worth keeping, and nothing that says
@@ -1013,13 +1060,22 @@ async function runOffsite() {
       offsite.objects = new Set((await s3List(`${S3.prefix}/objects/`)).map(name)
         .map(n => (OBJECT_RE.exec(n) || [])[1]).filter(Boolean));
     }
-    for (const e of [...vaultHistory.entries]) {
+    // Shared mode copies the shared store's states, read from its bucket, under the
+    // same names and in the same bytes: every server copies the same thing, so any
+    // number of them can copy to one place. Nothing is deleted there: the shared
+    // store's retention is not this process's to mirror (see sharedRetention).
+    const sharedStates = SHARED ? await sharedHistory() : null;
+    for (const e of sharedStates ? sharedStates.entries : [...vaultHistory.entries]) {
       if (offsite.manifests.has(e.name)) continue;
       let text;
-      try { text = fs.readFileSync(path.join(MANIFESTS_DIR, e.name), 'utf8'); } catch (err) { continue; } // pruned meanwhile
+      try {
+        text = sharedStates
+          ? (await sharedManifestBytes(e.name)).toString('utf8')
+          : fs.readFileSync(path.join(MANIFESTS_DIR, e.name), 'utf8');
+      } catch (err) { continue; } // pruned meanwhile
       for (const h of manifestHashes(JSON.parse(text))) {
         if (offsite.objects.has(h)) continue;
-        await s3PutOnce(offsiteKey.object(h), fs.readFileSync(objectPath(h)));
+        await s3PutOnce(offsiteKey.object(h), sharedStates ? await sharedObjectBytes(h) : fs.readFileSync(objectPath(h)));
         offsite.objects.add(h);
         records++;
       }
@@ -1089,8 +1145,10 @@ function offsiteTarget() {
 function offsiteStatus() {
   if (!S3) return { configured: false, target: null };
   const problem = s3SetupProblem();
-  const behind = offsite.manifests
-    ? vaultHistory.entries.filter(e => !offsite.manifests.has(e.name)).length
+  // Shared mode: the shared store's states as this server last listed them.
+  const entries = SHARED ? shared.lastHistory : vaultHistory.entries;
+  const behind = offsite.manifests && entries
+    ? entries.filter(e => !offsite.manifests.has(e.name)).length
     : null;
   return {
     configured: !problem,
@@ -1274,6 +1332,1164 @@ async function mapLimit(items, limit, fn) {
   return out;
 }
 
+// Shared store: several LucID servers, on different hosts, serving one vault, and
+// any of them may take any request. The vault's only source of truth is then an
+// S3-compatible bucket, laid out exactly as the local history is (the same bytes,
+// checked by the same code), plus one small file naming the live state:
+//
+//   <prefix>/objects/<ab>/<sha256>.json   one record, named by the hash of its bytes
+//   <prefix>/manifests/<rev>-<time>.json  one per state, as in BACKUP_DIR, which also
+//                                         names the state it was built on
+//                                         (parentManifest)
+//   <prefix>/head.json                    the live state: { format: "lucid-head/1",
+//                                         rev, manifest, storeSha256, parentSha256,
+//                                         writtenAt, instance }
+//
+// A save writes the records the live state does not have, then its manifest, then
+// head.json, on condition that head.json is still the one the save was checked
+// against (If-Match on its ETag; If-None-Match: * for the very first state). The
+// bucket applies that condition atomically, so of two saves built on one state, on
+// any two servers, exactly one replaces head.json. The other is answered 412, as a
+// save from a stale tab is, and the browser merges and sends it again: no update
+// is lost, and no server holds a lock.
+//
+// Every read, save and live stream first asks whether head.json changed: one
+// conditional GET, answered 304 when it did not. A state is put back together from
+// its records and verified against its hash exactly as a restore is. Records never
+// change, so each server keeps those it has read under DATA_DIR/cache, and the last
+// few states in memory. DATA_DIR/store.json follows the newest state this server
+// has seen, for the operator commands and as a cache for its next start; it is
+// never the truth.
+//
+// While a live stream is open on a server, it asks every 2 s and sends what changed
+// elsewhere to its own tabs. Retention runs against the bucket on every server, at
+// most every 10 minutes each; deleting is idempotent, so two at once are harmless.
+//
+// Switched on by VAULT_S3_ENDPOINT, VAULT_S3_BUCKET, VAULT_S3_ACCESS_KEY_ID and
+// VAULT_S3_SECRET_ACCESS_KEY together; VAULT_S3_REGION (default auto),
+// VAULT_S3_PREFIX (default lucid-vault) and INSTANCE_ID (default the host name) are
+// optional. Without them nothing here runs and the server works exactly as before.
+// docs/multi-instance/shared-store.md has the whole design.
+function sharedStoreSettings() {
+  const value = name => String(process.env[name] || '').trim();
+  const required = ['VAULT_S3_ENDPOINT', 'VAULT_S3_BUCKET', 'VAULT_S3_ACCESS_KEY_ID', 'VAULT_S3_SECRET_ACCESS_KEY'];
+  const missing = required.filter(name => !value(name));
+  if (missing.length === required.length) return null;
+  // Half a configuration must never start a separate vault of its own next to
+  // the shared one.
+  if (missing.length) {
+    console.error(`Shared store: ${missing.join(', ')} not set. Shared mode needs all of ${required.join(', ')}; refusing to start.`);
+    process.exit(1);
+  }
+  const endpoint = value('VAULT_S3_ENDPOINT').replace(/\/+$/, '');
+  let url = null;
+  try { url = new URL(endpoint); } catch (e) {}
+  if (!url || !/^https?:$/.test(url.protocol)) {
+    console.error(`Shared store: VAULT_S3_ENDPOINT=${endpoint} is not an http(s) address; refusing to start.`);
+    process.exit(1);
+  }
+  return {
+    endpoint,
+    bucket: value('VAULT_S3_BUCKET'),
+    keyId: value('VAULT_S3_ACCESS_KEY_ID'),
+    secret: value('VAULT_S3_SECRET_ACCESS_KEY'),
+    // Cloudflare R2 signs with "auto"; AWS needs the bucket's own region.
+    region: value('VAULT_S3_REGION') || 'auto',
+    prefix: value('VAULT_S3_PREFIX').replace(/^\/+|\/+$/g, '') || 'lucid-vault',
+    instance: (value('INSTANCE_ID') || os.hostname()).replace(/\s+/g, '-')
+  };
+}
+
+const SHARED = sharedStoreSettings();
+
+const SHARED_HEAD_FORMAT = 'lucid-head/1';
+const SHARED_POLL_MS = 2000; // while a live stream is open: how often head.json is asked
+const SHARED_HEAD_TIMEOUT_MS = 5000; // a head.json read slower than this counts as unreachable
+const SHARED_HEALTH_MAX_AGE_MS = 30000; // /health trusts a head.json read this recent
+const SHARED_LISTING_TTL_MS = 60000; // a listing of the manifests is used again for this long
+const SHARED_RETENTION_MS = 10 * 60000; // retention, per server, at most this often...
+const SHARED_RETENTION_JITTER_MS = 2 * 60000; // ...plus up to this, so servers spread out
+const SHARED_RECORD_GRACE_MS = 15 * 60000; // an unnamed record younger than this may be a save's in flight
+const SHARED_COMMIT_DEADLINE_MS = 5 * 60000; // a save slower than this is abandoned before head.json
+const SHARED_KEEP_NEWEST = Math.max(BACKUP_KEEP.recent, 20); // never pruned, whatever the tiers say
+// How many manifests a reconnecting tab's state is looked for in: as many as
+// retention keeps at most.
+const SHARED_CATCHUP_READS = Math.max(BACKUP_KEEP.recent + BACKUP_KEEP.hours + BACKUP_KEEP.days + BACKUP_KEEP.weeks, 20);
+const SHARED_VAULTS_MAX = 8; // states held in memory
+const SHARED_CACHE_DIR = path.join(DATA_DIR, 'cache');
+// Exists once DATA_DIR/store.json has become this server's copy of the shared
+// vault; before that the file was a vault of its own, and it is set aside first.
+const SHARED_MIRROR_MARKER = path.join(SHARED_CACHE_DIR, 'store-json-is-a-copy');
+
+const sharedKey = {
+  object: hash => `${SHARED.prefix}/objects/${hash.slice(0, 2)}/${hash}.json`,
+  manifest: name => `${SHARED.prefix}/manifests/${name}`,
+  head: () => `${SHARED.prefix}/head.json`
+};
+
+const sharedCachePath = {
+  object: hash => path.join(SHARED_CACHE_DIR, 'objects', hash.slice(0, 2), hash + '.json'),
+  manifest: name => path.join(SHARED_CACHE_DIR, 'manifests', name)
+};
+
+// What this process knows about the shared store.
+const shared = {
+  head: null, // the newest head.json read or written: { etag, rev, manifest, storeSha256, ... }
+  headSeen: false, // a head.json has been read: one missing later is an error, not a new bucket
+  okAt: 0, // when head.json last answered
+  error: null, // why the last head.json read failed; null when it did not
+  unsupported: null, // why the bucket cannot carry a shared vault, once it has proven so
+  casChecked: null, // checkSharedStore's answer
+  vaults: new Map(), // storeSha256 -> vault, the most recently used last
+  byHash: new Map(), // storeSha256 -> the name of a manifest recording that state
+  listing: null, // manifest names in the bucket, as last listed (plus this server's commits)
+  listingAt: 0,
+  lastHistory: null, // the states sharedHistory last found, for the off-site status
+  announced: null, // { hash, rev }: the state this server's open streams were last sent
+  pollTimer: null,
+  polling: false,
+  mirrorReady: false, // only the running server keeps store.json; the commands never do
+  mirrored: null, // the hash of the state in store.json
+  retentionTimer: null,
+  retentionRunning: false,
+  queue: Promise.resolve(), // this process's writes, one at a time
+  announcing: Promise.resolve() // what is sent to the open streams, in order
+};
+
+// True when off-site backup would write into the shared store's own place: the
+// same bucket, one folder inside the other (or the same one).
+function overlapsSharedStore(settings) {
+  if (!SHARED || !settings || settings.bucket !== SHARED.bucket) return false;
+  const a = settings.prefix + '/';
+  const b = SHARED.prefix + '/';
+  return a.startsWith(b) || b.startsWith(a);
+}
+
+const md5base64 = bytes => crypto.createHash('md5').update(bytes).digest('base64');
+
+// This process's writes run one at a time. The compare-and-swap on head.json keeps
+// them correct anyway; this only spares two saves from the same server a
+// pointless race against each other.
+function sharedSerial(task) {
+  const run = shared.queue.then(task, task);
+  shared.queue = run.catch(() => {});
+  return run;
+}
+
+// The cache only spares reads: whatever it lacks, the bucket has.
+function cacheShared(file, bytes) {
+  try {
+    ensureDir(path.dirname(file));
+    writeFileAtomic(file, bytes);
+  } catch (err) {}
+}
+
+// Write-once upload, as s3PutOnce, except that AWS's 409 (another conditional write
+// to the same key was in progress) is asked again.
+async function sharedPutOnce(key, bytes) {
+  for (let attempt = 0; ; attempt++) {
+    const res = await s3Request('PUT', key, {
+      body: bytes,
+      headers: { 'content-type': 'application/json', 'content-md5': md5base64(bytes), 'if-none-match': '*' },
+      settings: SHARED
+    });
+    if (res.ok) { await res.arrayBuffer(); return 'stored'; }
+    if (res.status === 412) { await res.arrayBuffer(); return 'present'; }
+    if (res.status === 409 && attempt < 3) {
+      await res.arrayBuffer();
+      await sleepMs(100 * (attempt + 1));
+      continue;
+    }
+    throw new Error(`uploading ${key} failed: ${await s3Failure(res)}`);
+  }
+}
+
+async function sharedPut(key, bytes) {
+  const res = await s3Request('PUT', key, {
+    body: bytes,
+    headers: { 'content-type': 'application/json', 'content-md5': md5base64(bytes) },
+    settings: SHARED
+  });
+  if (!res.ok) throw new Error(`uploading ${key} failed: ${await s3Failure(res)}`);
+  await res.arrayBuffer();
+}
+
+// Before this process's first write: proof that the bucket honours the two
+// conditions every write depends on. A bucket that ignored them would let two saves
+// overwrite each other unnoticed, so against one, nothing is written and /health
+// says why. A bucket that cannot be reached is asked again at the next write.
+function checkSharedStore() {
+  if (!shared.casChecked) {
+    const unsupported = what => {
+      const err = new Error(`the bucket does not honour conditional writes (${what}), so it cannot carry a shared vault`);
+      err.unsupported = true;
+      return err;
+    };
+    shared.casChecked = (async () => {
+      const key = `${SHARED.prefix}/lucid-cas-check-${crypto.randomBytes(8).toString('hex')}.json`;
+      try {
+        const first = Buffer.from(JSON.stringify({ check: 'LucID shared store: conditional writes', instance: SHARED.instance, at: new Date().toISOString() }));
+        if (await sharedPutOnce(key, first) !== 'stored') throw new Error('a new test object was refused');
+        if (await sharedPutOnce(key, Buffer.from('{}')) !== 'present') throw unsupported('If-None-Match: * was ignored');
+        const res = await s3Request('PUT', key, {
+          body: Buffer.from('{}'),
+          headers: { 'content-type': 'application/json', 'if-match': '"00000000000000000000000000000000"' },
+          settings: SHARED
+        });
+        await res.arrayBuffer();
+        if (res.status !== 412 && res.status !== 409) throw unsupported(`If-Match on a wrong ETag was answered ${res.status}, not 412`);
+      } finally {
+        await s3Delete(key, SHARED).catch(() => {});
+      }
+    })();
+    shared.casChecked.catch(err => {
+      if (err.unsupported) {
+        shared.unsupported = err.message;
+        logEvent(`shared store: ${err.message}. Nothing will be written.`);
+      } else {
+        shared.casChecked = null;
+      }
+    });
+  }
+  return shared.casChecked;
+}
+
+function parseHead(text, etag) {
+  let h = null;
+  try { h = JSON.parse(text); } catch (e) {}
+  if (!h || h.format !== SHARED_HEAD_FORMAT || !Number.isInteger(h.rev) || h.rev < 1 ||
+      typeof h.manifest !== 'string' || !MANIFEST_RE.test(h.manifest) || !STATE_RE.test(String(h.storeSha256))) {
+    const err = new Error('head.json in the bucket is not a LucID head');
+    err.corrupt = true;
+    throw err;
+  }
+  if (!etag) throw new Error('the bucket sent head.json without an ETag, so writes cannot be checked against it');
+  return {
+    etag,
+    rev: h.rev,
+    manifest: h.manifest,
+    storeSha256: h.storeSha256,
+    parentSha256: h.parentSha256 || null,
+    writtenAt: h.writtenAt || null,
+    instance: h.instance || null
+  };
+}
+
+// Revisions only grow, so the newest head.json is the one with the highest
+// revision; an answer that arrives late never replaces a newer one.
+function adoptHead(head) {
+  shared.headSeen = true;
+  noteManifest(head.storeSha256, head.manifest);
+  const known = shared.head;
+  if (!known || head.rev > known.rev || (head.rev === known.rev && head.manifest === known.manifest)) shared.head = head;
+}
+
+// head.json as it is now, or null when the bucket holds no vault yet. One GET,
+// conditional on the ETag last seen, so an unchanged head costs a 304.
+async function fetchHead() {
+  const known = shared.head;
+  try {
+    const res = await s3Request('GET', sharedKey.head(), {
+      headers: known && known.etag ? { 'if-none-match': known.etag } : {},
+      settings: SHARED,
+      timeoutMs: SHARED_HEAD_TIMEOUT_MS
+    });
+    let head = known;
+    if (res.status === 404) {
+      await res.arrayBuffer();
+      if (shared.headSeen) {
+        throw new Error('head.json has gone from the bucket; refusing to start a new vault in place of the one this server was serving');
+      }
+      head = null;
+    } else if (res.status !== 304) {
+      if (!res.ok) throw new Error(`reading head.json failed: ${await s3Failure(res)}`);
+      head = parseHead(await s3Body(res, 'head.json', r => r.text(), SHARED_HEAD_TIMEOUT_MS), res.headers.get('etag'));
+      adoptHead(head);
+    } else {
+      await res.arrayBuffer();
+    }
+    shared.okAt = Date.now();
+    shared.error = null;
+    return head;
+  } catch (err) {
+    shared.error = err.message;
+    throw err;
+  }
+}
+
+function noteManifest(hash, name) {
+  if (!STATE_RE.test(String(hash))) return;
+  shared.byHash.delete(hash);
+  shared.byHash.set(hash, name);
+  if (shared.byHash.size > 4096) shared.byHash.delete(shared.byHash.keys().next().value);
+}
+
+function forgetSharedManifest(name) {
+  if (shared.listing) shared.listing.delete(name);
+  for (const [hash, n] of shared.byHash) if (n === name) shared.byHash.delete(hash);
+  try { fs.unlinkSync(sharedCachePath.manifest(name)); } catch (err) {}
+}
+
+// One record's bytes: from the cache, or from the bucket, checked against the hash
+// it is named by before anything uses or keeps it.
+async function sharedObjectBytes(hash) {
+  const file = sharedCachePath.object(hash);
+  try { return fs.readFileSync(file); } catch (err) {}
+  const bytes = await s3Get(sharedKey.object(hash), SHARED);
+  if (!bytes) {
+    const err = new Error(`the record ${hash} is missing from the shared store`);
+    err.code = 'ENOENT';
+    throw err;
+  }
+  if (crypto.createHash('sha256').update(bytes).digest('hex') !== hash) {
+    const err = new Error(`the record ${hash} in the shared store does not match its own hash`);
+    err.corrupt = true;
+    throw err;
+  }
+  cacheShared(file, bytes);
+  return bytes;
+}
+
+// A manifest's bytes: written once under a name nothing else ever takes, so the
+// cached copy is the bucket's.
+async function sharedManifestBytes(name, { fresh = false } = {}) {
+  const file = sharedCachePath.manifest(name);
+  if (!fresh) {
+    try { return fs.readFileSync(file); } catch (err) {}
+  }
+  const bytes = await s3Get(sharedKey.manifest(name), SHARED);
+  if (!bytes) {
+    const err = new Error(`${name} is not in the shared store`);
+    err.code = 'ENOENT';
+    throw err;
+  }
+  cacheShared(file, bytes);
+  return bytes;
+}
+
+async function sharedManifest(name, options) {
+  const bytes = await sharedManifestBytes(name, options);
+  let manifest = null;
+  try { manifest = JSON.parse(bytes.toString('utf8')); } catch (err) {}
+  if (!manifest || manifest.format !== HISTORY_FORMAT) {
+    const err = new Error(`${name} in the shared store is not a LucID state`);
+    err.corrupt = true;
+    throw err;
+  }
+  noteManifest(manifest.storeSha256, name);
+  return manifest;
+}
+
+// A state put back together from its manifest and records, and verified against
+// the hash its manifest recorded, by the code a restore uses (assembleState).
+async function sharedState(name, expectHash) {
+  let manifest = await sharedManifest(name);
+  if (expectHash && manifest.storeSha256 !== expectHash) manifest = await sharedManifest(name, { fresh: true });
+  if (expectHash && manifest.storeSha256 !== expectHash) {
+    const err = new Error(`${name} in the shared store does not hold the state it was named for`);
+    err.corrupt = true;
+    throw err;
+  }
+  const rev = Number(MANIFEST_RE.exec(name)[1]);
+  const hashes = [...new Set(manifestHashes(manifest))];
+  for (let attempt = 0; ; attempt++) {
+    const records = new Map();
+    await mapLimit(hashes, 8, async h => { records.set(h, await sharedObjectBytes(h)); });
+    try {
+      return { vault: assembleState(manifest, h => JSON.parse(records.get(h).toString('utf8')), rev), manifest };
+    } catch (err) {
+      if (attempt) throw err;
+      // A copy in the local cache went bad: read the records from the bucket again.
+      for (const h of hashes) { try { fs.unlinkSync(sharedCachePath.object(h)); } catch (e) {} }
+    }
+  }
+}
+
+function rememberVault(hash, vault) {
+  shared.vaults.delete(hash);
+  shared.vaults.set(hash, vault);
+  while (shared.vaults.size > SHARED_VAULTS_MAX) shared.vaults.delete(shared.vaults.keys().next().value);
+}
+
+// The newest state this process has read, without asking the bucket.
+function sharedLatestVault() {
+  return shared.head ? shared.vaults.get(shared.head.storeSha256) || null : null;
+}
+
+// The vault a head.json names.
+async function sharedVault(head) {
+  let vault = shared.vaults.get(head.storeSha256);
+  if (!vault) vault = (await sharedState(head.manifest, head.storeSha256)).vault;
+  rememberVault(head.storeSha256, vault);
+  mirrorShared(head, vault);
+  return vault;
+}
+
+// DATA_DIR/store.json follows the newest state this server has seen. Never read
+// as the truth while shared mode is on.
+function mirrorShared(head, vault) {
+  if (!shared.mirrorReady || !shared.head || shared.head.storeSha256 !== head.storeSha256 ||
+      shared.mirrored === head.storeSha256) return;
+  try {
+    writeData(vault);
+    shared.mirrored = head.storeSha256;
+  } catch (err) {
+    // writeData has logged it; the next state is copied again.
+  }
+}
+
+// The bucket holds no vault yet: the first server to get here writes the starter
+// vault as revision 1, with If-None-Match: * on head.json. Any other server that
+// got here at the same moment loses that race and reads the winner's instead.
+async function seedShared() {
+  const result = await sharedCommit(buildInitialData(), 'seed', null);
+  if (result.ok) {
+    logEvent(`shared store: the bucket held no vault; wrote the starter vault as revision ${result.head.rev}`);
+    return result.head;
+  }
+  if (!result.head) throw new Error('another server wrote the first state, and head.json could not be read back');
+  logEvent(`shared store: ${result.head.instance || 'another server'} wrote the starter vault first; this server uses that one`);
+  return result.head;
+}
+
+// The live state as the bucket holds it now: head.json asked again (one
+// conditional GET), and the vault it names.
+async function sharedNow() {
+  const head = (await fetchHead()) || (await seedShared());
+  return { head, vault: await sharedVault(head) };
+}
+
+// Makes `vault` the live state: the records `base` does not already hold, then the
+// manifest, then head.json, on condition that head.json is still `base` (null when
+// the bucket holds none yet). { ok: true, head } when it is; { ok: false, head }
+// when another save got there first, head then being head.json as it is now (null
+// if it could not be read). Throws when the bucket cannot be reached or refuses:
+// head.json is then what it was, because it is replaced whole or not at all.
+async function sharedCommit(vault, source, base, extra = {}) {
+  await checkSharedStore();
+  const started = Date.now();
+  const texts = new Map();
+  const put = value => {
+    const text = canonical(value);
+    const hash = sha256hex(text);
+    texts.set(hash, text);
+    return hash;
+  };
+  const meta = {};
+  const records = {};
+  for (const [key, value] of Object.entries(vault)) {
+    if (RECORD_LISTS.includes(key) && Array.isArray(value)) records[key] = value.map(put);
+    else meta[key] = value;
+  }
+  const metaHash = put(meta);
+  const storeSha256 = vaultHash(vault);
+
+  // Records first. Those the live state names are in the bucket already: retention
+  // never deletes what a kept state names, and the live state is always kept.
+  const held = new Set(base ? manifestHashes(await sharedManifest(base.manifest)) : []);
+  await mapLimit([...texts].filter(([h]) => !held.has(h)), 8, async ([h, text]) => {
+    const bytes = Buffer.from(text);
+    if (await sharedPutOnce(sharedKey.object(h), bytes) === 'present') {
+      // Left over from an older state. Written again so that its age starts over:
+      // retention only deletes a record no state names once it is 15 minutes old.
+      await sharedPut(sharedKey.object(h), bytes);
+    }
+    cacheShared(sharedCachePath.object(h), bytes);
+  });
+
+  // Then the manifest, under a name nothing else has: a commit that loses deletes
+  // its manifest, so it must only ever delete one it stored itself.
+  const rev = (base ? base.rev : 0) + 1;
+  let writtenAt = new Date();
+  let name = null;
+  let bytes = null;
+  for (let attempt = 0; !name; attempt++) {
+    const manifest = {
+      format: HISTORY_FORMAT,
+      rev,
+      parent: base ? base.rev : null,
+      parentManifest: base ? base.manifest : null,
+      writtenAt: writtenAt.toISOString(),
+      source,
+      ...extra,
+      ...(vault.authVerifier ? {} : { unclaimed: true }),
+      storeSha256,
+      meta: metaHash,
+      records
+    };
+    const candidate = String(rev).padStart(10, '0') + '-' + stampOf(writtenAt) + '.json';
+    bytes = Buffer.from(JSON.stringify(manifest, null, 2));
+    if (await sharedPutOnce(sharedKey.manifest(candidate), bytes) === 'stored') name = candidate;
+    else if (attempt >= 4) throw new Error(`no free name for revision ${rev} in the shared store`);
+    else writtenAt = new Date(writtenAt.getTime() + 1);
+  }
+  cacheShared(sharedCachePath.manifest(name), bytes);
+  const abandon = async () => {
+    // If the delete fails, retention removes the manifest once a later save
+    // takes its revision (sharedHistory: an abandoned state).
+    await s3Delete(sharedKey.manifest(name), SHARED).catch(() => {});
+    forgetSharedManifest(name);
+  };
+
+  // A process paused for minutes (a suspended VM, SIGSTOP) may find records it
+  // wrote already removed by retention elsewhere: head.json must never name them.
+  if (Date.now() - started > SHARED_COMMIT_DEADLINE_MS) {
+    await abandon();
+    throw new Error('the save took too long to reach head.json (was the process paused?), so it was abandoned');
+  }
+
+  // Last, head.json: replaced only if it is still the state this save was built on.
+  const doc = {
+    format: SHARED_HEAD_FORMAT,
+    rev,
+    manifest: name,
+    storeSha256,
+    parentSha256: base ? base.storeSha256 : null,
+    writtenAt: writtenAt.toISOString(),
+    instance: SHARED.instance
+  };
+  const headBytes = Buffer.from(JSON.stringify(doc, null, 2));
+  const condition = base ? { 'if-match': base.etag } : { 'if-none-match': '*' };
+  let won = null; // the new head.json's ETag, once the bucket has said yes
+  let lost = false; // the bucket said no: another save replaced head.json first
+  let unsure = false; // an attempt got no answer, or a 5xx: it may have been applied
+  let failure = null;
+  for (let attempt = 0; attempt < 3 && won === null && !lost; attempt++) {
+    if (attempt) await sleepMs(300 * attempt);
+    let res;
+    try {
+      res = await s3Request('PUT', sharedKey.head(), {
+        body: headBytes,
+        headers: { 'content-type': 'application/json', 'content-md5': md5base64(headBytes), ...condition },
+        settings: SHARED
+      });
+    } catch (err) {
+      failure = err;
+      unsure = true;
+      continue;
+    }
+    if (res.ok) {
+      await res.arrayBuffer();
+      won = res.headers.get('etag') || '';
+    } else if (res.status === 412 || res.status === 409) {
+      // 412: head.json is no longer base. 409: AWS's answer to a conditional write
+      // racing another on the same key. Either way another save won.
+      await res.arrayBuffer();
+      lost = true;
+    } else {
+      failure = new Error(`writing head.json failed: ${await s3Failure(res)}`);
+      if (res.status < 500) break; // refused, so not applied
+      unsure = true;
+    }
+  }
+  if (won === null && unsure) {
+    // An earlier attempt may have been applied without its answer arriving. Only
+    // head.json can tell, and until it does, the manifest must stay.
+    let now = null;
+    try { now = await fetchHead(); } catch (err) {}
+    if (now && now.manifest === name) {
+      won = now.etag;
+      lost = false;
+    } else if (now && now.rev >= rev) {
+      lost = true;
+    } else {
+      // head.json still names base (or cannot be read): this attempt may yet land.
+      // If it never does, retention removes the manifest once a later save takes
+      // its revision.
+      throw failure || new Error('head.json could not be written');
+    }
+  }
+  if (won === null && !lost) {
+    await abandon();
+    throw failure || new Error('head.json could not be written');
+  }
+  if (lost) {
+    await abandon();
+    let now = null;
+    try { now = await fetchHead(); } catch (err) {}
+    return { ok: false, head: now };
+  }
+
+  let head = { etag: won, ...doc };
+  delete head.format;
+  if (!won) {
+    // A bucket that sends no ETag with a PUT: head.json says what it is.
+    try { head = (await fetchHead()) || head; } catch (err) {}
+  }
+  adoptHead(head);
+  noteManifest(storeSha256, name);
+  rememberVault(storeSha256, vault);
+  mirrorShared(head, vault);
+  if (shared.listing) shared.listing.add(name);
+  scheduleOffsite();
+  return { ok: true, head };
+}
+
+// A request the shared store could not serve: 503 while the bucket cannot be
+// reached (a load balancer then tries another server), 500 when what it holds does
+// not verify.
+function sharedRefuse(res, err, reading = false) {
+  if (err && err.corrupt) {
+    return res.status(500).json({
+      error: 'STORE_CORRUPT',
+      message: `The shared vault store holds a state that does not verify: ${err.message}. Nothing was changed.`
+    });
+  }
+  return res.status(503).json({
+    error: 'STORE_UNAVAILABLE',
+    message: reading
+      ? `The shared vault store cannot be reached right now: ${err.message}. Try again in a moment.`
+      : `The shared vault store cannot be reached right now: ${err.message}. Nothing was saved; try again.`
+  });
+}
+
+// GET /api/store in shared mode: the live state, writeAuth left out, its hash as
+// the ETag, exactly what store.json would give.
+async function sharedGetStore(req, res) {
+  let now;
+  try {
+    now = await sharedNow();
+  } catch (err) {
+    return sharedRefuse(res, err, true);
+  }
+  const { writeAuth, ...store } = now.vault;
+  res.set('ETag', `"${now.head.storeSha256}"`);
+  res.json({ ...store, rev: now.head.rev });
+}
+
+// A save in shared mode: checked exactly as writeVault checks one, against
+// head.json as it is when this request reaches the front of this process's queue,
+// then committed with sharedCommit. A save that loses the race for head.json is
+// answered as a stale save is (412 with the new ETag), and the browser merges.
+function writeVaultShared(req, res, token, { build, allowAnyState }) {
+  return sharedSerial(async () => {
+    const presented = tokenHash(token);
+    const ifMatch = req.get('If-Match');
+    const anyState = allowAnyState && ifMatch !== undefined && ifMatch.trim() === '*';
+    for (let attempt = 0; ; attempt++) {
+      let head, existing;
+      try {
+        ({ head, vault: existing } = await sharedNow());
+      } catch (err) {
+        return sharedRefuse(res, err);
+      }
+      res.locals.head = head.rev;
+      if (existing.writeAuth && !writeAuthMatches(existing.writeAuth, presented)) {
+        return res.status(401).json({
+          error: 'WRITE_UNAUTHORIZED',
+          message: 'The write token does not match this vault.'
+        });
+      }
+      if (!revisionGuard(req, res, head.storeSha256, allowAnyState)) return;
+
+      let next;
+      try {
+        next = build(existing, presented);
+      } catch (err) {
+        if (err instanceof WriteRefused) return res.status(err.status).json(err.body);
+        throw err;
+      }
+      const nextHash = vaultHash(next);
+      // A save that changes nothing is the live state already, as in writeVault.
+      if (nextHash === head.storeSha256) {
+        res.locals.history = 'ok';
+        res.set('ETag', `"${nextHash}"`);
+        return res.json({ status: 'ok', timestamp: new Date().toISOString(), history: 'ok', rev: head.rev });
+      }
+
+      let result;
+      try {
+        result = await sharedCommit(next, 'save', head);
+      } catch (err) {
+        res.locals.cas = 'error';
+        logEvent(`shared store: a save could not be committed: ${err.message}`);
+        if (err.corrupt) return sharedRefuse(res, err);
+        return res.status(503).json({
+          error: 'WRITE_FAILED',
+          message: `The shared vault store could not be written: ${err.message}. Nothing was saved; try again.`
+        });
+      }
+      if (!result.ok) {
+        res.locals.cas = 'lost';
+        if (result.head) res.locals.head = result.head.rev;
+        // A whole vault sent for any state (If-Match: *) is not tied to the state it
+        // lost to: built again on the new one, as one server would have taken it.
+        if (anyState && attempt < 4) continue;
+        if (result.head) res.set('ETag', `"${result.head.storeSha256}"`);
+        return res.status(412).json(STALE_WRITE);
+      }
+      res.locals.cas = 'ok';
+      res.locals.history = 'ok';
+      res.locals.head = result.head.rev;
+      res.set('ETag', `"${nextHash}"`);
+      res.json({ status: 'ok', timestamp: new Date().toISOString(), history: 'ok', rev: result.head.rev });
+      announceCommit(existing, head, next, result.head);
+      return;
+    }
+  });
+}
+
+// What this server's open streams are sent is kept in order here: its own saves,
+// and changes found on head.json.
+function announceQueued(task) {
+  const run = shared.announcing.then(task);
+  shared.announcing = run.catch(err => console.error('Shared store: sending a change to the open tabs failed:', err.message));
+  return run;
+}
+
+// A change the open streams cannot be given as a change list, because the state
+// they were last sent can no longer be read: they read the whole vault instead,
+// as a tab does that reconnects too late.
+function broadcastFull(fromHash, toHash, rev) {
+  if (!liveStreams.size || fromHash === toHash) return;
+  const text = JSON.stringify({ from: fromHash, to: toHash, rev, full: true });
+  for (const res of liveStreams) sendChange(res, text, toHash);
+}
+
+async function broadcastSince(from, next, head) {
+  let prev = null;
+  try { prev = await sharedVaultByHash(from.hash); } catch (err) {}
+  if (prev) broadcastChange(prev, from.hash, next, head.storeSha256, head.rev);
+  else broadcastFull(from.hash, head.storeSha256, head.rev);
+}
+
+// After this server's own save: sent at once, as writeVault does. When the streams
+// were last sent an older state than the save was built on (a change elsewhere the
+// poll had not reached yet), the change list starts from that one instead.
+function announceCommit(prev, base, next, head) {
+  return announceQueued(async () => {
+    if (!liveStreams.size) return;
+    const from = shared.announced;
+    if (from && from.rev >= head.rev) return;
+    if (!from || from.hash === base.storeSha256) broadcastChange(prev, base.storeSha256, next, head.storeSha256, head.rev);
+    else await broadcastSince(from, next, head);
+    shared.announced = { hash: head.storeSha256, rev: head.rev };
+  });
+}
+
+// A head.json newer than what the open streams were last sent: written by another
+// server, or seen by a read before the poll got to it.
+function announceHead(head) {
+  return announceQueued(async () => {
+    const from = shared.announced;
+    if (!liveStreams.size || !from || from.rev >= head.rev) return;
+    if (from.hash !== head.storeSha256) {
+      const next = await sharedVault(head);
+      const now = shared.announced; // the last stream may have closed meanwhile
+      if (!now || now.rev >= head.rev || !liveStreams.size) return;
+      await broadcastSince(now, next, head);
+    }
+    if (shared.announced) shared.announced = { hash: head.storeSha256, rev: head.rev };
+  });
+}
+
+// While at least one stream is open: head.json every 2 s, conditional on the ETag
+// last seen, so a vault nobody changes costs one 304 per poll.
+function startHeadPoll() {
+  if (shared.pollTimer) return;
+  shared.pollTimer = setInterval(pollHead, SHARED_POLL_MS);
+  shared.pollTimer.unref();
+}
+
+function stopHeadPoll() {
+  clearInterval(shared.pollTimer);
+  shared.pollTimer = null;
+  shared.announced = null;
+}
+
+async function pollHead() {
+  if (shared.polling) return;
+  shared.polling = true;
+  try {
+    const head = await fetchHead();
+    if (head) await announceHead(head);
+  } catch (err) {
+    // fetchHead recorded it for /health; the next tick asks again.
+  } finally {
+    shared.polling = false;
+  }
+}
+
+// A stream opening in shared mode: the change list from the state the tab names
+// to the live one. The first stream also fixes the state the streams have been
+// sent, which the poll moves on from. When the bucket cannot be reached, the
+// stream is closed: the tab reconnects later and names its state again.
+async function sharedStreamStart(res, since) {
+  try {
+    const { head, vault } = await sharedNow();
+    await announceQueued(async () => {
+      if (!shared.announced && liveStreams.size) shared.announced = { hash: head.storeSha256, rev: head.rev };
+    });
+    if (!since || !liveStreams.has(res)) return;
+    const change = await sharedChangesSince(since, head, vault);
+    if (change && liveStreams.has(res)) sendChange(res, JSON.stringify(change), change.to);
+  } catch (err) {
+    if (liveStreams.has(res)) res.end();
+  }
+}
+
+// changesSince for the shared store: the state a tab names may be one this server
+// never saw, so it is looked for in the bucket's manifests.
+async function sharedChangesSince(since, head, current) {
+  if (since === head.storeSha256) return null;
+  if (STATE_RE.test(since)) {
+    try {
+      const prev = await sharedVaultByHash(since);
+      if (prev) return { from: since, to: head.storeSha256, rev: head.rev, ...vaultDelta(prev, current) };
+    } catch (err) {
+      // unreadable or tampered: the tab reads the whole vault instead
+    }
+  }
+  return { from: since, to: head.storeSha256, rev: head.rev, full: true };
+}
+
+// A state by its hash: in memory, through a manifest known to record it (learned
+// from head.json and from every manifest read), or else found in the newest
+// manifests of one listing.
+async function sharedVaultByHash(hash) {
+  const held = shared.vaults.get(hash);
+  if (held) return held;
+  let name = shared.byHash.get(hash);
+  if (name) {
+    try {
+      const { vault } = await sharedState(name, hash);
+      rememberVault(hash, vault);
+      return vault;
+    } catch (err) {
+      if (err.code !== 'ENOENT') throw err;
+      shared.byHash.delete(hash); // pruned since: look for another state with this content
+    }
+  }
+  name = null;
+  const newestFirst = [...(await sharedListing())].sort().reverse().slice(0, SHARED_CATCHUP_READS);
+  for (const candidate of newestFirst) {
+    let m;
+    try { m = await sharedManifest(candidate); } catch (err) { continue; }
+    if (m.storeSha256 === hash) { name = candidate; break; }
+  }
+  if (!name) return null;
+  const { vault } = await sharedState(name, hash);
+  rememberVault(hash, vault);
+  return vault;
+}
+
+// The manifests in the bucket, by name. A listing is a paid request on most
+// providers (Class A on R2), so one is used again for a minute.
+async function sharedListing(maxAgeMs = SHARED_LISTING_TTL_MS) {
+  if (shared.listing && Date.now() - shared.listingAt < maxAgeMs) return shared.listing;
+  const keys = await s3List(`${SHARED.prefix}/manifests/`, SHARED);
+  shared.listing = new Set(keys
+    .map(k => k.slice(k.lastIndexOf('/') + 1))
+    .filter((n, i) => MANIFEST_RE.test(n) && keys[i] === sharedKey.manifest(n)));
+  shared.listingAt = Date.now();
+  return shared.listing;
+}
+
+// The states of the shared vault. head.json is read before the manifests are
+// listed, so every state it leads to is in the listing. Every manifest names the
+// one its state was built on, and walking those from head.json gives the line of
+// states the vault was in. A manifest with a revision on that line but not on it
+// was written by a save that lost the race for head.json and could not delete it
+// (its server stopped, or lost the bucket): the vault was never in that state, and
+// no write can make it live any more, because head.json has moved past the ETag
+// it was conditional on. One with a revision above head.json's is a save in flight
+// (or one that stopped before head.json): neither is listed or pruned.
+//   entries   the states, oldest first: { name, rev, t, storeHash, manifest }
+//   orphans   manifests of saves that lost
+//   pending   manifests above head.json's revision
+//   unreadable  how many manifests could not be read
+async function sharedHistory({ maxAgeMs } = {}) {
+  const head = await fetchHead();
+  if (!head) return { head: null, entries: [], orphans: [], pending: [], unreadable: 0, byName: new Map() };
+  let names = await sharedListing(maxAgeMs);
+  if (!names.has(head.manifest)) names = await sharedListing(0);
+  const byName = new Map();
+  let unreadable = 0;
+  await mapLimit([...names], 6, async name => {
+    try {
+      byName.set(name, await sharedManifest(name));
+    } catch (err) {
+      if (err.code === 'ENOENT') forgetSharedManifest(name); // pruned since the listing
+      else unreadable++;
+    }
+  });
+  const line = new Set();
+  let lowest = head.rev;
+  for (let name = head.manifest; name && byName.has(name) && !line.has(name);) {
+    line.add(name);
+    lowest = Number(MANIFEST_RE.exec(name)[1]);
+    name = byName.get(name).parentManifest;
+  }
+  const entries = [];
+  const orphans = [];
+  const pending = [];
+  for (const [name, manifest] of byName) {
+    const [, revText, stamp] = MANIFEST_RE.exec(name);
+    const rev = Number(revText);
+    if (rev > head.rev) pending.push(name);
+    else if (!line.has(name) && rev >= lowest) orphans.push(name);
+    else entries.push({ name, rev, t: timeOfStamp(stamp), storeHash: manifest.storeSha256, manifest });
+  }
+  entries.sort((a, b) => a.rev - b.rev || a.t - b.t);
+  shared.lastHistory = entries;
+  return { head, entries, orphans, pending, unreadable, byName };
+}
+
+// A revision of the shared history, verified; null when it is not there. Listed
+// afresh: a restore is rare, and must not pick a state retention has just removed.
+async function sharedStateAt(rev) {
+  const { entries } = await sharedHistory({ maxAgeMs: 0 });
+  const entry = [...entries].reverse().find(e => e.rev === rev);
+  return entry ? (await sharedState(entry.name, entry.storeHash)).vault : null;
+}
+
+// A revision of the off-site copy, read from that bucket, each record checked
+// against its hash and the whole against the manifest; null when it is not there.
+async function offsiteStateAt(rev) {
+  const names = await remoteManifestNames();
+  const name = [...names].reverse().find(n => Number(MANIFEST_RE.exec(n)[1]) === rev);
+  if (!name) return null;
+  const bytes = await s3Get(offsiteKey.manifest(name));
+  if (!bytes) return null;
+  const manifest = JSON.parse(bytes.toString('utf8'));
+  if (manifest.format !== HISTORY_FORMAT) throw new Error(`${name} in the off-site bucket is not a LucID state`);
+  const records = new Map();
+  await mapLimit([...new Set(manifestHashes(manifest))], 8, async h => {
+    let record = null;
+    try { record = fs.readFileSync(sharedCachePath.object(h)); } catch (err) {}
+    if (!record) {
+      record = await s3Get(offsiteKey.object(h));
+      if (!record || crypto.createHash('sha256').update(record).digest('hex') !== h) {
+        const err = new Error(`a record of revision ${rev} is missing from the bucket or damaged there`);
+        err.code = 'ENOENT';
+        throw err;
+      }
+    }
+    records.set(h, record);
+  });
+  return assembleState(manifest, h => JSON.parse(records.get(h).toString('utf8')), rev);
+}
+
+// Makes an old state the live one again, through the same compare-and-swap as a
+// save. The state it replaces is in the history already: it was head.json.
+// { head } once it is live, { busy: true } when another save won the race,
+// { missing: true } when there is no such revision.
+async function sharedRestore(rev, from) {
+  const vault = from === 'offsite' ? await offsiteStateAt(rev) : await sharedStateAt(rev);
+  if (!vault) return { missing: true };
+  if (!vault.authVerifier) {
+    throw new Error(`Revision ${rev} is the starter vault from before this vault was set up. Restoring it would leave the server without an owner, so it is not restored.`);
+  }
+  return sharedSerial(async () => {
+    const { head, vault: live } = await sharedNow();
+    const result = await sharedCommit(vault, 'restore', head, { restoredFrom: rev });
+    if (!result.ok) return { busy: true };
+    announceCommit(live, head, vault, result.head);
+    return { head: result.head };
+  });
+}
+
+// Retention against the bucket, on every server, at most every 10 minutes each.
+// Abandoned states go first (any age: the vault was never in them), then the
+// states generational retention does not keep (never the live one, never the
+// newest 20), then the records no remaining manifest names, but only those older
+// than 15 minutes: a save writes its records before its manifest. The records are
+// listed before the manifests are, so a save that lands in between has its
+// manifest listed. Every delete is idempotent, so two servers at once are harmless.
+async function sharedRetention() {
+  if (shared.retentionRunning) return null;
+  shared.retentionRunning = true;
+  const started = Date.now();
+  const result = { orphans: 0, states: 0, records: 0, kept: 0, note: null };
+  try {
+    const objects = (await s3List(`${SHARED.prefix}/objects/`, SHARED, { detailed: true }))
+      .map(o => ({ ...o, hash: (OBJECT_RE.exec(o.key.slice(o.key.lastIndexOf('/') + 1)) || [])[1] }))
+      .filter(o => o.hash && o.key === sharedKey.object(o.hash));
+    const hist = await sharedHistory({ maxAgeMs: 0 });
+    if (!hist.head) return result;
+    const remove = async key => {
+      const done = await s3Delete(key, SHARED);
+      if (done === 'kept') result.kept++;
+      return done === 'deleted';
+    };
+    for (const name of hist.orphans) {
+      if (await remove(sharedKey.manifest(name))) {
+        result.orphans++;
+        forgetSharedManifest(name);
+      }
+    }
+    const newestFirst = [...hist.entries].sort((a, b) => b.t - a.t || b.rev - a.rev);
+    const keep = retentionKeep(newestFirst, hist.head.manifest, Date.now(), SHARED_KEEP_NEWEST);
+    // Newest by revision as well: the servers' clocks may disagree, revisions do not.
+    for (const e of [...hist.entries].sort((a, b) => b.rev - a.rev).slice(0, SHARED_KEEP_NEWEST)) keep.add(e.name);
+    const remaining = new Map(hist.pending.map(name => [name, hist.byName.get(name)]));
+    for (const e of hist.entries) {
+      if (keep.has(e.name) || !(await remove(sharedKey.manifest(e.name)))) {
+        remaining.set(e.name, e.manifest);
+      } else {
+        result.states++;
+        forgetSharedManifest(e.name);
+      }
+    }
+    if (hist.unreadable) {
+      result.note = `${hist.unreadable} state(s) could not be read, so no record was removed`;
+    } else {
+      const named = new Set();
+      for (const m of remaining.values()) for (const h of manifestHashes(m)) named.add(h);
+      const cutoff = Date.now() - SHARED_RECORD_GRACE_MS;
+      for (const o of objects) {
+        if (named.has(o.hash) || !(o.modified < cutoff)) continue;
+        // A save that started since may be about to name this record again
+        // (sharedCommit rewrites such a record): stop at the first sign of one.
+        const now = await fetchHead();
+        if (!now || now.manifest !== hist.head.manifest) {
+          result.note = 'the vault changed meanwhile; the rest waits for the next run';
+          break;
+        }
+        if (await remove(o.key)) result.records++;
+      }
+      pruneSharedCache(named, new Set(remaining.keys()));
+    }
+    if (result.orphans || result.states || result.records || result.kept || result.note) {
+      logEvent(`shared store retention: ${result.orphans} abandoned state(s), ${result.states} state(s) and ${result.records} record(s) removed` +
+        (result.kept ? `, ${result.kept} kept because the bucket refuses deletion` : '') +
+        (result.note ? `; ${result.note}` : '') + ` (${Date.now() - started}ms)`);
+    }
+    return result;
+  } finally {
+    shared.retentionRunning = false;
+  }
+}
+
+// The local cache keeps what the bucket still has, nothing more.
+function pruneSharedCache(named, manifests) {
+  const objectsDir = path.join(SHARED_CACHE_DIR, 'objects');
+  const manifestsDir = path.join(SHARED_CACHE_DIR, 'manifests');
+  try {
+    for (const shard of fs.readdirSync(objectsDir)) {
+      if (!/^[0-9a-f]{2}$/.test(shard)) continue;
+      for (const file of fs.readdirSync(path.join(objectsDir, shard))) {
+        const o = OBJECT_RE.exec(file);
+        if (o && !named.has(o[1])) { try { fs.unlinkSync(path.join(objectsDir, shard, file)); } catch (e) {} }
+      }
+    }
+    for (const file of fs.readdirSync(manifestsDir)) {
+      if (MANIFEST_RE.test(file) && !manifests.has(file)) { try { fs.unlinkSync(path.join(manifestsDir, file)); } catch (e) {} }
+    }
+  } catch (err) {}
+}
+
+function scheduleSharedRetention(delayMs) {
+  clearTimeout(shared.retentionTimer);
+  shared.retentionTimer = setTimeout(async () => {
+    try {
+      await sharedRetention();
+    } catch (err) {
+      logEvent(`shared store retention FAILED: ${err.message}; trying again at the next run`);
+    }
+    scheduleOffsite(0); // states another server committed and could not copy
+    scheduleSharedRetention(SHARED_RETENTION_MS + Math.random() * SHARED_RETENTION_JITTER_MS);
+  }, delayMs);
+  shared.retentionTimer.unref();
+}
+
+// At the server's start. DATA_DIR/store.json becomes this server's copy of the
+// shared vault; a vault of its own that it held before shared mode is moved aside
+// first, never overwritten. A copy from an earlier run is kept in memory, so a
+// restart reads nothing from the bucket while head.json still names it.
+function prepareSharedStore() {
+  ensureDir(path.join(SHARED_CACHE_DIR, 'objects'));
+  ensureDir(path.join(SHARED_CACHE_DIR, 'manifests'));
+  if (fs.existsSync(DATA_FILE)) {
+    if (!fs.existsSync(SHARED_MIRROR_MARKER)) {
+      const aside = `${DATA_FILE}.before-shared-${stampOf(new Date())}`;
+      fs.renameSync(DATA_FILE, aside);
+      console.log(`Shared store: ${DATA_FILE} held this server's own vault from before shared mode. ` +
+        `It is kept as ${aside} and is not part of the shared vault (bring it in with Restore from a file if it should be).`);
+    } else {
+      try {
+        const vault = JSON.parse(fs.readFileSync(DATA_FILE, 'utf8'));
+        const hash = vaultHash(vault);
+        rememberVault(hash, vault);
+        shared.mirrored = hash;
+      } catch (err) {
+        // Not used, then: the bucket has the state.
+      }
+    }
+  }
+  if (!fs.existsSync(SHARED_MIRROR_MARKER)) {
+    writeFileAtomic(SHARED_MIRROR_MARKER, 'DATA_DIR/store.json is a copy of the shared vault (VAULT_S3_*), kept by this server. Never the truth.\n');
+  }
+  shared.mirrorReady = true;
+}
+
+const SHARED_USAGE = 'Usage (shared store): node server.js history | restore <rev> | retention | remote-check | remote-history | restore-remote [rev]';
+
+// The operator commands in shared mode: history, restore and retention act on the
+// shared store, and restore-remote brings a state from the off-site copy back into
+// it. Each goes through the same compare-and-swap as a save, so they are safe to
+// run while the servers run.
+async function sharedCommand(command, argument) {
+  if (command === 'history') {
+    const hist = await sharedHistory({ maxAgeMs: 0 });
+    if (!hist.entries.length) {
+      console.log(`No states in the shared store (bucket ${SHARED.bucket} under ${SHARED.prefix}/) yet.`);
+      return 0;
+    }
+    console.log(`States of the shared vault, in bucket ${SHARED.bucket} under ${SHARED.prefix}/:`);
+    console.log(STATE_HEADER);
+    for (const e of [...hist.entries].reverse()) {
+      const mark = e.storeHash !== hist.head.storeSha256 ? ''
+        : e.name === hist.head.manifest ? '   <- live'
+        : '   (same content as live)';
+      console.log(stateLine(e.rev, e.t, e.manifest, mark));
+    }
+    const abandoned = hist.orphans.length + hist.pending.length;
+    if (abandoned) console.log(`${abandoned} manifest(s) of saves that never became live are not listed; retention removes them.`);
+    return 0;
+  }
+  if (command === 'retention') {
+    const r = await sharedRetention();
+    if (!r) { console.error('Retention is already running in this process.'); return 1; }
+    console.log(`Shared store retention: ${r.orphans} abandoned state(s), ${r.states} state(s) and ${r.records} record(s) removed` +
+      (r.kept ? `, ${r.kept} kept because the bucket refuses deletion` : '') + (r.note ? `; ${r.note}` : '') + '.');
+    return 0;
+  }
+  const fromOffsite = command === 'restore-remote';
+  if (fromOffsite) {
+    const problem = s3SetupProblem();
+    if (problem) { console.error(`Off-site backup: ${problem}.`); return 1; }
+  }
+  let rev = Number(argument);
+  if (fromOffsite && argument === undefined) {
+    const names = await remoteManifestNames();
+    if (!names.length) {
+      console.error(`No states in bucket ${S3.bucket} under ${S3.prefix}/, so there is nothing to restore.`);
+      return 1;
+    }
+    rev = Number(MANIFEST_RE.exec(names[names.length - 1])[1]);
+  }
+  if (!Number.isInteger(rev) || rev < 1) { console.error(SHARED_USAGE); return 2; }
+  let result;
+  try {
+    result = await sharedRestore(rev, fromOffsite ? 'offsite' : 'local');
+  } catch (err) {
+    console.error(restoreFailure(rev, err));
+    return 1;
+  }
+  if (result.missing) {
+    console.error(`Revision ${rev} is not in ${fromOffsite ? `bucket ${S3.bucket} under ${S3.prefix}/` : 'the shared store'}. List the states with: node server.js ${fromOffsite ? 'remote-history' : 'history'}`);
+    return 1;
+  }
+  if (result.busy) {
+    console.error('A save on a server changed the vault while restoring. Nothing was changed; run the command again.');
+    return 1;
+  }
+  console.log(`Restored revision ${rev}${fromOffsite ? ` from bucket ${S3.bucket}` : ''}. It is the live state of the shared vault now, ` +
+    `recorded as revision ${result.head.rev}; every server serves it from its next read, and open tabs receive it within seconds.`);
+  return 0;
+}
+
 const pkg = require('./package.json');
 const APP_VERSION = process.env.VERSION || pkg.version || '3.5.0-dev';
 
@@ -1298,11 +2514,16 @@ app.get('/api/backup', (req, res) => {
 // save carries, checked exactly as a save checks it. A vault that has not been set
 // up has no owner yet, so on a new install anyone who can reach it may connect
 // storage and restore, exactly as anyone may set it up.
-function vaultOwner(req, res) {
+// In shared mode the vault is the shared store's live state, read fresh.
+async function vaultOwner(req, res) {
   let existing;
   try {
-    existing = readData();
+    existing = SHARED ? (await sharedNow()).vault : readData();
   } catch (err) {
+    if (SHARED) {
+      sharedRefuse(res, err, true);
+      return false;
+    }
     res.status(409).json({
       error: 'STORE_CORRUPT',
       message: 'The vault file is unreadable, so nobody can prove they own it here. Restore it from the command line: node server.js history, then node server.js restore <revision> (or restore-remote from the bucket).'
@@ -1323,8 +2544,8 @@ const SET_BY_INSTALLER = {
 
 // What data/offsite.env holds, to fill the storage forms with: the endpoint,
 // bucket, region and folder, and which keys it has. Never the keys.
-app.get('/api/backup/preset', (req, res) => {
-  if (!vaultOwner(req, res)) return;
+app.get('/api/backup/preset', async (req, res) => {
+  if (!(await vaultOwner(req, res))) return;
   const values = readOffsitePreset();
   if (!values) return res.json({ preset: null });
   res.json({
@@ -1346,7 +2567,7 @@ app.get('/api/backup/preset', (req, res) => {
 let backupChangeBusy = false;
 function oneBackupChange(handler) {
   return async (req, res) => {
-    if (!vaultOwner(req, res)) return;
+    if (!(await vaultOwner(req, res))) return;
     if (backupChangeBusy) {
       return res.status(409).json({ error: 'BUSY', message: 'Busy: another backup change is in progress' });
     }
@@ -1426,10 +2647,21 @@ app.delete('/api/backup/target', sameOriginOnly, oneBackupChange(async (req, res
 }));
 
 // The states that can be restored: this server's history, and the bucket's.
+// In shared mode this server's history is the shared store's.
 app.get('/api/backup/states', async (req, res) => {
-  if (!vaultOwner(req, res)) return;
-  const live = readLiveForRestore();
-  const liveHash = live ? vaultHash(live) : null;
+  if (!(await vaultOwner(req, res))) return;
+  let hist = null;
+  if (SHARED) {
+    try {
+      // Listed afresh (the list is opened rarely), so it never shows a state
+      // retention has just removed.
+      hist = await sharedHistory({ maxAgeMs: 0 });
+    } catch (err) {
+      return sharedRefuse(res, err, true);
+    }
+  }
+  const live = SHARED ? null : readLiveForRestore();
+  const liveHash = SHARED ? hist.head && hist.head.storeSha256 : live ? vaultHash(live) : null;
   // A state from before the vault was set up is listed but cannot be restored. New
   // manifests say so themselves; for an older one held here, its key metadata does.
   const unclaimed = (m, held) => {
@@ -1451,23 +2683,27 @@ app.get('/api/backup/states', async (req, res) => {
       tags: count('tags')
     };
   };
-  const local = [...vaultHistory.entries].reverse().map(e => {
-    let m = {};
-    try { m = readManifest(e.name); } catch (err) {}
-    return { ...describe(e.rev, e.t, m, true), live: e.storeHash === liveHash };
-  });
+  const local = SHARED
+    ? [...hist.entries].reverse().map(e => ({ ...describe(e.rev, e.t, e.manifest, false), live: e.storeHash === liveHash }))
+    : [...vaultHistory.entries].reverse().map(e => {
+      let m = {};
+      try { m = readManifest(e.name); } catch (err) {}
+      return { ...describe(e.rev, e.t, m, true), live: e.storeHash === liveHash };
+    });
   let offsiteStates = null;
   let offsiteError = null;
   // ?from=local: this server's history alone. The lock screen asks for it first,
   // and has no reason to wait for a bucket listing to find out.
   if (req.query.from !== 'local' && S3 && !s3SetupProblem()) {
     try {
-      const here = new Set(vaultHistory.entries.map(e => e.name));
+      const here = new Set((SHARED ? hist.entries : vaultHistory.entries).map(e => e.name));
       offsiteStates = await mapLimit((await remoteManifestNames()).reverse(), 6, async name => {
         const [, rev, stamp] = MANIFEST_RE.exec(name);
         let m = {};
         try {
-          m = here.has(name) ? readManifest(name) : JSON.parse((await s3Get(offsiteKey.manifest(name))).toString('utf8'));
+          m = here.has(name)
+            ? (SHARED ? hist.byName.get(name) : readManifest(name))
+            : JSON.parse((await s3Get(offsiteKey.manifest(name))).toString('utf8'));
         } catch (err) {}
         return describe(Number(rev), timeOfStamp(stamp), m, here.has(name));
       });
@@ -1503,6 +2739,27 @@ app.post('/api/backup/restore', sameOriginOnly, oneBackupChange(async (req, res)
   if (!['local', 'offsite'].includes(from) || !Number.isInteger(rev) || rev < 1) {
     return res.status(400).json({ error: 'INVALID', message: 'Say which state to restore: from "local" or "offsite", and its revision.' });
   }
+  // Shared mode: "local" is the shared store's history. The restore is committed
+  // like a save, so a save on another server in the same moment makes it BUSY
+  // instead of either being lost.
+  if (SHARED) {
+    if (from === 'offsite') {
+      const problem = s3SetupProblem();
+      if (problem) return res.status(409).json({ error: 'NO_OFFSITE', message: `Settings incomplete: ${problem}` });
+    }
+    let result;
+    try {
+      result = await sharedRestore(rev, from);
+    } catch (err) {
+      return res.status(409).json({ error: 'RESTORE_FAILED', message: restoreFailure(rev, err) });
+    }
+    if (result.missing) {
+      return res.status(404).json({ error: 'NOT_FOUND', message: `Revision ${rev} is not in ${from === 'offsite' ? 'the bucket' : 'the shared store\'s history'}` });
+    }
+    if (result.busy) return res.status(409).json({ error: 'BUSY', message: 'Busy: the vault changed while restoring; try again' });
+    logEvent(`restored revision ${rev} from ${from === 'offsite' ? 'the off-site bucket' : 'the shared store\'s history'}, recorded as revision ${result.head.rev}`);
+    return res.json({ ok: true, rev, recordedAs: result.head.rev });
+  }
   if (!BACKUP_DIR) return res.status(409).json({ error: 'NO_HISTORY', message: 'History off: BACKUP_DIR=off, so there is nothing to restore' });
   try {
     if (from === 'offsite') {
@@ -1536,12 +2793,13 @@ app.post('/api/backup/restore', sameOriginOnly, oneBackupChange(async (req, res)
 // so any LucID opens it with the same passphrase (Restore from a file, or copied
 // into a data directory by hand). Ciphertext, ids and timestamps, plus the key
 // metadata and write check that make it the same vault again.
-app.get('/api/backup/export', (req, res) => {
-  if (!vaultOwner(req, res)) return;
+app.get('/api/backup/export', async (req, res) => {
+  if (!(await vaultOwner(req, res))) return;
   let vault;
   try {
-    vault = readData();
+    vault = SHARED ? (await sharedNow()).vault : readData();
   } catch (err) {
+    if (SHARED) return sharedRefuse(res, err, true);
     return res.status(409).json({ error: 'STORE_CORRUPT', message: 'The vault file is unreadable, so there is nothing to download' });
   }
   if (!vault.authVerifier) {
@@ -1570,6 +2828,24 @@ function vaultFromFile(v) {
 app.post('/api/backup/import', sameOriginOnly, oneBackupChange(async (req, res) => {
   const vault = vaultFromFile(req.body);
   if (!vault) return res.status(400).json({ error: 'NOT_A_VAULT', message: 'Not a LucID vault file' });
+  // Shared mode: committed like a save; the state it replaces is in the history
+  // already, because it was head.json.
+  if (SHARED) {
+    let result;
+    try {
+      result = await sharedSerial(async () => {
+        const { head, vault: live } = await sharedNow();
+        const r = await sharedCommit(vault, 'import', head, { from: 'file' });
+        if (r.ok) announceCommit(live, head, vault, r.head);
+        return r;
+      });
+    } catch (err) {
+      return res.status(409).json({ error: 'RESTORE_FAILED', message: `${err.message.replace(/\.?$/, '.')} Nothing was changed.` });
+    }
+    if (!result.ok) return res.status(409).json({ error: 'BUSY', message: 'Busy: the vault changed while restoring; try again' });
+    logEvent(`restored the vault from a file, recorded as revision ${result.head.rev}`);
+    return res.json({ ok: true, recordedAs: result.head.rev });
+  }
   await waitForOffsiteIdle();
   const live = readLiveForRestore();
   const liveHash = live ? vaultHash(live) : null;
@@ -1595,6 +2871,7 @@ app.post('/api/backup/import', sameOriginOnly, oneBackupChange(async (req, res) 
 }));
 
 app.get('/api/store', (req, res) => {
+  if (SHARED) return sharedGetStore(req, res);
   try {
     const vault = readData();
     const hash = vaultHash(vault);
@@ -1663,6 +2940,39 @@ class WriteRefused extends Error {
   }
 }
 
+const STALE_WRITE = {
+  error: 'STALE_WRITE',
+  message: 'The vault changed after this save was built. Reload to get the current vault.'
+};
+
+// Revision guard. A save names the state it was built on: If-Match carrying the
+// ETag its GET returned. If the vault has changed since (another tab, another
+// device, a restore), the save is refused with 412 and the browser merges and
+// retries, instead of silently undoing that change. A save that names no state
+// at all comes from a page loaded before this guard existed; it is refused with
+// 428 rather than allowed to overwrite blindly. A change list only means
+// something against the state it was built on, so it cannot use If-Match: *.
+// False once it has answered the request.
+function revisionGuard(req, res, existingHash, allowAnyState) {
+  const ifMatch = req.get('If-Match');
+  if (ifMatch === undefined || (!allowAnyState && ifMatch.trim() === '*')) {
+    res.status(428).json({
+      error: 'PRECONDITION_REQUIRED',
+      message: 'This page is older than the server. Copy any unsaved text, then reload the page.'
+    });
+    return false;
+  }
+  if (ifMatch.trim() !== '*') {
+    const wanted = ifMatch.trim().replace(/^W\//, '').replace(/^"|"$/g, '');
+    if (wanted !== existingHash) {
+      res.set('ETag', `"${existingHash}"`);
+      res.status(412).json(STALE_WRITE);
+      return false;
+    }
+  }
+  return true;
+}
+
 // Both ways of writing the vault go through here: POST /api/store with the whole
 // vault, and PATCH /api/store with a change list. One path, so authorization, the
 // revision guard, the history and the live change stream can never differ
@@ -1678,6 +2988,9 @@ function writeVault(req, res, { checkBody, build, allowAnyState }) {
 
   const invalid = checkBody(req.body || {});
   if (invalid) return res.status(400).json({ error: invalid });
+
+  // Shared mode: the same checks, against head.json, then a compare-and-swap.
+  if (SHARED) return writeVaultShared(req, res, token, { build, allowAnyState });
 
   // Preserve fields the client did not send. If the store is corrupt we must NOT
   // fall back to defaults (that would discard the existing authVerifier/kdf and
@@ -1700,31 +3013,8 @@ function writeVault(req, res, { checkBody, build, allowAnyState }) {
     });
   }
 
-  // Revision guard. A save names the state it was built on: If-Match carrying the
-  // ETag its GET returned. If the vault has changed since (another tab, another
-  // device, a restore), the save is refused with 412 and the browser merges and
-  // retries, instead of silently undoing that change. A save that names no state
-  // at all comes from a page loaded before this guard existed; it is refused with
-  // 428 rather than allowed to overwrite blindly. A change list only means
-  // something against the state it was built on, so it cannot use If-Match: *.
   const existingHash = vaultHash(existing);
-  const ifMatch = req.get('If-Match');
-  if (ifMatch === undefined || (!allowAnyState && ifMatch.trim() === '*')) {
-    return res.status(428).json({
-      error: 'PRECONDITION_REQUIRED',
-      message: 'This page is older than the server. Copy any unsaved text, then reload the page.'
-    });
-  }
-  if (ifMatch.trim() !== '*') {
-    const wanted = ifMatch.trim().replace(/^W\//, '').replace(/^"|"$/g, '');
-    if (wanted !== existingHash) {
-      res.set('ETag', `"${existingHash}"`);
-      return res.status(412).json({
-        error: 'STALE_WRITE',
-        message: 'The vault changed after this save was built. Reload to get the current vault.'
-      });
-    }
-  }
+  if (!revisionGuard(req, res, existingHash, allowAnyState)) return;
 
   let next;
   try {
@@ -1868,6 +3158,9 @@ app.get('/api/events', (req, res) => {
   res.write('retry: 5000\n\n');
   sendBackupStatus(res);
   liveStreams.add(res);
+  // Shared mode: changes made on other servers are found by asking head.json, for
+  // as long as a stream is open here.
+  if (SHARED) startHeadPoll();
   if (!keepaliveTimer) {
     keepaliveTimer = setInterval(() => {
       for (const s of liveStreams) s.write(': keepalive\n\n');
@@ -1881,9 +3174,12 @@ app.get('/api/events', (req, res) => {
       clearInterval(keepaliveTimer);
       keepaliveTimer = null;
     }
+    if (SHARED && !liveStreams.size) stopHeadPoll();
   });
   const since = String(req.get('Last-Event-ID') || req.query.since || '').trim();
-  if (since) {
+  if (SHARED) {
+    sharedStreamStart(res, since);
+  } else if (since) {
     try {
       const change = changesSince(since);
       if (change) sendChange(res, JSON.stringify(change), change.to);
@@ -1894,9 +3190,25 @@ app.get('/api/events', (req, res) => {
   }
 });
 
-app.get('/health', (req, res) => {
+app.get('/health', async (req, res) => {
+  if (SHARED) return sharedHealth(req, res);
   res.json({ status: 'healthy', uptime: process.uptime() });
 });
+
+// Shared mode: healthy only while the shared store answers. head.json is asked
+// again when the last answer is older than 30 s or was a failure, and a server
+// that cannot reach it answers 503, so a load balancer stops sending it requests
+// it could not serve. It comes back by itself once the bucket answers again.
+async function sharedHealth(req, res) {
+  if (shared.error || Date.now() - shared.okAt > SHARED_HEALTH_MAX_AGE_MS) {
+    try { await fetchHead(); } catch (err) {}
+  }
+  const problem = shared.unsupported || (shared.error ? `the shared vault store cannot be reached: ${shared.error}` : null);
+  if (problem) {
+    return res.status(503).json({ status: 'unhealthy', reason: problem, instance: SHARED.instance, uptime: process.uptime() });
+  }
+  res.json({ status: 'healthy', uptime: process.uptime(), instance: SHARED.instance, head: shared.head ? shared.head.rev : null });
+}
 
 // Operator commands, until restore exists in the app:
 //
@@ -2040,10 +3352,12 @@ async function restoreRemote(argument) {
 }
 
 async function runCommand(command, argument) {
+  // Shared mode: the history is the shared store's (sharedCommand).
+  if (SHARED && ['history', 'restore', 'retention', 'restore-remote'].includes(command)) return sharedCommand(command, argument);
   if (command === 'remote-check') return remoteCheck();
   if (command === 'remote-history') return remoteHistory();
   if (command === 'restore-remote') return restoreRemote(argument);
-  const usage = USAGE;
+  const usage = SHARED ? SHARED_USAGE : USAGE;
   if (command !== 'history' && command !== 'restore') {
     console.error(usage);
     return 2;
@@ -2101,9 +3415,12 @@ if (command) {
 }
 
 function startServer() {
+  // Shared mode: the bucket is the vault and its history; BACKUP_DIR is not used.
+  if (SHARED) {
+    prepareSharedStore();
   // Record the vault on disk if the history has not seen it: the first start after
   // upgrading, or a file changed while the app was stopped.
-  if (BACKUP_DIR) {
+  } else if (BACKUP_DIR) {
     try {
       loadHistory({ sweep: true });
       if (fs.existsSync(DATA_FILE)) syncHistory(JSON.parse(fs.readFileSync(DATA_FILE, 'utf8')));
@@ -2114,9 +3431,24 @@ function startServer() {
 
   const server = app.listen(PORT, '0.0.0.0', () => {
     console.log(`LucID server running on http://0.0.0.0:${PORT}`);
-    console.log(BACKUP_DIR
-      ? `Vault history: ${BACKUP_DIR}, ${vaultHistory.entries.length} states, live revision ${vaultHistory.head ? vaultHistory.head.rev : '-'} (keep ${BACKUP_KEEP.recent} recent, newest per hour for ${BACKUP_KEEP.hours} h, per day for ${BACKUP_KEEP.days} d, per week for ${BACKUP_KEEP.weeks} w)`
-      : 'Vault history: off (BACKUP_DIR=off)');
+    if (SHARED) {
+      console.log(`Shared store: bucket ${SHARED.bucket} under ${SHARED.prefix}/ at ${new URL(SHARED.endpoint).host}, ` +
+        `instance ${SHARED.instance} (keep the newest ${SHARED_KEEP_NEWEST}, newest per hour for ${BACKUP_KEEP.hours} h, per day for ${BACKUP_KEEP.days} d, per week for ${BACKUP_KEEP.weeks} w)`);
+      // Read (or seed) the live state now, and prove the bucket honours conditional
+      // writes, so the first request finds both done and /health is true at once.
+      sharedNow().then(
+        ({ head }) => logEvent(`shared store: live revision ${head.rev}, written by ${head.instance || '?'} at ${head.writtenAt || '?'}`),
+        err => logEvent(`shared store: cannot be read yet (${err.message}); /health answers 503 until it can`)
+      );
+      checkSharedStore().catch(() => {});
+      // The first retention run somewhere in the next 2 to 12 minutes, so servers
+      // started together do not all run at once.
+      scheduleSharedRetention(2 * 60000 + Math.random() * SHARED_RETENTION_MS);
+    } else {
+      console.log(BACKUP_DIR
+        ? `Vault history: ${BACKUP_DIR}, ${vaultHistory.entries.length} states, live revision ${vaultHistory.head ? vaultHistory.head.rev : '-'} (keep ${BACKUP_KEEP.recent} recent, newest per hour for ${BACKUP_KEEP.hours} h, per day for ${BACKUP_KEEP.days} d, per week for ${BACKUP_KEEP.weeks} w)`
+        : 'Vault history: off (BACKUP_DIR=off)');
+    }
     if (!S3) {
       console.log('Off-site backup: not configured');
     } else if (s3SetupProblem()) {
