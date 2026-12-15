@@ -4711,11 +4711,45 @@ function initViewModeTabs() {
   setViewMode(savedMode === "split" ? DEFAULT_VIEW_MODE : savedMode);
 }
 
+// The installed app's window (its title bar on a desktop, the status bar on a
+// phone) takes its colour from a theme-color tag; without one it keeps the
+// manifest's, Dusk Ember's, whatever the theme. Only the installed app gets the
+// tag: in a browser tab it would tint the browser's own bar on a phone. The
+// colour is the theme's surface, that of the top bar and the sidebar header right
+// under the title bar. It is read from the token, not from a painted element,
+// whose background is still mid-transition just after a theme switch; a 1x1
+// canvas turns the token's oklch() into the plain rgb() every browser accepts.
+function syncWindowColor() {
+  const installed =
+    window.matchMedia("(display-mode: standalone)").matches ||
+    window.navigator.standalone === true;
+  if (!installed) return;
+  const token = getComputedStyle(document.body)
+    .getPropertyValue("--bg-surface")
+    .trim();
+  if (!token) return;
+  const canvas = document.createElement("canvas");
+  canvas.width = canvas.height = 1;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return;
+  ctx.fillStyle = token;
+  ctx.fillRect(0, 0, 1, 1);
+  const [r, g, b] = ctx.getImageData(0, 0, 1, 1).data;
+  let meta = document.querySelector('meta[name="theme-color"]');
+  if (!meta) {
+    meta = document.createElement("meta");
+    meta.name = "theme-color";
+    document.head.appendChild(meta);
+  }
+  meta.content = `rgb(${r}, ${g}, ${b})`;
+}
+
 // ─── SEAMLESS GLOWING SUN / MOON THEME TOGGLE ──────
 function applyTheme(themeId) {
   document.body.setAttribute("data-theme", themeId);
   document.documentElement.setAttribute("data-theme", themeId);
   localStorage.setItem("lucid-theme", themeId);
+  syncWindowColor();
 
   // Swap the highlight.js code theme to match the app theme
   const hljsTheme = document.getElementById("hljs-theme");
@@ -6161,6 +6195,9 @@ document.addEventListener("DOMContentLoaded", async () => {
 
   document.getElementById("app").classList.add("hidden");
   initVisibleArea(); // before the lock screen takes a passphrase
+  // The saved theme is already on the page (the inline script in index.html):
+  // colour the installed app's window now, not after the first server request.
+  syncWindowColor();
 
   await fetchStore();
   initSidebarResizers();

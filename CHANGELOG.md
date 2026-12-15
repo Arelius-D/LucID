@@ -10,7 +10,7 @@ The format is based on Keep a Changelog, and this project adheres to Semantic Ve
 
 ### Added
 
-- **Install LucID as an app**: LucID now has a web app manifest and its own icons. Chrome and Edge install it from their menu, on a desktop and on Android, as an app with the LucID icon that opens in a window of its own; on an iPhone or iPad, Safari's Share, Add to Home Screen puts the LucID icon and name on the Home Screen. Before, there was only a 48 px favicon, so an installed LucID had no proper icon. There is no service worker: the app loads LucID from your server every time, as the browser does, so it always runs the version your server serves. An instance under a path (`/lucid/`) is an app of its own, so two instances on one address install as two apps.
+- **Install LucID as an app**: LucID now has a web app manifest and its own icons. Chrome and Edge install it from their menu, on a desktop and on Android, as an app with the LucID icon that opens in a window of its own; on an iPhone or iPad, Safari's Share, Add to Home Screen puts the LucID icon and name on the Home Screen. The app window's title bar takes the colour of the theme you pick. Before, there was only a 48 px favicon, so an installed LucID had no proper icon. There is no service worker: the app loads LucID from your server every time, as the browser does, so it always runs the version your server serves. An instance under a path (`/lucid/`) is an app of its own, so two instances on one address install as two apps.
 
 ### Fixed
 
