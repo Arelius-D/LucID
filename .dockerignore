@@ -4,6 +4,7 @@ node_modules
 npm-debug.log
 data
 docs
+test
 *.md
 !README.md
 .DS_Store
