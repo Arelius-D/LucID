@@ -1797,33 +1797,54 @@ select:focus-visible,
   }
 }
 
-/* ─── SERVER PANEL (anchored on the cloud badge) ───
-   A context-menu family member: elevation, radius, spacing and the
-   max-height viewport clamp all come from .context-menu itself. Width
-   follows the card idiom (min(90vw, Xrem)); 45rem holds one full log line
-   (~100ch at --text-xs mono) without wrapping on desktop. The log pane
-   flexes inside the clamped panel (min-height: 0) and scrolls itself. */
+/* ─── CLOUD AND SERVER PANELS (#server-panel) ───
+   One element, two panels (app.js openPanel): the cloud badge's (saving, live
+   sync, the off-site copy) and the server badge's (health, request log), each
+   anchored on its own badge. A context-menu family member: elevation, radius,
+   spacing and the max-height viewport clamp all come from .context-menu itself.
+   Width follows the card idiom (min(90vw, Xrem)); 45rem holds one full log line
+   (~100ch at --text-xs mono) without wrapping on desktop. A view flexes inside
+   the clamped panel (min-height: 0) and scrolls itself. */
 .server-panel {
   width: min(90vw, 45rem);
 }
-/* The head is one row: the off-site status takes the room there is (and wraps
-   when it must), the controls keep theirs at the right. */
+/* The head is one row: the status takes the room there is (and wraps when it
+   must), the cloud panel's controls keep theirs at the right. */
 .server-panel .server-panel-head {
   display: flex;
   align-items: center;
   gap: var(--space-sm);
   flex-shrink: 0;
 }
-/* Off-site backup status: quiet, danger-coloured only when copies are not
-   reaching the bucket. */
-.server-panel .server-backup-line {
+/* The head's status, the off-site copy's (cloud) or the server's health
+   (server): quiet, danger-coloured only when something is wrong. */
+.server-panel .server-backup-line,
+.server-panel .server-health-line {
   flex: 1;
   min-width: 0;
   font-size: var(--text-xs);
   color: var(--text-secondary);
   padding: 0 var(--space-2xs);
 }
-.server-panel .server-backup-line.error {
+.server-panel .server-backup-line.error,
+.server-panel .server-health-line.error {
+  color: var(--danger);
+}
+/* The cloud panel's own view: what the cloud badge shows, in words, a line
+   each (app.js paintCloudStatus): the last save, and the live connection. */
+.server-panel .cloud-status {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3xs);
+  padding: var(--space-xs) var(--space-2xs);
+  font-size: var(--text-xs);
+  line-height: 1.4;
+  color: var(--text-secondary);
+}
+.server-panel .cloud-status p {
+  margin: 0;
+}
+.server-panel .cloud-status .error {
   color: var(--danger);
 }
 .server-panel .server-panel-controls {
@@ -1862,7 +1883,7 @@ select:focus-visible,
   min-width: 0;
 }
 /* Off-site storage and restoring: the same form, notes and list of states in
-   the server panel and on a new install's lock screen. */
+   the cloud panel and on a new install's lock screen. */
 .backup-form {
   display: flex;
   flex-direction: column;
@@ -2172,9 +2193,9 @@ select:focus-visible,
     color var(--motion-fast) var(--ease-standard),
     background-color var(--motion-fast) var(--ease-standard);
 }
-/* Sync and runtime are CLICKABLE (INC-43b: sync now / recheck health) — the
-   hover they always had is now an honest affordance. The shield stays a pure
-   status and paints no hover. */
+/* Sync and runtime are CLICKABLE: each opens its own panel (the cloud panel,
+   the server panel), so the hover they always had is an honest affordance. The
+   shield stays a pure status and paints no hover. */
 @media (hover: hover) {
   .sync-status-badge:hover,
   .runtime-badge:hover {
@@ -2187,7 +2208,10 @@ select:focus-visible,
   outline: var(--hairline) solid var(--accent);
   outline-offset: 0.125rem;
 }
-.sync-status-badge.saving {
+/* Saving, and a live connection lost for a while and reconnecting (app.js
+   showSave): the same cloud, working on it. */
+.sync-status-badge.saving,
+.sync-status-badge.reconnecting {
   color: var(--accent-text);
   animation: pulse-sync 1.2s infinite var(--ease-standard);
 }
@@ -3529,6 +3553,7 @@ select:focus-visible,
 @media (prefers-reduced-motion: reduce) {
   .footer-github-link.update-available,
   .sync-status-badge.saving,
+  .sync-status-badge.reconnecting,
   .sync-status-badge.offsite-copied .offsite-trace {
     animation: none;
   }
@@ -3573,8 +3598,7 @@ select:focus-visible,
 .docked-label,
 #btn-editor-actions,
 #btn-note-actions,
-.server-backup-detail,
-.server-facts {
+.server-backup-detail {
   display: none;
 }
 
@@ -3588,6 +3612,11 @@ select:focus-visible,
   }
   .context-menu {
     max-height: calc(100dvh - 2rem);
+  }
+  /* Focus mode is for desktops: on a touch screen the side panes are drawers
+     already, and an iPhone cannot take a page full screen at all. */
+  #btn-focus {
+    display: none;
   }
 }
 
@@ -3776,11 +3805,10 @@ select:focus-visible,
   }
 }
 @media (max-width: 40rem) and (pointer: coarse) {
-  /* Download and print are on the note menu (the bar's "..." button), and focus
-     mode joins them there. Four controls fit a 320px bar; seven did not. */
+  /* Download and print are on the note menu (the bar's "..." button). Four
+     controls fit a 320px bar; seven did not. */
   #btn-download,
-  #btn-print,
-  #btn-focus {
+  #btn-print {
     display: none;
   }
   .top-bar {
@@ -4299,8 +4327,7 @@ select:focus-visible,
   .backup-state-detail,
   .lock-restore-where > span,
   .lock-status-full,
-  .server-backup-detail,
-  .server-facts {
+  .server-backup-detail {
     overflow-wrap: anywhere;
   }
   /* The lock card's status line, cut short, opens its whole message (app.js,
@@ -4326,17 +4353,14 @@ select:focus-visible,
   .lock-status-full.bad {
     color: var(--danger);
   }
-  /* The server panel's head keeps its desktop row: the off-site line on the
+  /* The cloud panel's head keeps its desktop row: the off-site line on the
      left, the three control glyphs on the right. Under it, what that line's
-     tooltip adds (why a copy fails) and, in two short lines, what the footer's
-     badges keep in theirs (app.js, paintFacts): the save state with the
-     server's, and the version, which opens GitHub. */
+     tooltip adds (why a copy fails), which a finger never sees. */
   .server-panel .server-panel-head {
     flex-wrap: wrap;
     row-gap: var(--space-xs);
   }
-  .server-backup-detail,
-  .server-facts {
+  .server-backup-detail {
     display: flex;
     flex-direction: column;
     flex-basis: 100%;
@@ -4346,23 +4370,8 @@ select:focus-visible,
     line-height: 1.4;
     color: var(--text-secondary);
   }
-  .server-backup-detail:empty,
-  .server-facts:empty {
+  .server-backup-detail:empty {
     display: none;
-  }
-  .server-fact {
-    margin: 0;
-  }
-  .server-fact.error {
-    color: var(--danger);
-  }
-  .server-fact a {
-    display: inline-flex;
-    align-items: center;
-    min-height: var(--tap-target);
-    color: inherit;
-    text-decoration: underline;
-    text-underline-offset: 0.125rem;
   }
   /* In a sheet the view keeps its own height (the log up to half the screen,
      scrolling inside), so a tall head makes the sheet scroll rather than
@@ -4375,7 +4384,7 @@ select:focus-visible,
 }
 
 /* ─── BOTTOM SHEETS (touch screens) ──────────────────
-   In the compact layouts menus and the server panel rise from the bottom edge
+   In the compact layouts menus and the badges' panels rise from the bottom edge
    of the visible area (THE VISIBLE AREA): the screen's, or with a keyboard up
    the keyboard's top, so they sit on it. Full width up to 32rem (a phone held
    sideways keeps them thumb-wide), over a scrim that dismisses them. The home
@@ -4450,7 +4459,7 @@ select:focus-visible,
    - on a phone a dialog rises from the area's bottom edge, a sheet like the
      menus; on a tablet it is centred in the area. Either way its buttons stay
      pinned along its bottom while the rest scrolls;
-   - the server panel's forms scroll inside its sheet, their buttons pinned;
+   - the cloud panel's forms scroll inside its sheet, their buttons pinned;
    - the lock screen is the area (LOCK SCREEN ON A TOUCH SCREEN). */
 @media (pointer: coarse) {
   .modal-backdrop {
@@ -4659,8 +4668,9 @@ select:focus-visible,
   }
 }
 
-/* Menus and the desktop server panel: grow from the point they open at (app.js
-   sets the menu's origin as it places it; the panel rises from its badge). Fast,
+/* Menus and the desktop cloud and server panels: grow from the point they open
+   at (app.js sets the menu's origin as it places it; a panel rises from its
+   badge). Fast,
    because menus come and go all day. */
 .context-menu {
   transition:
@@ -4701,7 +4711,7 @@ select:focus-visible,
   }
 }
 
-/* A new page of the server panel, or of the lock card's restore view, fades in
+/* A new page of the cloud or server panel, or of the lock card's restore view, fades in
    where the last one was: the frame holds still, only what it says changes. */
 .server-panel-view,
 .lock-restore > * {

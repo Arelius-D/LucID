@@ -104,6 +104,11 @@ const ICONS = {
   book1: `<svg class="icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M22 16.74V4.67c0-1.2-.98-2.09-2.17-1.99h-.06c-2.1.18-5.29 1.25-7.07 2.37l-.17.11c-.29.18-.77.18-1.06 0l-.25-.15C9.44 3.9 6.26 2.84 4.16 2.67 2.97 2.57 2 3.47 2 4.66v12.08c0 .96.78 1.86 1.74 1.98l.29.04c2.17.29 5.52 1.39 7.44 2.44l.04.02c.27.15.7.15.96 0 1.92-1.06 5.28-2.17 7.46-2.46l.33-.04c.96-.12 1.74-1.02 1.74-1.98zM12 5.49v15M7.75 8.49H5.5M8.5 11.49h-3"/></svg>`,
   command: `<svg class="icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M16 8H8v8h8V8zM5 22c1.65 0 3-1.35 3-3v-3H5c-1.65 0-3 1.35-3 3s1.35 3 3 3zM5 8h3V5c0-1.65-1.35-3-3-3S2 3.35 2 5s1.35 3 3 3zM16 8h3c1.65 0 3-1.35 3-3s-1.35-3-3-3-3 1.35-3 3v3zM19 22c1.65 0 3-1.35 3-3s-1.35-3-3-3h-3v3c0 1.65 1.35 3 3 3z"/></svg>`,
   documentCode: `<svg class="icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M21 7v10c0 3-1.5 5-5 5H8c-3.5 0-5-2-5-5V7c0-3 1.5-5 5-5h8c3.5 0 5 2 5 5z"/><path d="M14.5 4.5v2c0 1.1.9 2 2 2h2M10 13l-2 2 2 2M14 13l2 2-2 2"/></svg>`,
+  // Download's two forms of a note (downloadMenuItems): the Markdown file, the
+  // folded-corner file of the download glyph with lines of text in it
+  // (lin-document-text-1), and the finished page as a PDF (lin-document-text).
+  documentText1: `<svg class="icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M22 10v5c0 5-2 7-7 7H9c-5 0-7-2-7-7V9c0-5 2-7 7-7h5"/><path d="M22 10h-4c-3 0-4-1-4-4V2l8 8zM7 13h6M7 17h4"/></svg>`,
+  documentText: `<svg class="icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" stroke-miterlimit="10"><path d="M21 7v10c0 3-1.5 5-5 5H8c-3.5 0-5-2-5-5V7c0-3 1.5-5 5-5h8c3.5 0 5 2 5 5z"/><path d="M14.5 4.5v2c0 1.1.9 2 2 2h2M8 13h4M8 17h8"/></svg>`,
   quoteDownSquare: `<svg class="icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M9 22h6c5 0 7-2 7-7V9c0-5-2-7-7-7H9C4 2 2 4 2 9v6c0 5 2 7 7 7z"/><path d="M7.7 8.7a1.8 1.8 0 00-1.8 1.8v1.8h3.6V8.7H7.7zM6.8 12.3v1.8c0 1 .8 1.8 1.8 1.8M14.5 8.7a1.8 1.8 0 00-1.8 1.8v1.8h3.6V8.7h-1.8zM13.6 12.3v1.8c0 1 .8 1.8 1.8 1.8"/></svg>`,
   grid2: `<svg class="icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M9 22h6c5 0 7-2 7-7V9c0-5-2-7-7-7H9C4 2 2 4 2 9v6c0 5 2 7 7 7zM2 12h20M12 2v20"/></svg>`,
   minus: `<svg class="icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M6 12h12"/></svg>`,
@@ -403,7 +408,7 @@ function closeNoticeModal() {
 }
 
 // ─── OFF-SITE BACKUP: CONNECTING AND RESTORING ─────
-// Shared by the server panel (an unlocked vault) and the lock screen (a new
+// Shared by the cloud panel (an unlocked vault) and the lock screen (a new
 // install bringing its vault back). The fields are the S3 protocol's, so any
 // provider that speaks it fits without being named here. Keys go to the server
 // and are never served back: a key field left empty keeps the key the server
@@ -423,7 +428,7 @@ function offsiteWhere(target) {
   return `${target.bucket} on ${target.host.replace(/^[0-9a-f]{16,}\./i, "")}`;
 }
 
-// The server panel's status line: whether copies arrive, and where they go. The
+// The cloud panel's status line: whether copies arrive, and where they go. The
 // tooltip carries the whole place, who set it, the last copy, and a failure's
 // full wording.
 function offsiteStatusLine(offsite) {
@@ -2025,6 +2030,35 @@ let liveRetryTimer = null;
 let liveRetryDelay = 1000;
 const LIVE_RETRY_MAX_MS = 30000;
 
+// What the live connection is doing, for the cloud badge and the cloud panel:
+// "off" (locked, or not started), "connecting", "open", "retrying" (lost, and
+// reconnecting by itself: scheduleLiveReconnect) or "paused" (the tab is hidden,
+// and reconnects when shown). A drop the next try heals within a few seconds is
+// not news; one that lasts shows on the badge until the connection is back.
+let liveState = "off";
+let liveDownSince = 0;
+let liveShownTimer = null;
+const LIVE_DOWN_SHOWN_MS = 5000;
+
+function setLiveState(next) {
+  if (next === liveState) return;
+  liveState = next;
+  clearTimeout(liveShownTimer);
+  liveShownTimer = null;
+  if (next === "retrying") {
+    liveDownSince = Date.now();
+    liveShownTimer = setTimeout(
+      () => showSave(lastSave.message, lastSave.cls),
+      LIVE_DOWN_SHOWN_MS,
+    );
+  }
+  showSave(lastSave.message, lastSave.cls);
+}
+
+function liveDownShown() {
+  return liveState === "retrying" && Date.now() - liveDownSince >= LIVE_DOWN_SHOWN_MS;
+}
+
 function startLiveSync() {
   if (liveSource || !state.encryptionKey || typeof EventSource === "undefined") return;
   if (document.visibilityState === "hidden") return;
@@ -2035,8 +2069,12 @@ function startLiveSync() {
     apiPath("api/events") + (since ? "?since=" + encodeURIComponent(since) : ""),
   );
   liveSource = es;
+  // A reconnect stays "retrying" until it is through, so the badge does not
+  // clear on an attempt that fails again.
+  if (liveState !== "retrying") setLiveState("connecting");
   es.addEventListener("open", () => {
     liveRetryDelay = 1000;
+    setLiveState("open");
     // The server answers again: changes a failed save left here go now.
     if (state.unsaved) requestSave();
   });
@@ -2065,6 +2103,7 @@ function startLiveSync() {
     // the state this tab holds now, not the one it held when it first connected.
     es.close();
     if (liveSource === es) liveSource = null;
+    setLiveState("retrying");
     scheduleLiveReconnect();
   });
 }
@@ -2087,6 +2126,7 @@ function stopLiveSync() {
     liveSource.close();
     liveSource = null;
   }
+  setLiveState(document.visibilityState === "hidden" ? "paused" : "off");
 }
 
 function vaultReplacedElsewhere() {
@@ -2434,6 +2474,7 @@ async function flushPendingSave() {
 const SYNC_ICONS = {
   error: "cloudCross",
   saving: "cloudConnection",
+  reconnecting: "cloudConnection",
   ok: "cloudConnection",
 };
 // While off-site backup is healthy, the cloud carries an accent line on its
@@ -2453,22 +2494,38 @@ function offsiteHealthy(s = offsiteStatus) {
   return !!(s && s.configured && s.lastOk && !s.lastError);
 }
 
+// The cloud panel's status view, while it is open (set in the footer wiring).
+let cloudStatusHook = null;
+
+// The cloud badge reports saves, the live connection and the off-site copy, and
+// nothing else. A live connection lost for longer than LIVE_DOWN_SHOWN_MS shows
+// over a good state until it is back; a failed save keeps its own glyph, which
+// says more.
 function showSave(message, cls) {
   lastSave = { message, cls };
   const el = document.getElementById("save-indicator");
-  if (!el) return;
-  const base = SYNC_ICONS[cls] || SYNC_ICONS.ok;
-  const traced = offsiteHealthy() && OFFSITE_TRACED_ICONS[base];
-  const text =
-    (message || "Synced to vault") + (traced ? " · Off-site backup up to date" : "");
-  el.className = "sync-status-badge" + (cls ? " " + cls : "");
-  el.title = text;
-  el.setAttribute("aria-label", text);
-  el.innerHTML = `${ICONS[traced || base]} <span class="visually-hidden">${escapeHtml(text)}</span>`;
+  if (el) {
+    const live = cls !== "error" && liveDownShown();
+    const shown = live ? "reconnecting" : cls;
+    const base = SYNC_ICONS[shown] || SYNC_ICONS.ok;
+    const traced = !live && offsiteHealthy() && OFFSITE_TRACED_ICONS[base];
+    const text =
+      (message || "Synced to vault") +
+      (live
+        ? " · Live sync reconnecting"
+        : traced
+          ? " · Off-site backup up to date"
+          : "");
+    el.className = "sync-status-badge" + (shown ? " " + shown : "");
+    el.title = text;
+    el.setAttribute("aria-label", text);
+    el.innerHTML = `${ICONS[traced || base]} <span class="visually-hidden">${escapeHtml(text)}</span>`;
+  }
+  if (cloudStatusHook) cloudStatusHook();
 }
 
 // A status from the live stream: the badge follows it, and a run that copied
-// states draws the line around the cloud once. The server panel, when open,
+// states draws the line around the cloud once. The cloud panel, when open,
 // shows the same status.
 let offsiteStatusHook = null;
 function applyOffsiteStatus(status) {
@@ -2499,13 +2556,12 @@ function formatUptime(seconds) {
 async function updateRuntimeIndicator() {
   const el = document.getElementById("runtime-indicator");
   if (!el) return;
-  // `short` is the same fact in a few words, for the server panel on a touch
-  // screen, where no tooltip shows (paintFacts).
-  const set = (cls, msg, short) => {
+  // The server panel's head repeats the title (paintServerHead), so a touch
+  // screen, which shows no tooltip, reads it there.
+  const set = (cls, msg) => {
     el.className = "runtime-badge" + (cls ? " " + cls : "");
     el.title = msg;
     el.setAttribute("aria-label", msg);
-    el.dataset.short = short;
     const vh = el.querySelector(".visually-hidden");
     if (vh) vh.textContent = msg;
   };
@@ -2518,10 +2574,9 @@ async function updateRuntimeIndicator() {
     set(
       healthy ? "" : "error",
       `Server ${healthy ? "healthy" : "reporting " + String(data && data.status)} \u2014 running ${uptime}`,
-      healthy ? `server up ${uptime}` : `server reporting ${String(data && data.status)}`,
     );
   } catch (err) {
-    set("error", "Server unreachable", "server unreachable");
+    set("error", "Server unreachable");
   }
 }
 
@@ -3635,12 +3690,49 @@ async function renameNote(note) {
   requestSave();
 }
 
-// The right-click menu for a note, identical in every view. Items reflect state
+// The name a note's files share: its title, with the characters file systems
+// refuse replaced. The Markdown download and the PDF carry the same name.
+function noteFileName(note) {
+  return ((note && note.title) || "Untitled").replace(/[/\\?%*:|"<>]/g, "-");
+}
+
+// Print, and the PDF: the rendered note through the browser's own print dialog,
+// which also saves a PDF (on a desktop and on Android "Save as PDF" as the
+// printer, on an iPhone the print options' share button). The @media print block
+// does the layout. While the dialog is open the page's title is the note's file
+// name, because the dialog suggests the title as the PDF's name.
+function printNote(note) {
+  if (!note) return;
+  if (state.activeNoteId !== note.id) {
+    state.activeNoteId = note.id;
+    renderAll();
+  }
+  const prev = document.title;
+  document.title = noteFileName(note);
+  window.addEventListener("afterprint", () => { document.title = prev; }, { once: true });
+  window.print();
+}
+
+// Download's choices, in the top bar's menu and as the note menu's submenu.
+function downloadMenuItems(note) {
+  return [
+    {
+      label: "Markdown (.md)",
+      icon: ICONS.documentText1,
+      action: () => downloadNote(note),
+    },
+    {
+      label: "PDF (.pdf)",
+      icon: ICONS.documentText,
+      action: () => printNote(note),
+    },
+  ];
+}
+
 function downloadNote(note) {
   if (!note) return;
   const content = note.content || "";
-  const rawTitle = note.title || "Untitled";
-  const filename = `${rawTitle.replace(/[/\\?%*:|"<>]/g, "-")}.md`;
+  const filename = `${noteFileName(note)}.md`;
   const blob = new Blob([content], { type: "text/markdown;charset=utf-8" });
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
@@ -3817,18 +3909,12 @@ function noteContextItems(note) {
     {
       label: "Download",
       icon: ICONS.documentDownload,
-      action: () => downloadNote(note),
+      submenuItems: downloadMenuItems(note),
     },
     {
       label: "Print",
       icon: ICONS.printer,
-      action: () => {
-        if (state.activeNoteId !== note.id) {
-          state.activeNoteId = note.id;
-          renderAll();
-        }
-        window.print();
-      },
+      action: () => printNote(note),
     },
     { divider: true },
     {
@@ -5507,7 +5593,7 @@ function keepFieldInView() {
   const box = field.closest(".modal-card, .server-panel, .lock-screen");
   if (!box) return;
   // What scrolls: the overlay itself, or a view inside it that scrolls on its
-  // own (the storage form in a tablet's floating server panel).
+  // own (the storage form in a tablet's floating cloud panel).
   let scroller = field.parentElement;
   while (scroller && scroller !== box) {
     const oy = getComputedStyle(scroller).overflowY;
@@ -5681,7 +5767,7 @@ function initPhoneLayout() {
     });
 
   // A touch screen with a keyboard (a tablet): Escape closes the topmost thing, a
-  // sheet, then the server panel's sheet, then a drawer. Dialogs and the search
+  // sheet, then a badge's panel (cloud or server) as a sheet, then a drawer. Dialogs and the search
   // field handle their own Escape first. Nothing here acts on a desktop.
   document.addEventListener("keydown", (e) => {
     if (e.key !== "Escape" || e.defaultPrevented) return;
@@ -5794,8 +5880,9 @@ function initPhoneLayout() {
     });
 
   // The open note's own menu, in the top bar wherever the tree is a drawer: what
-  // its row's right-click offers, plus focus mode (its bar button is hidden on a
-  // phone). A previewed trashed note offers what its trash row offers instead.
+  // its row's right-click offers. A previewed trashed note offers what its trash
+  // row offers instead. Focus mode is not offered: it is for desktops only (its
+  // bar button is hidden on every touch screen, styles.css).
   const noteActions = document.getElementById("btn-note-actions");
   if (noteActions)
     noteActions.addEventListener("click", (e) => {
@@ -5824,21 +5911,8 @@ function initPhoneLayout() {
             action: () => permaDeleteNote(trashed),
           },
         ];
-      else if (live) {
-        items = noteContextItems(live);
-        const focusBtn = document.getElementById("btn-focus");
-        const glyph = focusBtn && focusBtn.querySelector("svg");
-        if (focusBtn && glyph && document.fullscreenEnabled)
-          items.push(
-            { divider: true },
-            {
-              // The focus button's own words (see its fullscreenchange handler).
-              label: document.fullscreenElement ? "Leave focus mode" : "Focus mode",
-              icon: glyph.outerHTML,
-              action: () => focusBtn.click(),
-            },
-          );
-      } else
+      else if (live) items = noteContextItems(live);
+      else
         items = [
           {
             label: "New Note",
@@ -6012,12 +6086,9 @@ async function checkVersionAndUpdateIndicator() {
   const branch = isPreRelease ? "dev" : "main";
   const base = `LucID v${currentVersion} (${channel})`;
 
-  // `short` is the same in a few words, for the server panel on a touch screen,
-  // where no tooltip shows (paintFacts). It defaults to the version alone.
-  const setLabel = (msg, short = `v${currentVersion}`) => {
+  const setLabel = (msg) => {
     githubLink.setAttribute("title", msg);
     githubLink.setAttribute("aria-label", msg);
-    githubLink.dataset.short = short;
   };
   // Neutral until the remote answers. Claiming currency before asking is an
   // assertion the app has no basis for, and it used to survive every failure.
@@ -6035,7 +6106,6 @@ async function checkVersionAndUpdateIndicator() {
       err.status === 404
         ? `${base} \u2014 no releases published yet`
         : `${base} \u2014 update check unavailable`,
-      err.status === 404 ? `v${currentVersion} \u00b7 no releases yet` : undefined,
     );
     return;
   }
@@ -6074,7 +6144,6 @@ async function checkVersionAndUpdateIndicator() {
       `https://github.com/${GH_REPO}/releases/tag/v${latest}`;
     setLabel(
       `${base} \u2014 update available: v${latest}${published ? " (" + published + ")" : ""}`,
-      `v${currentVersion} \u00b7 v${latest} available`,
     );
     return;
   }
@@ -6085,9 +6154,6 @@ async function checkVersionAndUpdateIndicator() {
     isPreRelease
       ? `${base} \u2014 latest release v${latest}${published ? " (" + published + ")" : ""}${trail}`
       : `${base} \u2014 up to date${trail}`,
-    isPreRelease
-      ? `v${currentVersion} \u00b7 latest release v${latest}`
-      : `v${currentVersion}, up to date`,
   );
 }
 
@@ -6940,33 +7006,32 @@ document.addEventListener("DOMContentLoaded", async () => {
   }
 
   // Interactive Tag Add Button
-  // Download: exports the active note as a UTF-8 Markdown file (.md).
+  // Download: the active note as Markdown (.md) or as a PDF, from a menu under
+  // the button (downloadMenuItems).
   const btnDownload = document.getElementById("btn-download");
   if (btnDownload) {
-    btnDownload.addEventListener("click", () => {
-      const activeNote = state.notes.find((n) => n.id === state.activeNoteId);
-      if (activeNote) downloadNote(activeNote);
+    btnDownload.addEventListener("click", (e) => {
+      e.stopPropagation();
+      const note = state.notes.find((n) => n.id === state.activeNoteId);
+      if (!note) return;
+      nextMenuTitle =
+        state.decryptedTitleCache.get(note.id) || note.title || "Untitled Note";
+      const r = btnDownload.getBoundingClientRect();
+      showTreeContextMenu(r.left, r.bottom, downloadMenuItems(note));
     });
   }
 
-  // Print: always the rendered note, never the editor. The @media print block does
-  // the work, so this is one call and no state — and the browser's own dialog
-  // supplies Save-as-PDF for free. We temporarily set document.title to the
-  // note's title (≤30 chars, filesystem-safe) so the browser suggests a
-  // meaningful filename instead of the static "LucID.pdf".
+  // Print: always the rendered note, never the editor (printNote).
   const btnPrint = document.getElementById("btn-print");
-  if (btnPrint) btnPrint.addEventListener("click", () => {
-    const note = state.notes.find((n) => n.id === state.activeNoteId);
-    const raw  = (note && note.title) || "Untitled";
-    const safe = raw.replace(/[/\\?%*:|"<>]/g, "-").slice(0, 30).trim();
-    const prev = document.title;
-    document.title = safe || "LucID";
-    window.addEventListener("afterprint", () => { document.title = prev; }, { once: true });
-    window.print();
-  });
+  if (btnPrint)
+    btnPrint.addEventListener("click", () =>
+      printNote(state.notes.find((n) => n.id === state.activeNoteId)),
+    );
 
   // Focus mode: real fullscreen via the Fullscreen API, with both side panes out
-  // of the way. The class and the button state follow the fullscreenchange EVENT,
+  // of the way. Desktops only: on a touch screen the panes are drawers already,
+  // and an iPhone cannot take a page full screen at all (styles.css hides the
+  // button). The class and the button state follow the fullscreenchange EVENT,
   // not the click, because Escape and the browser's own exit are outside our
   // control and would otherwise leave the UI lying about where it is.
   const btnFocus = document.getElementById("btn-focus");
@@ -6976,8 +7041,10 @@ document.addEventListener("DOMContentLoaded", async () => {
         if (document.fullscreenElement) await document.exitFullscreen();
         else await document.documentElement.requestFullscreen();
       } catch (err) {
+        // In a dialog of its own: the cloud badge reports saves and sync, never
+        // this.
         console.warn("Fullscreen refused:", err);
-        showSave("Focus mode unavailable in this browser", "error");
+        showNoticeModal("Focus Mode", "This browser does not allow full screen here.");
       }
     });
     document.addEventListener("fullscreenchange", () => {
@@ -7693,32 +7760,38 @@ document.addEventListener("DOMContentLoaded", async () => {
     });
   }
 
-  // INC-43b: the badge still earns its hover, but the click now opens the
-  // server panel — the live request log, anchored on the badge like every
-  // other floating panel: no backdrop, no title, no close control. The next
-  // click anywhere else dismisses it, and any real menu replaces it. While
-  // open, the log polls every 2 s (the server excludes those polls from the
-  // log itself). Its head is one row: the off-site status on the left, the
-  // controls on the right. Off-site storage and restore each open a view in
-  // place of the log, and give the log back when pressed again. Force sync
-  // leaves the panel open, so the write it forces appears in the log being
-  // watched: as a flush it is nearly obsolete (typing debounces, structural
-  // ops save instantly, lock and unload drain, Ctrl+S remains), but it is the
-  // only retry lever after a failed write — this design has no automatic retry.
+  // The footer's two status badges each open their own panel, in one place
+  // (#server-panel), anchored on its badge like every other floating panel: no
+  // backdrop, no title, no close control. The next click anywhere else dismisses
+  // it, and any real menu replaces it. On a phone it rises as a bottom sheet.
+  //
+  //   cloud badge   the cloud panel: saving, live sync and the off-site copy. Its
+  //                 head is one row, the off-site status on the left and the
+  //                 controls on the right (off-site storage, restore, force
+  //                 sync); its view says in words what the badge shows. Storage
+  //                 and restore each open a view in its place, and give it back
+  //                 when pressed again.
+  //   server badge  the server panel: the server's health and uptime in the
+  //                 head, and its request log, polled every 2 s while open (the
+  //                 server leaves those polls out of the log itself). Every save
+  //                 and every live connection opening and closing is a line.
   const syncBadge = document.getElementById("save-indicator");
+  const runtimeEl = document.getElementById("runtime-indicator");
   const serverPanel = document.getElementById("server-panel");
   if (syncBadge && serverPanel) {
     let logPollTimer = null;
-    let serverView = "log";
+    let panelKind = null; // "cloud" | "server" while open
+    let serverView = "status";
     let lastOffsite = null;
-    // The first status read after the panel opens. The storage view shows what is
-    // connected, so it waits for this; the log and restore views do not.
+    // The first status read after the cloud panel opens. The storage view shows
+    // what is connected, so it waits for this; the other views do not.
     let statusLoaded = Promise.resolve();
     const closeServerPanel = () => {
       if (logPollTimer) {
         clearInterval(logPollTimer);
         logPollTimer = null;
       }
+      panelKind = null;
       serverPanel.classList.add("hidden");
     };
     closeServerPanelHook = closeServerPanel;
@@ -7751,7 +7824,7 @@ document.addEventListener("DOMContentLoaded", async () => {
       el.title = line.detail;
       el.classList.toggle("error", line.bad);
       // A touch screen shows no tooltip: what it adds is written under the line
-      // (the element exists only there, see openServerPanel), and the panel is
+      // (the element exists only there, see buildCloudHead), and the panel is
       // measured again when that changes, as it is for a long status.
       const more = serverPanel.querySelector(".server-backup-detail");
       const said = line.detail !== line.text ? line.detail : "";
@@ -7777,10 +7850,55 @@ document.addEventListener("DOMContentLoaded", async () => {
       }
     };
     offsiteStatusHook = (status) => {
-      if (!status || serverPanel.classList.contains("hidden")) return;
+      if (!status || panelKind !== "cloud" || serverPanel.classList.contains("hidden"))
+        return;
       lastOffsite = status;
       paintBackupStatus(status);
     };
+    // The cloud panel's own view: what the cloud badge shows, in words, one line
+    // each. The last save, then the live connection that brings in changes made
+    // elsewhere. Painted again whenever the badge changes (showSave).
+    const liveSyncLine = () => {
+      if (liveState === "open")
+        return { text: "Live sync: connected, changes made elsewhere arrive as they land", bad: false };
+      if (liveState === "retrying")
+        return {
+          text: `Live sync: lost at ${new Date(liveDownSince).toLocaleTimeString()}, reconnecting by itself`,
+          bad: liveDownShown(),
+        };
+      if (liveState === "connecting") return { text: "Live sync: connecting", bad: false };
+      return { text: "Live sync: off", bad: false };
+    };
+    const paintCloudStatus = () => {
+      const view = serverPanel.querySelector(".cloud-status");
+      if (!view) return;
+      view.textContent = "";
+      for (const line of [
+        { text: lastSave.message || "Synced to vault", bad: lastSave.cls === "error" },
+        liveSyncLine(),
+      ]) {
+        const p = document.createElement("p");
+        p.textContent = line.text;
+        if (line.bad) p.className = "error";
+        view.appendChild(p);
+      }
+    };
+    cloudStatusHook = () => {
+      if (panelKind === "cloud" && !serverPanel.classList.contains("hidden"))
+        paintCloudStatus();
+    };
+    // The server panel's head: the server badge's own words, kept current with it.
+    const paintServerHead = () => {
+      const el = serverPanel.querySelector(".server-health-line");
+      if (!el || !runtimeEl) return;
+      el.textContent = runtimeEl.title;
+      el.classList.toggle("error", runtimeEl.classList.contains("error"));
+    };
+    if (runtimeEl)
+      new MutationObserver(paintServerHead).observe(runtimeEl, {
+        attributes: true,
+        attributeFilter: ["title", "class"],
+      });
     // Anchored to its control and clamped on screen like every menu — but
     // BOTTOM-anchored: the badge sits at the screen's foot, and the log
     // grows while the panel is open. With the bottom edge pinned just
@@ -7809,7 +7927,8 @@ document.addEventListener("DOMContentLoaded", async () => {
         serverPanel.style.height = serverPanel.offsetHeight + "px";
         return;
       }
-      const r = syncBadge.getBoundingClientRect();
+      const anchor = panelKind === "server" && runtimeEl ? runtimeEl : syncBadge;
+      const r = anchor.getBoundingClientRect();
       const w = serverPanel.offsetWidth;
       let posX = r.left;
       if (posX + w > window.innerWidth - 8)
@@ -7854,9 +7973,8 @@ document.addEventListener("DOMContentLoaded", async () => {
 
     // Off-site storage: the fields and one row under them, a failure's words on
     // the left and the buttons on the right. Connecting needs no words when it
-    // works: the panel goes back to its log, where the connection and the first
-    // copy appear, the status line names the bucket, and the cloud badge gains its
-    // line.
+    // works: the panel goes back to its status, the status line names the
+    // bucket, and the cloud badge gains its line.
     const buildConnectView = (preset) => {
       const t = lastOffsite && lastOffsite.target;
       const view = document.createElement("form");
@@ -7891,7 +8009,7 @@ document.addEventListener("DOMContentLoaded", async () => {
           try {
             await backupRequest("DELETE", "api/backup/target");
             await renderBackupStatus();
-            setServerView("log");
+            setServerView("status");
           } catch (err) {
             panelSays(result, err.message, "error");
           }
@@ -7912,7 +8030,7 @@ document.addEventListener("DOMContentLoaded", async () => {
         try {
           await backupRequest("POST", "api/backup/target", values());
           await renderBackupStatus();
-          setServerView("log");
+          setServerView("status");
         } catch (err) {
           panelSays(result, err.message, "error");
           submit.disabled = false;
@@ -8107,14 +8225,25 @@ document.addEventListener("DOMContentLoaded", async () => {
       logEl.className = "server-panel-view server-log";
       return logEl;
     };
+    const buildStatusView = () => {
+      const view = document.createElement("div");
+      view.className = "server-panel-view cloud-status";
+      view.setAttribute("role", "status");
+      return view;
+    };
     const SERVER_VIEWS = {
-      log: buildLogView,
+      status: buildStatusView,
       connect: buildConnectView,
       restore: buildRestoreView,
+      log: buildLogView,
     };
-    // The head's controls, in order: a view's control opens that view and,
-    // pressed again, gives the log back.
-    const SERVER_PANEL_CONTROLS = [
+    // The cloud panel's controls, in order: a view's control opens that view and,
+    // pressed again, gives the status back. Force sync leaves the panel open, so
+    // the status shows the save it forces: as a flush it is nearly obsolete
+    // (typing debounces, structural ops save instantly, lock and unload drain,
+    // Ctrl+S remains), but it is a retry lever a person can reach after a failed
+    // write, without waiting for the automatic one.
+    const CLOUD_PANEL_CONTROLS = [
       { view: "connect", icon: "driver2", label: "Off-site storage" },
       { view: "restore", icon: "driverRefresh", label: "Restore a saved state" },
       {
@@ -8144,6 +8273,7 @@ document.addEventListener("DOMContentLoaded", async () => {
       if (old) old.replaceWith(next);
       else serverPanel.appendChild(next);
       if (view === "log") await renderServerLog();
+      if (view === "status") paintCloudStatus();
       placeServerPanel();
       if (view === "log") next.scrollTop = next.scrollHeight;
       else {
@@ -8151,58 +8281,13 @@ document.addEventListener("DOMContentLoaded", async () => {
         if (first) first.focus();
       }
     };
-    // A touch screen shows no tooltips, so the panel says in two short lines what
-    // the footer's badges keep in theirs: the save state with the server's health
-    // and uptime, then the version with what is newer, which opens it on GitHub.
-    // Kept current while the panel is open. A desktop never builds their place.
-    const runtimeEl = document.getElementById("runtime-indicator");
-    const githubEl = document.querySelector(".footer-github-link");
-    const paintFacts = () => {
-      const facts = serverPanel.querySelector(".server-facts");
-      if (!facts) return;
-      facts.textContent = "";
-      const saved = (syncBadge.getAttribute("title") || "").split(" · ")[0];
-      const server = runtimeEl ? runtimeEl.dataset.short : "";
-      const state = [saved, server].filter(Boolean).join(" · ");
-      if (state) {
-        const line = document.createElement("p");
-        const bad =
-          syncBadge.classList.contains("error") ||
-          (runtimeEl && runtimeEl.classList.contains("error"));
-        line.className = "server-fact" + (bad ? " error" : "");
-        line.textContent = state;
-        facts.appendChild(line);
-      }
-      if (githubEl && githubEl.dataset.short) {
-        const line = document.createElement("p");
-        line.className = "server-fact";
-        const link = document.createElement("a");
-        link.href = githubEl.href;
-        link.target = "_blank";
-        link.rel = "noopener noreferrer";
-        link.textContent = githubEl.dataset.short;
-        line.appendChild(link);
-        facts.appendChild(line);
-      }
-    };
-    const factWatch = new MutationObserver(paintFacts);
-    for (const src of [syncBadge, runtimeEl, githubEl].filter(Boolean))
-      factWatch.observe(src, {
-        attributes: true,
-        attributeFilter: ["title", "class", "href", "data-short"],
-      });
-    const openServerPanel = async () => {
-      closeContextMenu(); // one floating panel at a time, like the menus
-      serverPanel.innerHTML = "";
-      const head = document.createElement("div");
-      head.className = "server-panel-head";
+    const buildCloudHead = (head) => {
       const backupLine = document.createElement("div");
       backupLine.className = "server-backup-line";
       head.appendChild(backupLine);
-      const touch = isTouchPointer();
       const controls = document.createElement("div");
       controls.className = "server-panel-controls";
-      for (const c of SERVER_PANEL_CONTROLS) {
+      for (const c of CLOUD_PANEL_CONTROLS) {
         const btn = document.createElement("button");
         btn.className = "icon-btn";
         btn.type = "button";
@@ -8213,7 +8298,7 @@ document.addEventListener("DOMContentLoaded", async () => {
           btn.dataset.view = c.view;
           btn.setAttribute("aria-pressed", "false");
           btn.addEventListener("click", () =>
-            setServerView(serverView === c.view ? "log" : c.view),
+            setServerView(serverView === c.view ? "status" : c.view),
           );
         } else {
           btn.addEventListener("click", c.action);
@@ -8221,80 +8306,88 @@ document.addEventListener("DOMContentLoaded", async () => {
         controls.appendChild(btn);
       }
       head.appendChild(controls);
-      if (touch) {
-        // Under the head's row (styles.css): why a copy fails, then the facts.
+      if (isTouchPointer()) {
+        // Under the head's row (styles.css): why a copy fails, which a desktop
+        // reads in the status line's tooltip.
         const more = document.createElement("div");
         more.className = "server-backup-detail";
-        const facts = document.createElement("div");
-        facts.className = "server-facts";
-        head.append(more, facts);
+        head.appendChild(more);
       }
+    };
+    const openPanel = async (kind) => {
+      closeContextMenu(); // one floating panel at a time, like the menus
+      if (logPollTimer) {
+        clearInterval(logPollTimer);
+        logPollTimer = null;
+      }
+      panelKind = kind;
+      serverPanel.innerHTML = "";
+      serverPanel.dataset.kind = kind;
+      const head = document.createElement("div");
+      head.className = "server-panel-head";
+      if (kind === "server") {
+        const health = document.createElement("div");
+        health.className = "server-health-line";
+        health.setAttribute("role", "status");
+        head.appendChild(health);
+      } else buildCloudHead(head);
       serverPanel.appendChild(head);
-      if (touch) {
-        paintFacts();
-        // The server's health read afresh, as the off-site status is below: on a
-        // desktop a click on its badge does this, a sheet covers that badge here.
-        updateRuntimeIndicator();
-      }
       // A sheet before it shows, so it rises from the bottom edge rather than
       // growing like the desktop panel (ENTRANCES AND EXITS, styles.css).
       serverPanel.classList.toggle("as-sheet", isCompactLayout());
       serverPanel.classList.remove("hidden");
-      // The log is there at once and the controls work at once. The status line
-      // shows what the live stream last sent, then what the server says now; the
-      // panel is measured again then, because a long status wraps.
+      if (kind === "server") {
+        // The head says what the badge says now, then what the server answers
+        // when asked again; the log is there at once and polls from then on.
+        paintServerHead();
+        updateRuntimeIndicator();
+        await setServerView("log");
+        // Closed or switched while the log was on its way: no poll for a panel
+        // nobody sees.
+        if (panelKind !== "server" || serverPanel.classList.contains("hidden") || logPollTimer)
+          return;
+        logPollTimer = setInterval(renderServerLog, 2000);
+        return;
+      }
+      // The status and the controls are there at once. The status line shows
+      // what the live stream last sent, then what the server says now; the panel
+      // is measured again then, because a long status wraps.
       if (offsiteStatus) paintBackupStatus((lastOffsite = offsiteStatus));
       statusLoaded = renderBackupStatus();
-      setServerView("log");
+      setServerView("status");
       await statusLoaded;
-      // Closed (or opened again) while the status was on its way: no second poll,
-      // and none for a panel nobody sees.
-      if (serverPanel.classList.contains("hidden") || logPollTimer) return;
-      placeServerPanel();
-      logPollTimer = setInterval(renderServerLog, 2000);
+      if (panelKind === "cloud" && !serverPanel.classList.contains("hidden"))
+        placeServerPanel();
     };
-    const toggleServerPanel = () => {
-      if (serverPanel.classList.contains("hidden")) openServerPanel();
-      else closeServerPanel();
+    // A badge opens its panel, closes it when pressed again, and takes the place
+    // over from the other badge's panel.
+    const togglePanel = (kind) => {
+      if (!serverPanel.classList.contains("hidden") && panelKind === kind) closeServerPanel();
+      else openPanel(kind);
     };
-    syncBadge.addEventListener("click", (e) => {
-      e.stopPropagation();
-      toggleServerPanel();
-    });
-    syncBadge.addEventListener("keydown", (e) => {
-      if (e.key === "Enter" || e.key === " ") {
-        e.preventDefault();
-        e.stopPropagation();
-        toggleServerPanel();
-      }
-    });
-    // On a touch screen the server and GitHub badges open this panel too: what
-    // they say is in tooltips a finger never sees, and the panel writes it out
-    // (paintFacts), the version linking on to GitHub. A desktop keeps their own
-    // clicks: the server checked again, the repository opened.
-    for (const badge of [runtimeEl, githubEl].filter(Boolean))
+    for (const [badge, kind] of [
+      [syncBadge, "cloud"],
+      [runtimeEl, "server"],
+    ]) {
+      if (!badge) continue;
       badge.addEventListener("click", (e) => {
-        if (!isTouchPointer()) return;
-        e.preventDefault();
         e.stopPropagation();
-        toggleServerPanel();
+        togglePanel(kind);
       });
+      badge.addEventListener("keydown", (e) => {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          e.stopPropagation();
+          togglePanel(kind);
+        }
+      });
+    }
     serverPanel.addEventListener("click", (e) => e.stopPropagation());
     // A dialog the panel opened (disconnect, restore) is part of its work, so a
     // click in it does not count as a click elsewhere.
     document.addEventListener("click", (e) => {
       if (e.target.closest && e.target.closest(".modal-backdrop")) return;
       closeServerPanel();
-    });
-  }
-  const runtimeBadge = document.getElementById("runtime-indicator");
-  if (runtimeBadge) {
-    runtimeBadge.addEventListener("click", updateRuntimeIndicator);
-    runtimeBadge.addEventListener("keydown", (e) => {
-      if (e.key === "Enter" || e.key === " ") {
-        e.preventDefault();
-        updateRuntimeIndicator();
-      }
     });
   }
 

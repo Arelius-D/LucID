@@ -65,6 +65,11 @@ app.use((req, res, next) => {
 // never flood the log it is reading.
 const RECENT_LOG_MAX = 300;
 const recentLog = [];
+function recordLogLine(line) {
+  console.log(line);
+  recentLog.push(line);
+  if (recentLog.length > RECENT_LOG_MAX) recentLog.shift();
+}
 function newestUpdatedAt(notes) {
   let newest = '';
   for (const n of notes) {
@@ -73,13 +78,16 @@ function newestUpdatedAt(notes) {
   return newest || '-';
 }
 app.use('/api', (req, res, next) => {
-  // The server panel polls these two while it is open; logging them would flood
-  // the very log it shows.
+  // The server panel polls /api/log while it is open, and the cloud panel reads
+  // /api/backup when it opens; logging them would flood the very log the server
+  // panel shows.
   if (req.path === '/log' || req.path === '/backup') return next();
   const started = process.hrtime.bigint();
   // One line per request, written when its response finishes. The live change
-  // stream (GET /api/events) never finishes on its own, so its line is written
-  // when the connection closes, with the number of changes it delivered.
+  // stream (GET /api/events) never finishes on its own, so it gets two: one when
+  // it opens (written by its route), and one when the connection closes, with
+  // how long it was open and the number of changes it delivered. A dropped
+  // connection and the reconnect that heals it are both in the log.
   let logged = false;
   const logLine = () => {
     if (logged) return;
@@ -108,10 +116,9 @@ app.use('/api', (req, res, next) => {
     } else if (res.locals.events !== undefined) {
       detail = ` events=${res.locals.events}`;
     }
-    const line = `${new Date().toISOString()} ${req.method} ${req.originalUrl} ${res.statusCode} ${ms.toFixed(0)}ms${detail}`;
-    console.log(line);
-    recentLog.push(line);
-    if (recentLog.length > RECENT_LOG_MAX) recentLog.shift();
+    recordLogLine(
+      `${new Date().toISOString()} ${req.method} ${req.originalUrl} ${res.statusCode} ${ms.toFixed(0)}ms${detail}`,
+    );
   };
   res.on('finish', logLine);
   res.on('close', () => {
@@ -721,14 +728,14 @@ function changesSince(since) {
 //
 // What leaves the host is what the history already holds: ciphertext, ids and
 // timestamps. An unreachable bucket never stops a save: the copy catches up when
-// the bucket is back, and the request log and the server panel say so meanwhile.
+// the bucket is back, and the request log and the cloud panel say so meanwhile.
 // `node server.js restore-remote` rebuilds the vault and its history on a new host
 // from the bucket alone.
 //
 // The settings come from one of two places. The installer's (BACKUP_S3_* in the
 // environment, from .env) win: they belong to whoever runs the host, and the
-// server panel shows them as set by the installer. Otherwise the vault's owner can
-// connect storage from the server panel, and the connection is kept in
+// cloud panel shows them as set by the installer. Otherwise the vault's owner can
+// connect storage from the cloud panel, and the connection is kept in
 // DATA_DIR/offsite.json, readable by the owner only.
 const OFFSITE_FILE = path.join(DATA_DIR, 'offsite.json');
 
@@ -958,10 +965,7 @@ const offsite = {
 };
 
 function logEvent(text) {
-  const line = `${new Date().toISOString()} ${text}`;
-  console.log(line);
-  recentLog.push(line);
-  if (recentLog.length > RECENT_LOG_MAX) recentLog.shift();
+  recordLogLine(`${new Date().toISOString()} ${text}`);
 }
 
 // Called by pruneHistory for each manifest and object it deletes locally.
@@ -1076,7 +1080,7 @@ async function runOffsite() {
   }
 }
 
-// Where copies go, for the server panel: the bucket, the endpoint, the folder in the
+// Where copies go, for the cloud panel: the bucket, the endpoint, the folder in the
 // bucket, the region, and whether the installer or the app set it. Never the keys.
 function offsiteTarget() {
   if (!S3) return null;
@@ -1085,7 +1089,7 @@ function offsiteTarget() {
   return { bucket: S3.bucket, endpoint: S3.endpoint, host, prefix: S3.prefix, region: S3.region, source: S3.source };
 }
 
-// For the server panel: where copies go and whether they are reaching it.
+// For the cloud panel: where copies go and whether they are reaching it.
 function offsiteStatus() {
   if (!S3) return { configured: false, target: null };
   const problem = s3SetupProblem();
@@ -1288,7 +1292,7 @@ app.get('/api/log', (req, res) => {
   res.json({ lines: recentLog });
 });
 
-// Where off-site copies go and whether they are reaching it, for the server panel:
+// Where off-site copies go and whether they are reaching it, for the cloud panel:
 // bucket, endpoint host and folder, never a key.
 app.get('/api/backup', (req, res) => {
   res.json({ offsite: offsiteStatus() });
@@ -1865,6 +1869,7 @@ app.get('/api/events', (req, res) => {
   });
   res.flushHeaders();
   res.locals.events = 0;
+  recordLogLine(`${new Date().toISOString()} ${req.method} ${req.originalUrl} open`);
   res.write('retry: 5000\n\n');
   sendBackupStatus(res);
   liveStreams.add(res);
@@ -1937,7 +1942,7 @@ function readLiveForRestore() {
   }
 }
 
-// What a failure means, in the app's words: one short line for the server panel
+// What a failure means, in the app's words: one short line for the cloud panel
 // and the forms. The full wording (the provider's own message) goes to the
 // request log and the command line.
 function offsiteReason(message) {

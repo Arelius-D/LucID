@@ -10,7 +10,17 @@ The format is based on Keep a Changelog, and this project adheres to Semantic Ve
 
 ### Added
 
+- **Download as Markdown or PDF**: the download glyph, and Download in a note's menu, now offer two forms: Markdown (.md), as before, or PDF, made by the browser's own print dialog and its Save as PDF. The PDF carries the same name as the Markdown file, the note's title, where the note menu's Print suggested "LucID.pdf" and the print button cut the name to 30 characters.
+
+### Changed
+
+- **The cloud and the server badge each open their own panel**: the cloud badge opens the cloud panel, for saving, live sync and the off-site copy: the off-site status, the storage, restore and force sync controls, and in words what the badge shows, the last save and the live connection. The server badge opens the server panel, on a desktop as on a phone: the server's health and uptime, and its request log, which the cloud badge's panel used to carry. On a touch screen the server and GitHub glyphs opened the cloud badge's panel too; the GitHub glyph now opens GitHub, as on a desktop.
+- **Focus mode is for desktops**: a touch screen no longer offers it, in the top bar or in a note's menu. Its panes are drawers already, and an iPhone cannot take a page full screen at all.
+
 ### Fixed
+
+- **A press on focus mode no longer reports a failed save**: where the browser refused full screen (an iPhone), focus mode put its error on the cloud badge, which then showed a failed save until the next save, though nothing had failed. A refusal is now said in a dialog of its own.
+- **A lost live connection shows, and so does its reconnect**: the cloud badge showed nothing while the connection that brings in changes made elsewhere was down, and the log recorded a live connection only when it closed. Now a connection lost for more than five seconds makes the cloud badge pulse until it is back, the cloud panel says when it was lost, and the log has a line when a live connection opens as well as when it closes.
 
 ---
 
