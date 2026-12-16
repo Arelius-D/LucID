@@ -20,6 +20,7 @@ The format is based on Keep a Changelog, and this project adheres to Semantic Ve
 ### Fixed
 
 - **A press on focus mode no longer reports a failed save**: where the browser refused full screen (an iPhone), focus mode put its error on the cloud badge, which then showed a failed save until the next save, though nothing had failed. A refusal is now said in a dialog of its own.
+- **The editor menu's glyphs are the real ones**: Remove Formatting, Cut, Blockquote, Checklist and Copy showed hand-drawn lookalikes since the menu arrived, while the Iconsax files they stand for sat unused in `public/icons/`. They now draw those files.
 - **A lost live connection shows, and so does its reconnect**: the cloud badge showed nothing while the connection that brings in changes made elsewhere was down, and the log recorded a live connection only when it closed. Now a connection lost for more than five seconds makes the cloud badge pulse until it is back, the cloud panel says when it was lost, and the log has a line when a live connection opens as well as when it closes.
 
 ---
