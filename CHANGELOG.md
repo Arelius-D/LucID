@@ -12,6 +12,8 @@ The format is based on Keep a Changelog, and this project adheres to Semantic Ve
 
 ### Fixed
 
+- **The README screenshots show the foot of the notes pane and the panels as 3.6.0 draws them**: the pictures and both slideshows still showed 3.5.0's footer and the combined server panel. They are retaken, and the captions follow the server and cloud panels. Already on `main` since 3.6.0, as a documentation correction.
+
 ---
 
 ## [3.6.0] - 2026-12-17
