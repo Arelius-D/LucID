@@ -269,9 +269,10 @@
             Empty Trash
           </button>
         </div>
-        <!-- The Trash row. On a phone held sideways it also carries the footer's
-           fold (styles.css, FOOTER FOLD); everywhere else the wrapper is invisible
-           to layout (display: contents). -->
+        <!-- The Trash row: the vault's content goes out by Trash and comes in by
+           Import, side by side. Both are raised at rest and pressed in while in
+           use (styles.css, TRASH ROW). On a phone held sideways the row also
+           carries the footer's fold (styles.css, FOOTER FOLD). -->
         <div class="trash-bar">
         <button
           id="btn-mode-trash"
@@ -294,6 +295,28 @@
           <span>Trash</span>
         </button>
         <button
+          id="btn-import-drop"
+          class="import-action-btn"
+          title="Import notes & documents (.md, .txt, .docx, .doc, .pptx, .pdf, .html, .xml, .csv, .json)"
+          aria-label="Import notes and documents"
+        >
+          <span id="import-row-icon" class="import-glyph"
+            ><svg
+              class="icon-svg"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+            >
+              <path d="M9 17v-6l-2 2M9 11l2 2" />
+              <path
+                d="M22 10v5c0 5-2 7-7 7H9c-5 0-7-2-7-7V9c0-5 2-7 7-7h5"
+              />
+              <path d="M22 10h-4c-3 0-4-1-4-4V2l8 8z" /></svg
+          ></span>
+          <span id="import-row-label">Import</span>
+        </button>
+        <input type="file" id="file-import-input" class="hidden" hidden multiple accept=".md,.txt,.markdown,.docx,.doc,.pptx,.pdf,.html,.htm,.xml,.csv,.json" />
+        <button
           type="button"
           id="btn-footer-fold"
           class="footer-fold-btn"
@@ -314,7 +337,9 @@
         <!-- SIDEBAR FOOTER CONTAINING E2EE STATUS, SYNC INDICATOR & LOCK BUTTON -->
         <footer class="sidebar-footer">
           <div class="e2ee-card" id="e2ee-card">
-            <!-- Comfort row: theme, font, auto-lock on left — import action in top right corner above Lock -->
+            <!-- Two rows of glyphs. The look on the left (theme, fonts, text size)
+               with auto-lock at the row's end; the status below it (GitHub, cloud,
+               server) with Lock at its end, right under auto-lock. -->
             <div class="e2ee-row">
               <div class="footer-comfort-cluster">
               <button
@@ -373,6 +398,8 @@
                   <path d="M16.06 18v-5M18.5 15.5h-5M10.5 7.5h-5"/>
                 </svg>
               </button>
+              </div>
+              <div class="footer-security-cluster">
               <button
                 id="btn-autolock"
                 class="footer-pref-btn"
@@ -391,30 +418,6 @@
                   <path d="M11.5 9.5v3h3" />
                 </svg>
               </button>
-              </div>
-              <div class="footer-top-right-corner">
-                <button
-                  id="btn-import-drop"
-                  class="icon-btn lock-action-btn import-action-btn"
-                  title="Import notes & documents (.md, .txt, .docx, .doc, .pptx, .pdf, .html, .xml, .csv, .json)"
-                  aria-label="Import notes and documents"
-                >
-                  <span id="import-row-icon" class="import-glyph"
-                    ><svg
-                      class="icon-svg"
-                      viewBox="0 0 24 24"
-                      fill="none"
-                      stroke="currentColor"
-                    >
-                      <path d="M9 17v-6l-2 2M9 11l2 2" />
-                      <path
-                        d="M22 10v5c0 5-2 7-7 7H9c-5 0-7-2-7-7V9c0-5 2-7 7-7h5"
-                      />
-                      <path d="M22 10h-4c-3 0-4-1-4-4V2l8 8z" /></svg
-                  ></span>
-                  <span id="import-row-label">Import</span>
-                </button>
-                <input type="file" id="file-import-input" class="hidden" hidden multiple accept=".md,.txt,.markdown,.docx,.doc,.pptx,.pdf,.html,.htm,.xml,.csv,.json" />
               </div>
             </div>
             <div class="footer-actions-row">
@@ -482,16 +485,17 @@
                   <span class="visually-hidden">Checking server runtime</span>
                 </button>
               </div>
-              <!-- Security corner: lock button -->
+              <!-- Lock: a glyph like its neighbours, under auto-lock. The glyph
+                 reports the vault's posture (app.js updateVaultShield), and its
+                 title and label say what a press does. -->
               <div class="footer-security-cluster">
                 <button
                   id="btn-lock-vault"
-                  class="icon-btn lock-action-btn"
+                  class="footer-pref-btn"
                   title="Lock Encrypted Vault"
                   aria-label="Lock Encrypted Vault"
                 >
                   <span class="lock-glyph"></span>
-                  <span>Lock</span>
                 </button>
               </div>
             </div>

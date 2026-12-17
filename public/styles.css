@@ -573,6 +573,20 @@
 
   /* Hairline width */
   --hairline: 0.0625rem; /* 1px */
+
+  /* Raised and pressed in (the Trash row's two buttons): an edge lit at the top
+     left and shaded at the bottom right, mixed from the panel colour of the
+     theme in use, so every theme, present and future, gets them without tokens
+     of its own. A hairline out, a soft 2px, at half the strength that first
+     read as too deep. */
+  --bevel-light: color-mix(in oklch, var(--bg-surface), white 7%);
+  --bevel-dark: color-mix(in oklch, var(--bg-surface), black 21%);
+  --raised:
+    calc(-1 * var(--hairline)) calc(-1 * var(--hairline)) 0.125rem var(--bevel-light),
+    var(--hairline) var(--hairline) 0.125rem var(--bevel-dark);
+  --pressed:
+    inset var(--hairline) var(--hairline) 0.125rem var(--bevel-dark),
+    inset calc(-1 * var(--hairline)) calc(-1 * var(--hairline)) 0.125rem var(--bevel-light);
 }
 
 /* ─── THEME: Dusk Ember (dark) — also the :root default ─── */
@@ -1991,31 +2005,54 @@ select:focus-visible,
 }
 
 /* ─── TRASH ROW & PANEL ─────────────────────────── */
-/* The Trash row's wrapper lays out nothing except in the footer fold (a phone
-   held sideways), where it is the bar the footer folds into. */
+/* The vault's content goes out by Trash and comes in by Import, side by side
+   in one row. Both are raised at rest (--raised) and pressed in while in use
+   (--pressed): Trash while its panel is open or a note is dragged over it,
+   Import while files are dragged over it or it imports. Depth means "in use"
+   and nothing else, so neither ever looks switched on at rest. No line above
+   the row: the raised buttons are the pane's edge here, as the toolbar pill is
+   at its top. */
 .trash-bar {
-  display: contents;
+  display: flex;
+  align-items: stretch;
+  gap: var(--space-sm);
+  padding: var(--space-sm) var(--space-md);
+  background: var(--bg-surface);
 }
-.trash-row {
+.trash-row,
+.import-action-btn {
+  flex: 1 1 0;
+  min-width: 0;
   display: flex;
   align-items: center;
-  gap: var(--space-sm);
-  width: 100%;
-  padding: var(--space-xs) var(--space-md);
-  background: var(--bg-surface);
+  justify-content: center;
+  gap: var(--space-xs);
+  padding: var(--space-xs) var(--space-sm);
   border: none;
-  border-top: var(--hairline) solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--bg-surface);
+  box-shadow: var(--raised);
   color: var(--text-secondary);
+  font-family: inherit;
   font-size: var(--text-sm);
   font-weight: 600;
-  font-family: inherit;
   cursor: pointer;
   transition:
-    background var(--motion-fast),
-    color var(--motion-fast);
+    color var(--motion-fast) var(--ease-standard),
+    background var(--motion-fast) var(--ease-standard),
+    box-shadow var(--motion-fast) var(--ease-standard);
 }
-/* The trashcan is the trashcan, not the whole row: hover and drag feedback live
-   on the glyph alone (color + lid swap in JS); the row never fills. */
+/* A label that runs long ("Imported 12 Notes" in a narrow pane) ends in an
+   ellipsis inside its button instead of pushing the row past the pane. */
+.trash-row > span:last-child,
+#import-row-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* The trashcan is the trashcan, not the whole button: hover and drag feedback
+   live on the glyph (colour, growth, lid swap in JS); the button never fills. */
 @media (hover: hover) {
   .trash-row:hover {
     color: var(--text-primary);
@@ -2025,11 +2062,10 @@ select:focus-visible,
     transition: transform var(--motion-fast) var(--ease-standard);
   }
 }
-.trash-row.open {
-  color: var(--accent-text);
-}
+.trash-row.open,
 .trash-row.drop-target {
-  color: var(--text-primary);
+  box-shadow: var(--pressed);
+  color: var(--accent-text);
 }
 .trash-row.drop-target .icon-svg {
   transform: scale(1.15);
@@ -2051,15 +2087,11 @@ select:focus-visible,
   gap: var(--space-xs);
 }
 
-/* ─── SIDEBAR FOOTER, E2EE, SYNC BADGE & LOCK ACTION ─── */
-/* The footer is a size container so the import button can shed its label
-   when the row no longer fits. Measured: the comfort cluster plus the
-   labelled import button need 14.25rem of card; at the sidebar's 15rem
-   floor the card is 13.5rem, which used to push the button 0.75rem into
-   the card's border. Below the threshold the button goes icon-only — the
-   same posture that keeps Lock immune at every width. */
+/* ─── SIDEBAR FOOTER, E2EE, SYNC BADGE & LOCK ─── */
+/* A card of glyphs in two rows: the look (theme, fonts, text size) with
+   auto-lock at its end, and the status (GitHub, cloud, server) with Lock at its
+   end, right under auto-lock. */
 .sidebar-footer {
-  container-type: inline-size;
   padding: var(--space-md);
   margin-top: auto;
   border-top: none;
@@ -2084,26 +2116,17 @@ select:focus-visible,
   font-weight: 600;
   color: var(--text-primary);
 }
-.footer-top-right-corner {
-  margin-left: auto;
-  display: flex;
-  align-items: center;
-}
-/* Left cluster of the comfort row — the same two-cluster shape as the actions
-   row below, so resizing the sidebar stretches only the void between clusters
-   and never the spacing inside one (the glyphs used to drift on drag). */
+/* Left cluster of the look row — the same two-cluster shape as the status row
+   below, so resizing the sidebar stretches only the void between clusters and
+   never the spacing inside one (the glyphs used to drift on drag). */
 .footer-comfort-cluster {
   display: flex;
   align-items: center;
   gap: var(--space-sm);
 }
-@container (max-width: 14.5rem) {
-  #import-row-label {
-    display: none;
-  }
-}
-/* Comfort controls — theme, font, auto-lock. One family, one glyph scale
-   (INC-42: the old 0.9375rem override died with the text line it balanced). */
+/* The card's glyph buttons — theme, fonts, text size, auto-lock, Lock. One
+   family, one glyph scale (INC-42: the old 0.9375rem override died with the
+   text line it balanced). */
 .footer-pref-btn {
   display: inline-flex;
   align-items: center;
@@ -2132,9 +2155,9 @@ select:focus-visible,
   height: 0.875rem;
 }
 /* E2EE state is a glyph, not a sentence: the shield carries the state, the
-   tooltip carries the detail — same control family as the sync/runtime badges. */
-/* The lock button is the security corner now: one control that both reports the
-   vault's posture and acts on it. Trash joins it here later (see HANDOFF). */
+   tooltip carries the detail — same control family as the sync/runtime badges.
+   Lock is one glyph button that both reports the vault's posture and acts on
+   it; danger-coloured in the last minute before auto-lock. */
 .lock-glyph {
   display: inline-flex;
   align-items: center;
@@ -2142,7 +2165,7 @@ select:focus-visible,
 .lock-glyph .icon-svg {
   transition: color var(--motion-fast) var(--ease-standard);
 }
-.lock-action-btn.is-warning {
+#btn-lock-vault.is-warning {
   color: var(--danger);
 }
 .footer-security-cluster {
@@ -2251,61 +2274,31 @@ select:focus-visible,
   }
 }
 
-.import-action-btn,
-.lock-action-btn {
-  font-size: var(--text-xs);
-  padding: var(--space-2xs) var(--space-sm);
-  border-radius: var(--radius-sm);
-  color: var(--text-secondary);
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-xs);
-  cursor: pointer;
-  transition:
-    color var(--motion-fast) var(--ease-standard),
-    background var(--motion-fast) var(--ease-standard),
-    border-color var(--motion-fast) var(--ease-standard),
-    box-shadow var(--motion-fast) var(--ease-standard);
-}
-.lock-action-btn {
-  border: var(--hairline) solid var(--border);
-  background: var(--bg-base);
-}
-.import-action-btn {
-  border: var(--hairline) dashed var(--border);
-  background: var(--bg-surface);
-}
+/* Import, in the Trash row beside Trash (TRASH ROW above has its shape). Under
+   a cursor it lights up like Trash does; pressed in while files are dragged
+   over it (on the drop colour) and while it imports. */
 @media (hover: hover) {
-  .import-action-btn:hover,
-  .lock-action-btn:hover {
-    transform: none;
-    background: var(--bg-hover);
+  .import-action-btn:hover {
     color: var(--accent-text);
-    border-color: var(--border-hover);
   }
-  .import-action-btn:hover .icon-svg,
-  .lock-action-btn:hover .icon-svg,
-  .lock-action-btn:hover .lock-glyph {
-    transform: scale(1.12);
+  .import-action-btn:hover .icon-svg {
+    transform: scale(1.15);
     transition: transform var(--motion-fast) var(--ease-standard);
   }
 }
+.import-action-btn.drop-over,
+.import-action-btn.is-importing {
+  box-shadow: var(--pressed);
+  color: var(--accent-text);
+}
 .import-action-btn.drop-over {
   background: var(--bg-drop);
-  color: var(--accent-text);
-  border-style: dashed;
-  border-color: var(--accent);
-  box-shadow: 0 0 0 0.125rem var(--accent-subtle);
-}
-.import-action-btn.is-importing {
-  color: var(--accent-text);
 }
 .import-action-btn.is-importing .icon-svg {
   animation: logo-breathe-glow 2s var(--ease-standard) infinite;
 }
 .import-action-btn.is-error {
   color: var(--danger);
-  border-color: var(--danger-subtle);
 }
 
 /* ─── CENTER PANE & 100% AUTO-FIT EDITOR ─────────── */
@@ -3731,20 +3724,14 @@ select:focus-visible,
 /* ─── FOOTER FOLD: A PHONE HELD SIDEWAYS ─────────────
    Under 30rem tall the drawer's fixed parts (logo row, toolbar, Trash row and a
    two-row footer) left the tree one row. Here the footer folds into the Trash
-   row: Trash on the left, a chevron at its end that raises the whole footer over
-   the tree and lowers it again. It folds whenever the drawer closes
-   (initPhoneLayout), so the drawer always opens on the tree. */
+   row: Trash and Import as always, and a chevron at the row's end that raises
+   the whole footer over the tree and lowers it again. It folds whenever the
+   drawer closes (initPhoneLayout), so the drawer always opens on the tree. */
 @media (max-height: 30rem) and (pointer: coarse) {
-  .trash-bar {
-    display: flex;
-    align-items: stretch;
-    border-top: var(--hairline) solid var(--border);
-    background: var(--bg-surface);
-  }
-  .trash-bar .trash-row {
-    flex: 1;
-    min-width: 0;
-    border-top: none;
+  /* Slimmer than on a phone held upright, and no padding at the right, where
+     the chevron is a tap target of its own. */
+  .left-pane .trash-bar {
+    padding: var(--space-2xs) 0 var(--space-2xs) var(--space-sm);
   }
   .footer-fold-btn {
     display: inline-flex;
@@ -3767,12 +3754,13 @@ select:focus-visible,
   .left-pane.footer-open .footer-fold-btn .icon-svg {
     transform: rotate(90deg);
   }
-  /* Raised: over the tree, its bottom on the Trash row. */
+  /* Raised: over the tree, its bottom on the Trash row (a tap target and the
+     row's padding above and below). */
   .left-pane .sidebar-footer {
     position: absolute;
     left: env(safe-area-inset-left);
     right: 0;
-    bottom: calc(var(--tap-target) + env(safe-area-inset-bottom));
+    bottom: calc(var(--tap-target) + 2 * var(--space-2xs) + env(safe-area-inset-bottom));
     z-index: 2;
     margin-top: 0;
     border-top: var(--hairline) solid var(--border);
@@ -3997,15 +3985,11 @@ select:focus-visible,
   .footer-status-cluster {
     gap: var(--space-2xs);
   }
-  /* Four finger-sized preferences and Import share one row while the button
-     says "Import"; its longer passing states ("Imported 3 Notes") take a row
-     of their own instead of pushing past the card. */
-  .e2ee-row {
-    flex-wrap: wrap;
-    row-gap: var(--space-2xs);
+  /* The Trash row's padding matches the footer card's below it. */
+  .trash-bar {
+    padding: var(--space-xs) var(--space-sm);
   }
   .import-action-btn,
-  .lock-action-btn,
   .conflict-bar-btn {
     min-height: var(--tap-target);
   }
@@ -4099,12 +4083,6 @@ select:focus-visible,
   .modal-input {
     min-height: var(--tap-target);
   }
-  /* The footer row (four preferences and Import) at the narrowest drawer. */
-  @container (max-width: 18.5rem) {
-    #import-row-label {
-      display: none;
-    }
-  }
 }
 /* ─── PRESS, ON A TOUCH SCREEN ──────────────────────
    Hover looks are for a cursor only, (hover: hover) at each :hover. A finger
@@ -4115,9 +4093,7 @@ select:focus-visible,
   .explorer-pill-btn .icon-svg,
   .action-pill-btn .icon-svg,
   .trash-row .icon-svg,
-  .import-action-btn .icon-svg,
-  .lock-action-btn .icon-svg,
-  .lock-action-btn .lock-glyph {
+  .import-action-btn .icon-svg {
     transition: transform var(--motion-fast) var(--ease-standard);
   }
   .lock-btn {
@@ -4145,27 +4121,15 @@ select:focus-visible,
   }
   .explorer-pill-btn:active .icon-svg,
   .action-pill-btn:active .icon-svg,
-  .trash-row:active .icon-svg {
+  .trash-row:active .icon-svg,
+  .import-action-btn:active .icon-svg {
     transform: scale(1.15);
   }
   .trash-row:not(.open):active {
     color: var(--text-primary);
   }
-  .import-action-btn:active,
-  .lock-action-btn:active {
-    transform: none;
-    background: var(--bg-hover);
+  .import-action-btn:not(.is-error):active {
     color: var(--accent-text);
-    border-color: var(--border-hover);
-  }
-  .import-action-btn.is-error:active {
-    color: var(--danger);
-    border-color: var(--danger-subtle);
-  }
-  .import-action-btn:active .icon-svg,
-  .lock-action-btn:active .icon-svg,
-  .lock-action-btn:active .lock-glyph {
-    transform: scale(1.12);
   }
   .lock-btn:active:not(:disabled) {
     opacity: 0.92;
@@ -4258,8 +4222,6 @@ select:focus-visible,
   .action-pill-btn:active .icon-svg,
   .trash-row:active .icon-svg,
   .import-action-btn:active .icon-svg,
-  .lock-action-btn:active .icon-svg,
-  .lock-action-btn:active .lock-glyph,
   .lock-btn:active:not(:disabled) {
     transform: none;
   }

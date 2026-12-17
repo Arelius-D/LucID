@@ -15,6 +15,7 @@ The format is based on Keep a Changelog, and this project adheres to Semantic Ve
 ### Changed
 
 - **The cloud and the server badge each open their own panel**: the cloud badge opens the cloud panel, for saving, live sync and the off-site copy: the off-site status, the storage, restore and force sync controls, and in words what the badge shows, the last save and the live connection. The server badge opens the server panel, on a desktop as on a phone: the server's health and uptime, and its request log, which the cloud badge's panel used to carry. On a touch screen the server and GitHub glyphs opened the cloud badge's panel too; the GitHub glyph now opens GitHub, as on a desktop.
+- **The foot of the notes pane is regrouped**: Import sits beside Trash in the Trash row, the vault's content coming in and going out, so on a phone held sideways it stays in reach while the footer is folded. Both are raised, and pressed in while in use: Trash while its panel is open or a note is dragged over it, Import while files are dragged over it or it imports. The footer card holds glyphs only, in two rows: theme, fonts and text size with auto-lock at the end, and GitHub, cloud and server with Lock at the end, under auto-lock. Lock is a glyph like its neighbours; its shield still shows the vault's posture.
 - **Focus mode is for desktops**: a touch screen no longer offers it, in the top bar or in a note's menu. Its panes are drawers already, and an iPhone cannot take a page full screen at all.
 
 ### Fixed
