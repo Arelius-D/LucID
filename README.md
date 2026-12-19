@@ -1,14 +1,21 @@
-<div align="center">
-  <img src="public/assets/branding/logo.png" alt="LucID Logo" width="120" height="120" style="border-radius: 1rem; box-shadow: 0 0.5rem 1.5rem rgba(0,0,0,0.3);" />
-  <h1>LucID</h1>
-  <p><strong>Ultra-lightweight, self-hosted, open-source note application with client-side AES-256-GCM end-to-end encryption, native Markdown, and zero subscriptions.</strong></p>
-</div>
+<h1>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="public/assets/branding/lucid-lockup-dark.svg" />
+    <img src="public/assets/branding/lucid-lockup-light.svg" alt="LucID" width="340" height="64" />
+  </picture>
+</h1>
+
+**Own your notes. All of them.**
+
+Hosted by you. Encrypted by you. Readable only by you.\
+Your server, any backup, your ISP: all of them are left in the dark.
+
+> [!NOTE]
+> Ultra-lightweight, self-hosted, open-source note application with client-side AES-256-GCM end-to-end encryption, native Markdown, and zero subscriptions.
 
 [![Release](https://img.shields.io/github/v/release/Arelius-D/LucID?label=release&color=blue)](https://github.com/Arelius-D/LucID/releases) [![License](https://img.shields.io/github/license/Arelius-D/LucID)](LICENSE) [![Docker Pulls](https://img.shields.io/docker/pulls/assarelius/lucid?logo=docker&logoColor=white)](https://hub.docker.com/r/assarelius/lucid) [![Image Size](https://img.shields.io/docker/image-size/assarelius/lucid/latest?logo=docker&logoColor=white)](https://hub.docker.com/r/assarelius/lucid) [![GHCR](https://img.shields.io/badge/GHCR-ghcr.io%2Farelius--d%2Flucid-purple.svg)](https://github.com/Arelius-D/LucID/pkgs/container/lucid) [![E2EE](https://img.shields.io/badge/Encryption-AES--256--GCM-emerald.svg)](#security--architecture)
 
-<p align="center">
-  <a href="docs/screenshots/"><img src="docs/screenshots/desktop-slideshow.webp" alt="LucID on the desktop" width="100%"></a>
-</p>
+[![LucID on the desktop](docs/screenshots/desktop-slideshow.webp)](docs/screenshots/)
 
 ---
 

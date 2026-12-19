@@ -8,11 +8,26 @@ The format is based on Keep a Changelog, and this project adheres to Semantic Ve
 
 ## [3.7.0-dev] - unreleased
 
+### Security
+
+- **A tampered history can no longer delete or read files on the server**: the server checks that every record a saved state names really is one of its own, so a state brought in from a compromised backup bucket is refused.
+- **A new vault always gets LucID's full key strength**: the browser makes its own key settings at setup and refuses weaker ones, whatever the server sends.
+- **Text stored unencrypted is no longer shown as your note**: once a vault is set up, anything in plain text is marked as not written by LucID, its text hidden and the note read-only.
+
 ### Added
+
+- **New logo**: the Sealed cell, with the name in JetBrains Mono. It replaces the old logo everywhere: the browser tab, the app icons, inside the app, the README and link previews.
+- **A lock screen that responds**: the logo reacts as you unlock, lock, create a vault or type a wrong passphrase. With reduced motion it stays still.
+
+### Changed
+
+- **A wrong passphrase no longer shakes the field**: the logo shows the refusal instead.
 
 ### Fixed
 
-- **The README screenshots show the foot of the notes pane and the panels as 3.6.0 draws them**: the pictures and both slideshows still showed 3.5.0's footer and the combined server panel. They are retaken, and the captions follow the server and cloud panels. Already on `main` since 3.6.0, as a documentation correction.
+- **"Wrong passphrase" reaches screen readers again**, and shows as a line with reduced motion.
+- **The hint in the passphrase field is easier to read**: it was faded below the contrast standard in most themes.
+- **The README screenshots show 3.6.0's notes pane and panels.** Already on `main` since 3.6.0, as a documentation correction.
 
 ---
 

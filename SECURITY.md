@@ -61,6 +61,8 @@ However, **the implementation as a whole has not been reviewed by an independent
 | Key derivation | PBKDF2-HMAC-SHA256 |
 | Iterations | 600,000 |
 | Salt | 16 random bytes, generated per vault, stored in the vault |
+| Key settings the browser accepts | A new vault always gets settings made in the browser, never the server's; a vault opens only with PBKDF2-SHA256, 600,000 iterations or more and a salt of 16 bytes or more, otherwise the passphrase is not used |
+| Unencrypted fields | In a vault that is set up, a field stored without encryption was not written by LucID: it is never shown as yours (marked, its text hidden, read-only) |
 | Key handling | Non-extractable `CryptoKey`; raw key material is never exposed to JavaScript |
 | Write authorization | HMAC-SHA256 token from a second PBKDF2 derivation (vault salt plus a fixed label, same iterations) under a non-extractable key; the server stores only the token's SHA-256 |
 | Passphrase storage | Never persisted, in any form, anywhere |
