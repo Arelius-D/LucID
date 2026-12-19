@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="32" height="32" role="img" aria-labelledby="title">
+  <title id="title">LucID</title>
+  <style>
+    #luc { fill: #1C1F26; }
+    #yours { fill: #AA7417; }
+    @media (prefers-color-scheme: dark) {
+      #luc { fill: #F2F4F8; }
+      #yours { fill: #E5A93B; }
+    }
+  </style>
+  <path id="luc" d="M7 1V22A3 3 0 0 0 10 25H23V31H7A6 6 0 0 1 1 25V7A6 6 0 0 1 7 1Z"/><path id="yours" d="M25 31V10A3 3 0 0 0 22 7H9V1H25A6 6 0 0 1 31 7V25A6 6 0 0 1 25 31Z"/>
+</svg>

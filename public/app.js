@@ -655,6 +655,23 @@ function newKdfParams() {
   };
 }
 
+// The key settings a vault may be opened with: never weaker than LucID makes
+// (PBKDF2-SHA256, 600,000 iterations or more, a salt of 16 bytes or more), and
+// not so many iterations that deriving the key would hang the tab. An absent algo
+// or iteration count means LucID's own, as vaults written since 2.0.0 read.
+const KDF_MAX_ITERATIONS = 10000000;
+function kdfAllowed(kdf) {
+  if (!kdf || typeof kdf.salt !== "string") return false;
+  if (kdf.algo !== undefined && kdf.algo !== KDF_DEFAULTS.algo) return false;
+  const it = kdf.iterations;
+  if (it !== undefined && (!Number.isInteger(it) || it < KDF_DEFAULTS.iterations || it > KDF_MAX_ITERATIONS)) return false;
+  try {
+    return b64ToBytes(kdf.salt).length >= 16;
+  } catch (e) {
+    return false;
+  }
+}
+
 async function deriveKey(passphrase, kdf) {
   if (!window.crypto || !window.crypto.subtle) {
     throw new Error("SECURE_CONTEXT_REQUIRED");
@@ -831,9 +848,26 @@ async function tryDecryptText(data, key) {
 // done on ciphertext — the vault is decrypted once into memory on unlock, the
 // app works entirely in plaintext, and everything is re-encrypted on save.
 
+// Every field a user writes has been encrypted since 2.0.0 (titles, bodies, folder
+// names, tags; the pin since 2.1, the trash flag since 2.2), so in a vault that is
+// set up, a field stored without "ENC:" was not written by LucID: something else
+// put it there (the server, or a file or backup brought in). Such a record is never
+// shown as yours. It stands in the tree under a name that says so, its text is not
+// shown at all, and it opens read-only (renderEditorFromState); the next save that
+// touches it writes it encrypted, without the planted text.
+const UNENCRYPTED_NOTE = "Unencrypted note (not written by LucID)";
+const UNENCRYPTED_FOLDER = "Unencrypted folder (not written by LucID)";
+const storedPlain = (v) => typeof v === "string" && !v.startsWith("ENC:");
+
 async function decryptVaultIntoState(raw, key) {
+  let planted = 0;
   const folders = [];
   for (const f of raw.folders || []) {
+    if (storedPlain(f.name) || storedPlain(f.trashed)) {
+      planted++;
+      folders.push({ ...f, name: UNENCRYPTED_FOLDER, trashed: false, tampered: true });
+      continue;
+    }
     folders.push({
       ...f,
       name: await decryptText(f.name, key),
@@ -846,6 +880,23 @@ async function decryptVaultIntoState(raw, key) {
   }
   const notes = [];
   for (const n of raw.notes || []) {
+    if (
+      [n.title, n.content, n.pinned, n.trashed, n.conflict].some(storedPlain) ||
+      (n.tags || []).some(storedPlain)
+    ) {
+      planted++;
+      notes.push({
+        ...n,
+        title: UNENCRYPTED_NOTE,
+        content: "",
+        tags: [],
+        pinned: false,
+        trashed: false,
+        conflict: undefined,
+        tampered: true,
+      });
+      continue;
+    }
     const tags = [];
     for (const t of n.tags || []) tags.push(await decryptText(t, key));
     notes.push({
@@ -876,7 +927,15 @@ async function decryptVaultIntoState(raw, key) {
   // independently of the notes carrying it, so removing it from its last note
   // does not destroy it — it stays available to re-apply.
   const tags = [];
-  for (const t of raw.tags || []) tags.push(await decryptText(t, key));
+  for (const t of raw.tags || []) {
+    if (storedPlain(t)) {
+      planted++;
+      continue; // a tag in the library that LucID did not write is left out
+    }
+    tags.push(await decryptText(t, key));
+  }
+  if (planted)
+    console.warn(`Vault: ${planted} record(s) were stored without encryption and are not shown as yours.`);
   return { folders, notes, tags };
 }
 
@@ -1016,6 +1075,8 @@ async function encryptVaultFromState(key) {
       ...f,
       name: await encryptText(f.name || "", key),
       trashed: await encryptText(f.trashed ? "y" : "n", key),
+      // A mark this browser keeps (decryptVaultIntoState), never sent.
+      tampered: undefined,
     };
     cipherCache.folders.set(f.id, { sig, enc });
     folders.push(enc);
@@ -1050,6 +1111,8 @@ async function encryptVaultFromState(key) {
       conflict: n.conflict
         ? await encryptText(JSON.stringify(n.conflict), key)
         : undefined,
+      // A mark this browser keeps (decryptVaultIntoState), never sent.
+      tampered: undefined,
       isEncrypted: true,
     };
     cipherCache.notes.set(n.id, { sig, enc });
@@ -1158,9 +1221,11 @@ async function fetchStore() {
 // old guard messages (empty field, missing confirm, mismatch) are unreachable by
 // construction and no longer exist.
 let refusalTimer = null;
-// The shake's duration lives in --motion-slow. Read it rather than restating it,
-// so the hold and the animation stay one decision.
+// How long the refused field keeps its danger edge: as long as the name on the
+// card races and rewinds (THE LOCK MARK); with reduced motion, nothing moves, so
+// one --motion-slow beat.
 function refusalHoldMs() {
+  if (!lockReduced()) return LOCK_REFUSE_MS;
   const raw = getComputedStyle(document.documentElement)
     .getPropertyValue("--motion-slow")
     .trim();
@@ -1189,12 +1254,7 @@ function refreshLockGate() {
   // tried. The only honest gate is "something was typed".
   if (state.authVerifier) {
     if (lockInput)
-      lockInput.classList.remove(
-        "is-matched",
-        "is-mismatch",
-        "is-refused",
-        "shake",
-      );
+      lockInput.classList.remove("is-matched", "is-mismatch", "is-refused");
     if (lockBtn) {
       lockBtn.textContent = "Unlock";
       lockBtn.disabled = !v1;
@@ -1207,9 +1267,11 @@ function refreshLockGate() {
   // readiness. Enter goes through this same gate, so no message is needed to
   // say what the colours already say.
   const setGlow = (cls, onlyConfirm) => {
+    // The name on the card answers a new match or mismatch (THE LOCK MARK).
+    lockMarkGlow(cls);
     [lockInput, lockConfirmInput].forEach((el) => {
       if (!el) return;
-      el.classList.remove("is-matched", "is-mismatch", "is-refused", "shake");
+      el.classList.remove("is-matched", "is-mismatch", "is-refused");
       if (!cls) return;
       // A match belongs to the PAIR, so both fields carry it. A mismatch belongs to
       // the confirm field alone: the first field is the reference and is never the
@@ -1320,6 +1382,708 @@ function updateLockScreenUI() {
     if (lockFooter) lockFooter.classList.add("hidden");
   }
   refreshLockGate();
+}
+
+// ─── THE LOCK MARK ───────────────────────────────────────────────────────────
+// The logo on the lock card: the symbol (the Sealed cell: the left wall and floor
+// are Luc's half, the right wall and roof yours) beside the name as five letter
+// cells in JetBrains Mono. Each state moves them its own way, and every motion
+// lands on the logo at rest. A cell is either its letter or scrambling: base64
+// characters (the alphabet the server stores notes in) at its own pace and
+// brightness. Designed and approved in design/lock-motion (rounds 01 to 05).
+//
+//   lock screen arrives      drop      one line descends through the name; the halves join
+//   first run arrives        rise      one line climbs; the halves join
+//   locking                  seal      two lines close in on the c; the halves join
+//   waiting                  rain      letters fall into cipher and back, each on its own clock
+//   typing                   flicker   the name holds still; one letter flickers per key
+//   verifying                lockstep  all five cycle together on one even tick
+//   wrong passphrase         rewind    the cipher races in the danger colour, a line runs back;
+//                                      your half flashes the danger colour
+//   confirm does not match   stutter   u and I break into red cipher; your half flickers red
+//   passphrases match        click     all five letters and both halves flash
+//   creating the vault       interlock alternate letters written down and up at once; the
+//                                      cell turns once, like a key; the card's words seal
+//   restore from a backup    recover   letters land one at a time; the halves re-seal
+//   unlock                   open      two lines part from the c; the halves part; then the
+//                                      gold line sweeps the lock away (styles.css)
+//
+// One requestAnimationFrame clock drives it and stops when nothing moves; a hidden
+// tab gets no frames; the waiting rain stops whenever the lock screen is gone.
+// With reduced motion none of it moves: the name and the symbol are still.
+// STANDARDS records it as the one motion run by script (section 7).
+const LOCK_CIPHER = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/=";
+const lockPick = () => LOCK_CIPHER[(Math.random() * LOCK_CIPHER.length) | 0];
+const lockRnd = (a, b) => a + Math.random() * (b - a);
+const lockShuffle = (a) => {
+  for (let i = a.length - 1; i > 0; i--) {
+    const j = (Math.random() * (i + 1)) | 0;
+    [a[i], a[j]] = [a[j], a[i]];
+  }
+  return a;
+};
+const lockPct = (y) => `${(y * 100).toFixed(2)}%`;
+// The curves are the stylesheet's own tokens, read on first use (the stylesheet
+// is applied by then).
+const lockEase = {
+  read(name, fallback) {
+    const key = "_" + name;
+    if (!this[key])
+      this[key] =
+        getComputedStyle(document.documentElement).getPropertyValue(name).trim() || fallback;
+    return this[key];
+  },
+  get out() {
+    return this.read("--ease-standard", "ease-out");
+  },
+  get inout() {
+    return this.read("--ease-sweep", "ease-in-out");
+  },
+};
+
+const lockMarkLive = new Set();
+let lockMarkFrame = 0;
+function lockMarkTick(now) {
+  lockMarkFrame = 0;
+  for (const m of lockMarkLive) if (!m.step(now)) lockMarkLive.delete(m);
+  if (lockMarkLive.size) lockMarkFrame = requestAnimationFrame(lockMarkTick);
+}
+function lockMarkWake(m) {
+  lockMarkLive.add(m);
+  if (!lockMarkFrame) lockMarkFrame = requestAnimationFrame(lockMarkTick);
+}
+const lockMeasure = document.createElement("canvas").getContext("2d");
+const lockSpan = (cls, text = "") => {
+  const el = document.createElement("span");
+  el.className = cls;
+  el.setAttribute("aria-hidden", "true");
+  if (text) el.textContent = text;
+  return el;
+};
+
+class LockMark {
+  constructor(host, word = "LucID", accentFrom = 3) {
+    this.host = host;
+    this.rm = false;
+    this.jobs = [];
+    host.textContent = "";
+    host.classList.add("dmark");
+    host.setAttribute("role", "img");
+    host.setAttribute("aria-label", word);
+    this.cells = [...word].map((ch, i) => {
+      const el = lockSpan(i >= accentFrom ? "cell id" : "cell");
+      const g = lockSpan("glyph", ch);
+      const ink = lockSpan("ink", ch);
+      const tk = lockSpan("tick");
+      el.append(g, ink, tk);
+      host.appendChild(el);
+      return { el, g, ink, tk, final: ch, on: false, next: 0, rate: 0, until: 0, flash: 0, steady: false, wipes: [] };
+    });
+    this.v1 = lockSpan("dscan");
+    this.v2 = lockSpan("dscan");
+    this.h = lockSpan("hscan");
+    host.append(this.v1, this.v2, this.h);
+    this.band = [0.08, 0.92];
+  }
+  // Capitals `cap` px tall, unless the name would be wider than maxW. Each cell is
+  // as wide as its own letter. The font must be loaded first.
+  fit(cap, maxW) {
+    lockMeasure.font = `500 100px "JetBrains Mono"`;
+    const m = lockMeasure.measureText("LID");
+    const capR = m.actualBoundingBoxAscent / 100 || 0.73;
+    const asc = (m.fontBoundingBoxAscent ?? 80) / 100;
+    const desc = (m.fontBoundingBoxDescent ?? 20) / 100;
+    const ws = this.cells.map((c) => lockMeasure.measureText(c.final).width / 100);
+    const total = ws.reduce((a, b) => a + b, 0);
+    const adv = [...LOCK_CIPHER].map((ch) => [ch, lockMeasure.measureText(ch).width / 100]);
+    const narrow = [...adv].sort((a, b) => a[1] - b[1]).slice(0, 10).map(([ch]) => ch).join("");
+    this.cells.forEach((c, i) => {
+      const fits = adv.filter(([, w]) => w <= ws[i] * 1.12).map(([ch]) => ch).join("");
+      c.pool = fits.length >= 10 ? fits : narrow;
+    });
+    let fs = cap / capR;
+    if (total * fs > maxW) fs = maxW / total;
+    this.host.style.fontSize = `${fs.toFixed(2)}px`;
+    // The line box is 1em: centre the capitals in it. A line crossing down or up
+    // travels from just above the capitals to the foot of the box; the upright
+    // lines stand as tall as the capitals.
+    const baseline = (1 - (asc + desc)) / 2 + asc;
+    const shift = (0.5 - (baseline - capR / 2)).toFixed(4);
+    this.band = [Math.max(0, baseline - capR - 0.05), Math.min(1, baseline + 0.14)];
+    this.cells.forEach((c, i) => {
+      c.el.style.width = `${ws[i].toFixed(4)}em`;
+      c.el.style.translate = `0 ${shift}em`;
+    });
+    for (const v of [this.v1, this.v2]) {
+      v.style.translate = `-50% ${shift}em`;
+      v.style.top = lockPct(this.band[0]);
+      v.style.bottom = lockPct(1 - Math.min(1, baseline + 0.05));
+    }
+    this.h.style.translate = `0 ${shift}em`;
+    return fs;
+  }
+  after(ms, fn, tag = "state") {
+    this.jobs.push({ at: performance.now() + ms, fn, tag });
+    lockMarkWake(this);
+  }
+  clear(tag) {
+    this.jobs = tag ? this.jobs.filter((j) => j.tag !== tag) : [];
+  }
+  step(now) {
+    if (this.jobs.length) {
+      const due = this.jobs.filter((j) => j.at <= now).sort((a, b) => a.at - b.at);
+      if (due.length) {
+        this.jobs = this.jobs.filter((j) => j.at > now);
+        for (const j of due) j.fn(now);
+      }
+    }
+    let moving = false;
+    for (const c of this.cells) {
+      if (!c.on) continue;
+      if (c.until && now >= c.until) {
+        this.lock(c, c.flash);
+        continue;
+      }
+      moving = true;
+      if (now < c.next) continue;
+      c.g.textContent = c.pool ? c.pool[(Math.random() * c.pool.length) | 0] : lockPick();
+      if (c.steady) {
+        c.g.style.opacity = "0.9";
+        c.g.classList.remove("glint");
+        c.next = now + c.rate;
+        continue;
+      }
+      c.g.style.opacity = lockRnd(0.4, 1).toFixed(2);
+      c.g.classList.toggle("glint", Math.random() < 0.05);
+      if (Math.random() < 0.06) c.rate = lockRnd(35, 160);
+      c.next = now + c.rate * (Math.random() < 0.04 ? 6 : lockRnd(0.6, 1.4));
+    }
+    return moving || this.jobs.length > 0;
+  }
+  unwipe(c) {
+    for (const a of c.wipes) a.cancel();
+    c.wipes = [];
+    c.el.classList.remove("wiping");
+  }
+  lock(c, flash = 0) {
+    this.unwipe(c);
+    c.on = false;
+    c.until = 0;
+    c.steady = false;
+    c.el.classList.remove("scr", "bad");
+    c.g.classList.remove("glint");
+    c.g.style.opacity = "";
+    c.g.textContent = c.final;
+    if (!flash || this.rm) return;
+    // It lands bright and settles into its colour: strong when a line reads it.
+    const beam = getComputedStyle(this.host).getPropertyValue("--beam").trim();
+    const to = getComputedStyle(c.g).color;
+    const glow = flash > 1 ? 0.35 : 0.18;
+    c.g.animate(
+      [{ color: beam, textShadow: `0 0 ${glow}em ${beam}` }, { color: to, textShadow: "0 0 0 transparent" }],
+      { duration: flash > 1 ? 650 : 380, easing: lockEase.out },
+    );
+  }
+  scramble(c, rate, until = 0, now = performance.now(), flash = 2, steady = false) {
+    if (this.rm) return;
+    this.unwipe(c);
+    for (const a of c.g.getAnimations()) a.cancel();
+    c.on = true;
+    c.rate = rate;
+    c.until = until;
+    c.next = now;
+    c.flash = flash;
+    c.steady = steady;
+    c.el.classList.add("scr");
+    lockMarkWake(this);
+  }
+  // A line crosses one cell, down or up; on one side of it the letter, on the other
+  // the cipher. `to` is what the cell holds when the line is through.
+  wipe(c, dir, dur, to, { tick = false, tag = "state", easing = "linear" } = {}) {
+    if (this.rm) {
+      if (to === "letter") this.lock(c, 0);
+      return;
+    }
+    if (!c.on) this.scramble(c, lockRnd(40, 110), 0, performance.now(), 0);
+    else {
+      this.unwipe(c);
+      c.until = 0;
+    }
+    const [b0, b1] = this.band;
+    const from = dir === "down" ? b0 : b1;
+    const end = dir === "down" ? b1 : b0;
+    const letterAbove = (dir === "down") === (to === "letter");
+    const above = (y) => `inset(0 0 ${lockPct(1 - y)} 0)`;
+    const below = (y) => `inset(${lockPct(y)} 0 0 0)`;
+    const inkClip = letterAbove ? above : below;
+    const glyphClip = letterAbove ? below : above;
+    const o = { duration: dur, easing, fill: "both" };
+    c.el.classList.add("wiping");
+    c.wipes = [
+      c.ink.animate([{ clipPath: inkClip(from) }, { clipPath: inkClip(end) }], o),
+      c.g.animate([{ clipPath: glyphClip(from) }, { clipPath: glyphClip(end) }], o),
+    ];
+    if (tick)
+      c.wipes.push(
+        c.tk.animate(
+          [{ top: lockPct(from), opacity: 0 }, { opacity: 1, offset: 0.15 }, { opacity: 1, offset: 0.85 }, { top: lockPct(end), opacity: 0 }],
+          o,
+        ),
+      );
+    this.after(dur, () => (to === "letter" ? this.lock(c, 1) : this.unwipe(c)), tag);
+  }
+  setReduced(on) {
+    this.rm = on;
+    if (on) this.reset();
+  }
+  reset() {
+    this.clear();
+    this.host.classList.remove("refused");
+    for (const el of [this.v1, this.v2, this.h]) for (const a of el.getAnimations()) a.cancel();
+    for (const c of this.cells) this.lock(c, 0);
+  }
+  lockAll() {
+    for (const c of this.cells) this.lock(c, 0);
+    return Promise.resolve();
+  }
+  scrambleAll(lo = 40, hi = 100) {
+    const now = performance.now();
+    for (const c of this.cells) this.scramble(c, lockRnd(lo, hi), 0, now);
+  }
+  cipherAll() {
+    const now = performance.now();
+    for (const c of this.cells) {
+      if (c.on) {
+        this.unwipe(c);
+        c.until = 0;
+      } else this.scramble(c, lockRnd(40, 90), 0, now);
+    }
+  }
+  xs() {
+    const W = this.host.clientWidth || 1;
+    return this.cells.map((c) => (c.el.offsetLeft + c.el.offsetWidth / 2) / W);
+  }
+  // Upright lines cross the word; each letter lands when a line reaches it.
+  lines(dur, lead, tag, paths, when) {
+    if (this.rm) return this.lockAll();
+    this.cipherAll();
+    const xs = this.xs();
+    for (const [el, a, b] of paths) {
+      for (const an of el.getAnimations()) an.cancel();
+      el.animate(
+        [{ left: a, opacity: 0 }, { opacity: 1, offset: 0.1 }, { opacity: 1, offset: 0.88 }, { left: b, opacity: 0 }],
+        { duration: dur, delay: lead, easing: "linear", fill: "backwards" },
+      );
+    }
+    return new Promise((done) => {
+      xs.forEach((x, i) =>
+        this.after(lead + Math.max(0, Math.min(1, when(x))) * dur, () => this.lock(this.cells[i], 2), tag),
+      );
+      this.after(lead + dur, () => done(), tag);
+    });
+  }
+  rewind(dur, lead = 0, tag = "state") {
+    return this.lines(dur, lead, tag, [[this.v1, "103%", "-3%"]], (x) => (1.03 - x) / 1.06);
+  }
+  open(dur, lead = 0, tag = "state") {
+    return this.lines(dur, lead, tag, [[this.v1, "50%", "-3%"], [this.v2, "50%", "103%"]], (x) => Math.abs(x - 0.5) / 0.53);
+  }
+  seal(dur, lead = 0, tag = "state") {
+    return this.lines(dur, lead, tag, [[this.v1, "-3%", "50%"], [this.v2, "103%", "50%"]], (x) => (0.53 - Math.abs(x - 0.5)) / 0.53);
+  }
+  interlock(dur, lead = 0, tag = "state") {
+    if (this.rm) return this.lockAll();
+    this.cipherAll();
+    return new Promise((done) => {
+      this.after(lead, () => this.cells.forEach((c, i) => this.wipe(c, i % 2 ? "up" : "down", dur, "letter", { tick: true, tag, easing: lockEase.inout })), tag);
+      this.after(lead + dur + 20, () => done(), tag);
+    });
+  }
+  pour(dir, dur, lead = 0, tag = "state") {
+    if (this.rm) return this.lockAll();
+    this.cipherAll();
+    const [b0, b1] = this.band;
+    const from = dir === "down" ? b0 : b1;
+    const end = dir === "down" ? b1 : b0;
+    for (const a of this.h.getAnimations()) a.cancel();
+    this.h.animate(
+      [{ top: lockPct(from), opacity: 0 }, { opacity: 1, offset: 0.08 }, { opacity: 1, offset: 0.9 }, { top: lockPct(end), opacity: 0 }],
+      { duration: dur, delay: lead, easing: lockEase.inout, fill: "backwards" },
+    );
+    return new Promise((done) => {
+      this.after(lead, () => this.cells.forEach((c) => this.wipe(c, dir, dur, "letter", { tag, easing: lockEase.inout })), tag);
+      this.after(lead + dur + 20, () => done(), tag);
+    });
+  }
+  rain(spanMs, tag = "state") {
+    if (this.rm) return this.lockAll();
+    this.cipherAll();
+    return new Promise((done) => {
+      let end = 0;
+      for (const c of this.cells) {
+        const d = lockRnd(0, spanMs * 0.55);
+        const dur = lockRnd(spanMs * 0.28, spanMs * 0.45);
+        end = Math.max(end, d + dur);
+        this.after(d, () => this.wipe(c, "down", dur, "letter", { tick: true, tag }), tag);
+      }
+      this.after(end + 30, () => done(), tag);
+    });
+  }
+  fall(tag = "state") {
+    let t = 0;
+    let last = 0;
+    for (const c of lockShuffle([...this.cells])) {
+      t += lockRnd(120, 420);
+      const dur = lockRnd(240, 420);
+      last = t + dur;
+      this.after(t, () => this.wipe(c, "down", dur, "cipher", { tick: true, tag }), tag);
+    }
+    return last;
+  }
+  recover(spanMs, tag = "state") {
+    if (this.rm) return this.lockAll();
+    this.cipherAll();
+    return new Promise((done) => {
+      lockShuffle([...this.cells]).forEach((c, k) =>
+        this.after((spanMs * (k + lockRnd(0.2, 0.9))) / this.cells.length, () => this.lock(c, 2), tag),
+      );
+      this.after(spanMs + 40, () => done(), tag);
+    });
+  }
+  arrive(dir = "down", lead = 220) {
+    if (this.rm) return Promise.resolve();
+    this.scrambleAll(40, 90);
+    return this.pour(dir, dir === "down" ? 1150 : 1500, lead);
+  }
+  idle(delay = 0) {
+    this.clear("idle");
+    if (!this.rm) this.cycle(delay);
+  }
+  cycle(delay) {
+    this.after(
+      delay,
+      () => {
+        const t = this.fall("idle");
+        this.after(
+          t + lockRnd(2600, 5200),
+          () => {
+            const s = lockRnd(1000, 1400);
+            this.rain(s, "idle");
+            this.cycle(s + lockRnd(1800, 3200));
+          },
+          "idle",
+        );
+      },
+      "idle",
+    );
+  }
+  hush() {
+    this.clear("idle");
+    const now = performance.now();
+    for (const c of this.cells)
+      if (c.on && !c.el.classList.contains("bad") && (!c.until || c.until > now + 160)) {
+        this.unwipe(c);
+        c.until = now + lockRnd(0, 160);
+        c.flash = 1;
+      }
+  }
+  flick() {
+    if (this.rm) return;
+    const free = this.cells.filter((c) => !c.on);
+    if (!free.length) return;
+    const c = free[(Math.random() * free.length) | 0];
+    const now = performance.now();
+    this.scramble(c, 1000, now + lockRnd(80, 130), now, 0);
+  }
+  verify() {
+    this.clear("idle");
+    if (this.rm) return;
+    const now = performance.now();
+    for (const c of this.cells) this.scramble(c, 34, 0, now, 2, true);
+  }
+  async refuse() {
+    this.clear("idle");
+    if (this.rm) return;
+    this.host.classList.add("refused");
+    this.scrambleAll(22, 45);
+    await new Promise((r) => this.after(420, r));
+    await this.rewind(620, 0);
+    this.host.classList.remove("refused");
+  }
+  stutter() {
+    this.clear("idle");
+    if (this.rm) return;
+    const now = performance.now();
+    for (const i of [1, 3]) {
+      const c = this.cells[i];
+      this.scramble(c, lockRnd(24, 40), now + 480, now, 1);
+      c.el.classList.add("bad");
+    }
+    this.after(480, () => {
+      for (const c of this.cells) if (!c.on) this.lock(c, 1);
+    });
+  }
+  click() {
+    this.clear("idle");
+    if (this.rm) return;
+    for (const c of this.cells) this.lock(c, 2);
+  }
+}
+
+// The lock card's controller: one mark, the symbol's two halves, and the waiting
+// rain's return after typing. Nothing runs while the lock screen is hidden.
+const lockMark = {
+  mark: null,
+  seal: null,
+  halves: null,
+  resume: 0,
+  busy: false,
+  glow: null,
+  sealed: null,
+  wordsTimer: 0,
+};
+// The symbol's halves stand 26 of the cell's 150 units apart on the diagonal when
+// open; only ever a moment of motion: at rest the cell is closed, the logo's form.
+const LOCK_APART = { luc: "translate(-26px, 26px)", yours: "translate(26px, -26px)" };
+const LOCK_REFUSE_MS = 1100; // the refusal's race and rewind (LockMark.refuse)
+function lockReduced() {
+  return matchMedia("(prefers-reduced-motion: reduce)").matches;
+}
+function lockScreenShown() {
+  const s = document.getElementById("lock-screen");
+  return !!s && !s.classList.contains("hidden");
+}
+// Sized from the card's real inside width, as the logo files lock the logo up
+// (design/brand/09): the symbol exactly as tall as the capitals (the name's box
+// centres its capitals, so centring the symbol on the box sets its top level with
+// the tops of L, I and D and its foot on the baseline), three of its walls (0.56
+// of its height) from the name. The whole is (the name in capitals + 1.56)
+// capitals wide; the largest capitals that fit, up to 54 px (48 in a phone-sized
+// card, and half the mark's box on a short screen). On a narrow phone the name
+// gets smaller.
+const LOCK_GAP = (3 * 28) / 150; // three walls of the 150 cell
+function lockMarkSize() {
+  const { mark, seal } = lockMark;
+  const card = document.querySelector(".lock-card");
+  const box = document.getElementById("lock-mark");
+  if (!mark || !seal || !card || !box) return;
+  const cs = getComputedStyle(card);
+  const inside = card.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight) - 4;
+  if (inside <= 0) return; // not laid out (hidden): sized when it shows
+  const cap0 = Math.min(inside < 340 ? 48 : 54, box.clientHeight * 0.5);
+  const total = Math.min(330, inside);
+  mark.fit(cap0, 1e6);
+  const nameCaps = mark.host.getBoundingClientRect().width / cap0;
+  const cap = Math.min(cap0, total / (nameCaps + 1 + LOCK_GAP));
+  mark.fit(cap, 1e6);
+  Object.assign(seal.style, { width: `${cap}px`, height: `${cap}px`, marginRight: `${LOCK_GAP * cap}px` });
+}
+function lockSealStop() {
+  if (!lockMark.halves) return;
+  for (const h of Object.values(lockMark.halves)) h.getAnimations().forEach((a) => a.cancel());
+  lockMark.seal.querySelector("svg").getAnimations().forEach((a) => a.cancel());
+}
+// Rest: closed, or open for the moment between unlocking and the sweep.
+function lockSealSet(open) {
+  lockSealStop();
+  for (const [k, h] of Object.entries(lockMark.halves || {})) h.style.transform = open ? LOCK_APART[k] : "";
+}
+function lockSealMove(open, dur, delay = 0) {
+  if (!lockMark.halves) return;
+  const was = lockMark.halves.luc.style.transform !== "";
+  lockSealSet(open);
+  if (lockMark.mark.rm || was === open) return;
+  for (const [k, h] of Object.entries(lockMark.halves))
+    h.animate([{ transform: was ? LOCK_APART[k] : "none" }, { transform: open ? LOCK_APART[k] : "none" }], {
+      duration: dur,
+      delay,
+      easing: lockEase.inout,
+      fill: "backwards",
+    });
+}
+// A half lands in a colour and settles back into its own.
+function lockSealFlash(which, token, dur, delay = 0) {
+  if (!lockMark.halves || lockMark.mark.rm) return;
+  const colour = getComputedStyle(document.documentElement).getPropertyValue(token).trim();
+  for (const k of which) {
+    const h = lockMark.halves[k];
+    h.animate([{ fill: colour }, { fill: colour, offset: 0.35 }, { fill: getComputedStyle(h).fill }], {
+      duration: dur,
+      delay,
+      easing: lockEase.out,
+    });
+  }
+}
+// The closed cell makes one full turn, like a key, back to its own form.
+function lockSealTurn(dur) {
+  if (!lockMark.seal || lockMark.mark.rm) return;
+  const svg = lockMark.seal.querySelector("svg");
+  svg.getAnimations().forEach((a) => a.cancel());
+  svg.animate([{ transform: "rotate(0turn)" }, { transform: "rotate(1turn)" }], { duration: dur, easing: lockEase.inout });
+}
+// The halves part a little and join again: re-sealed.
+function lockSealReseal(dur) {
+  lockSealSet(false);
+  if (!lockMark.halves || lockMark.mark.rm) return;
+  for (const [k, h] of Object.entries(lockMark.halves))
+    h.animate([{ transform: "none" }, { transform: LOCK_APART[k], offset: 0.45 }, { transform: "none" }], {
+      duration: dur,
+      easing: lockEase.inout,
+    });
+}
+// Built once the name's font is ready, so its letters are measured in it.
+async function lockMarkInit() {
+  const host = document.getElementById("lock-word");
+  const seal = document.getElementById("lock-seal");
+  if (!host || !seal || lockMark.mark) return;
+  try {
+    await document.fonts.load('500 1em "JetBrains Mono"');
+  } catch (e) {
+    /* the fallback font is measured instead */
+  }
+  lockMark.mark = new LockMark(host);
+  lockMark.seal = seal;
+  lockMark.halves = { luc: seal.querySelector(".seal-luc"), yours: seal.querySelector(".seal-yours") };
+  lockMark.mark.setReduced(lockReduced());
+  matchMedia("(prefers-reduced-motion: reduce)").addEventListener("change", (e) => {
+    lockMark.mark.setReduced(e.matches);
+    lockSealSet(false);
+    if (!e.matches && lockScreenShown()) lockMark.mark.idle(600);
+  });
+  addEventListener("resize", () => {
+    if (lockScreenShown()) lockMarkSize();
+  });
+  lockMarkSize();
+}
+// The card arrives: "drop" (a vault to unlock), "rise" (a first run) or "seal"
+// (just locked). The halves come in from apart and join; then the rain.
+async function lockMarkArrive(kind) {
+  const { mark } = lockMark;
+  if (!mark) return;
+  clearTimeout(lockMark.resume);
+  lockMark.busy = false;
+  lockMark.glow = null;
+  mark.reset();
+  lockSealSet(false);
+  lockMarkSize();
+  if (mark.rm) return;
+  lockSealSet(true);
+  if (kind === "seal") {
+    mark.scrambleAll(40, 90);
+    lockSealMove(false, 560, 300);
+    await mark.seal(560, 300);
+  } else {
+    lockSealMove(false, kind === "rise" ? 1200 : 900, 300);
+    await mark.arrive(kind === "rise" ? "up" : "down");
+  }
+  if (lockScreenShown() && !lockMark.busy) mark.idle(2200);
+}
+// One keystroke: the rain stops, the name settles, one letter flickers; the rain
+// returns 2.6 s after the last key.
+function lockMarkTyping() {
+  const { mark } = lockMark;
+  if (!mark || lockMark.busy) return;
+  clearTimeout(lockMark.resume);
+  mark.hush();
+  mark.flick();
+  lockMark.resume = setTimeout(() => {
+    if (lockScreenShown() && !lockMark.busy) mark.idle(0);
+  }, 2600);
+}
+function lockMarkVerify() {
+  if (!lockMark.mark) return;
+  lockMark.busy = true;
+  clearTimeout(lockMark.resume);
+  lockMark.mark.verify();
+}
+// A refusal: resolves when the name has rewound (at once with reduced motion).
+async function lockMarkRefuse() {
+  if (!lockMark.mark) return;
+  lockSealFlash(["yours"], "--danger", 1000);
+  await lockMark.mark.refuse();
+  lockMark.busy = false;
+  if (lockScreenShown()) lockMark.mark.idle(2400);
+}
+// Anything else that ends a check without a verdict (a failure, a retry): the
+// name lands where it is and the rain resumes.
+function lockMarkSettle() {
+  if (!lockMark.mark) return;
+  lockMark.busy = false;
+  lockMark.mark.hush();
+  if (lockScreenShown()) lockMark.mark.idle(2400);
+}
+// The first run's two fields, from refreshLockGate: a new match or mismatch.
+function lockMarkGlow(glow) {
+  if (!lockMark.mark || glow === lockMark.glow) return;
+  lockMark.glow = glow;
+  if (lockMark.busy) return;
+  if (glow === "is-matched") {
+    lockMark.mark.click();
+    lockSealFlash(["luc", "yours"], "--beam", 650);
+  } else if (glow === "is-mismatch") {
+    lockMark.mark.stutter();
+    lockSealFlash(["yours"], "--danger", 480);
+  }
+}
+// The key fits: the card's own motion before the sweep takes the lock away.
+// Creating a vault: the interlock, the cell's turn, and the card's words sealed
+// into cipher. Unlocking: the name opens and the halves part. Resolves at once
+// with reduced motion.
+async function lockMarkOpen(created) {
+  const { mark } = lockMark;
+  if (!mark || mark.rm) return;
+  clearTimeout(lockMark.resume);
+  mark.clear("idle");
+  if (created) {
+    lockSealTurn(700);
+    lockSealFlash(["luc", "yours"], "--beam", 520, 640);
+    await mark.interlock(620, 0);
+    const texts = [
+      document.getElementById("lock-status-text"),
+      document.getElementById("lock-unlock-btn"),
+      document.getElementById("lock-footer"),
+    ].filter(Boolean);
+    lockMark.sealed = texts.map((n) => [n, n.innerHTML]);
+    const orig = texts.map((n) => n.textContent);
+    for (let k = 1; k <= 8; k++) {
+      await new Promise((r) => setTimeout(r, 45));
+      texts.forEach((n, j) => {
+        n.textContent = [...orig[j]].map((ch, i) => (ch === " " || i / orig[j].length > k / 8 ? ch : lockPick())).join("");
+      });
+    }
+  } else {
+    lockSealMove(true, 480);
+    await mark.open(480, 0);
+  }
+}
+// The card's words, sealed into cipher when the vault was created, come back
+// for the next time the lock screen shows.
+function lockMarkWordsBack() {
+  clearTimeout(lockMark.wordsTimer);
+  if (!lockMark.sealed) return;
+  for (const [n, html] of lockMark.sealed) n.innerHTML = html;
+  lockMark.sealed = null;
+}
+// The lock screen is going: the rain stops; the sealed words come back once the
+// sweep has carried the screen away (or at once, if it is shown before that).
+function lockMarkStop() {
+  if (!lockMark.mark) return;
+  clearTimeout(lockMark.resume);
+  lockMark.mark.clear();
+  lockMark.busy = false;
+  clearTimeout(lockMark.wordsTimer);
+  if (lockMark.sealed) lockMark.wordsTimer = setTimeout(lockMarkWordsBack, 1200);
+}
+// Restore from a backup, or back to a new passphrase: the name is recovered piece
+// by piece, or built up again; the cell re-seals.
+async function lockMarkRestore(restoring) {
+  const { mark } = lockMark;
+  if (!mark) return;
+  clearTimeout(lockMark.resume);
+  mark.clear();
+  lockSealReseal(800);
+  await (restoring ? mark.recover(900) : mark.pour("up", 1100));
+  if (lockScreenShown() && !lockMark.busy) mark.idle(2400);
 }
 
 // Persist tree open/collapse state. Folder ids are opaque and may live in
@@ -4340,6 +5104,16 @@ function renderActiveNote() {
 
   const content = note.content || ""; // plaintext in state after unlock
 
+  // A note stored without encryption was not written by LucID
+  // (decryptVaultIntoState): its text is not shown, and it is read-only.
+  if (note.tampered) {
+    textarea.value = "";
+    textarea.readOnly = true;
+    preview.innerHTML =
+      '<div class="empty-state locked-note">This note was stored without encryption, so LucID did not write it: something else put it in your vault. Its text is not shown, and it is read-only. Delete it, or restore an earlier state of the vault.</div>';
+    return;
+  }
+
   // S-05 guard: if anything here is still ciphertext, decryption failed for this
   // note. Show it as a locked, READ-ONLY state — never place it in the editor,
   // where autosave would encrypt the placeholder over the real content.
@@ -7124,6 +7898,8 @@ document.addEventListener("DOMContentLoaded", async () => {
       lockBtn.disabled = true;
       await fetchStore();
       updateLockScreenUI();
+      // The server answered: the card it should have been arrives.
+      if (state.storeLoaded) lockMarkArrive(state.authVerifier ? "drop" : "rise");
       return;
     }
     const pass = lockInput ? lockInput.value : "";
@@ -7133,6 +7909,8 @@ document.addEventListener("DOMContentLoaded", async () => {
       : "Verifying Passphrase…";
     lockBtn.disabled = true;
     lockError.classList.add("hidden");
+    // The name cycles in lockstep while the key is derived and checked.
+    lockMarkVerify();
 
     try {
       // First-time setup mints fresh per-vault KDF params (random salt).
@@ -7153,11 +7931,17 @@ document.addEventListener("DOMContentLoaded", async () => {
         // The vault behind this tab may have been re-initialised meanwhile.
         isSetup = !state.authVerifier;
         if (isSetup) {
+          lockMarkSettle();
           updateLockScreenUI();
           return;
         }
       }
-      if (isSetup && !state.kdf) state.kdf = newKdfParams();
+      // A new vault always gets key settings made here, whatever the server sent:
+      // a hostile server could otherwise serve weak ones (1 iteration) and receive
+      // a check value that gives the passphrase away almost at once. A vault that
+      // exists is opened only with settings at least as strong as LucID makes.
+      if (isSetup) state.kdf = newKdfParams();
+      else if (!kdfAllowed(state.kdf)) throw new Error("KDF_REFUSED");
       // Two full PBKDF2 passes, started together.
       const [derived, writeAuthKey] = await Promise.all([
         deriveKey(pass, state.kdf),
@@ -7168,37 +7952,35 @@ document.addEventListener("DOMContentLoaded", async () => {
         // STRICT PASSPHRASE VERIFICATION: must decrypt the sentinel exactly.
         const check = await tryDecryptText(state.authVerifier, derived);
         if (check !== AUTH_MAGIC_SENTINEL) {
-          // Shake the field and keep the words for assistive tech only: the
-          // visible line would cost a row of height on every failure.
-          lockError.textContent = "Wrong passphrase";
-          lockError.classList.remove("hidden");
-          lockError.classList.add("visually-hidden");
+          // The name races in the danger colour and rewinds, your half of the
+          // symbol flashes the danger colour (THE LOCK MARK).
+          lockMarkRefuse();
           if (lockInput) {
             // Clear the field, then say refused twice over in one gesture: the
-            // edge turns danger and the box shakes, together, for one beat.
+            // edge turns danger while the name on the card rewinds.
             lockInput.value = "";
-            lockInput.classList.remove(
-              "shake",
-              "is-mismatch",
-              "is-matched",
-              "is-refused",
-            );
+            lockInput.classList.remove("is-mismatch", "is-matched", "is-refused");
             // Gate FIRST: it repaints the button for the now-empty field and it
             // also strips these classes, so adding them after it is the only
             // order that survives.
             refreshLockGate();
-            void lockInput.offsetWidth; // restart the animation
-            lockInput.classList.add("shake", "is-refused");
+            lockInput.classList.add("is-refused");
             // A timer, not animationend: with reduced motion there is no
             // animation to end, and a throttled background tab never fires it
-            // either. Duration comes from the same token that drives the shake,
-            // so the two can never drift apart.
+            // either. The hold is the rewind's own length (refusalHoldMs).
             clearTimeout(refusalTimer);
             refusalTimer = setTimeout(() => {
-              lockInput.classList.remove("shake", "is-refused");
+              lockInput.classList.remove("is-refused");
             }, refusalHoldMs());
             lockInput.focus();
           }
+          // The words, for assistive tech only (with reduced motion, a visible
+          // line: styles.css): the visible line would cost a row of height on
+          // every failure. After the gate, which hides this line on every
+          // repaint; before it, the words were hidden the moment they were set.
+          lockError.textContent = "Wrong passphrase";
+          lockError.classList.remove("hidden");
+          lockError.classList.add("visually-hidden");
           lockBtn.textContent = "Unlock";
           lockBtn.disabled = false;
           state.encryptionKey = null;
@@ -7253,6 +8035,11 @@ document.addEventListener("DOMContentLoaded", async () => {
       }
       await settleVaultOnEntry();
 
+      // The key fits: the card plays its own motion (the vault created, or the
+      // name opening), then the gold line sweeps the lock screen away (styles.css).
+      await lockMarkOpen(isSetup);
+      lockMarkStop();
+
       // The keys stay in this page's memory only (SESSION KEYS, S-03).
       lockScreen.classList.add("hidden");
       document.getElementById("app").classList.remove("hidden");
@@ -7268,16 +8055,23 @@ document.addEventListener("DOMContentLoaded", async () => {
       } else if (err && err.message === "SERVER_UNREACHABLE") {
         lockError.textContent =
           "Server unreachable. The vault could not be reloaded, so nothing was unlocked. Try again.";
+      } else if (err && err.message === "KDF_REFUSED") {
+        lockError.textContent =
+          "This vault's key settings are weaker than LucID makes, so it was not unlocked and your passphrase was not used.";
       } else {
         lockError.textContent = "Authentication error. Access denied.";
       }
+      lockMarkSettle();
       lockError.classList.remove("hidden");
       lockBtn.textContent = !state.authVerifier ? "Next" : "Unlock";
       lockBtn.disabled = !state.authVerifier;
     }
   }
 
+  // Each key: the name settles and one letter flickers (THE LOCK MARK); then the
+  // gate, whose match or mismatch the name answers.
   if (lockInput) {
+    lockInput.addEventListener("input", lockMarkTyping);
     lockInput.addEventListener("input", refreshLockGate);
     lockInput.addEventListener("keydown", (e) => {
       if (e.key === "Enter" && !lockBtn.disabled) unlockVault();
@@ -7285,6 +8079,7 @@ document.addEventListener("DOMContentLoaded", async () => {
   }
 
   if (lockConfirmInput) {
+    lockConfirmInput.addEventListener("input", lockMarkTyping);
     lockConfirmInput.addEventListener("input", refreshLockGate);
     lockConfirmInput.addEventListener("keydown", (e) => {
       if (e.key === "Enter" && !lockBtn.disabled) unlockVault();
@@ -7317,7 +8112,10 @@ document.addEventListener("DOMContentLoaded", async () => {
       await backupRequest("POST", "api/backup/restore", { from, rev: s.rev });
       lockRestoring = false;
       await fetchStore(); // the vault exists now: the card turns to unlocking it
-      if (state.authVerifier) setLockStatus("lock", "Vault restored: enter its passphrase", false);
+      if (state.authVerifier) {
+        setLockStatus("lock", "Vault restored: enter its passphrase", false);
+        lockMarkArrive("drop"); // the lock of the vault that now exists
+      }
       if (lockInput) lockInput.focus();
     } catch (err) {
       restoreStatus(err.message, true);
@@ -7334,7 +8132,10 @@ document.addEventListener("DOMContentLoaded", async () => {
           await backupRequest("POST", "api/backup/import", vault);
           lockRestoring = false;
           await fetchStore();
-          if (state.authVerifier) setLockStatus("lock", "Vault restored: enter its passphrase", false);
+          if (state.authVerifier) {
+            setLockStatus("lock", "Vault restored: enter its passphrase", false);
+            lockMarkArrive("drop");
+          }
           if (lockInput) lockInput.focus();
         } catch (err) {
           restoreStatus(err.message, true);
@@ -7617,6 +8418,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     lockRestoreToggle.addEventListener("click", () => {
       lockRestoring = !lockRestoring;
       updateLockScreenUI();
+      lockMarkRestore(lockRestoring); // the name recovers, the cell re-seals
       if (lockRestoring) renderLockRestore();
       else if (lockInput) lockInput.focus();
     });
@@ -7675,6 +8477,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     clearSyncCaches();
     state.syncBase = null;
     state.conflictView = null;
+    lockMarkWordsBack(); // the card's own words, before it shows
     document.getElementById("app").classList.add("hidden");
     lockScreen.classList.remove("hidden");
     lockInput.value = "";
@@ -7684,6 +8487,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     }
     updateLockScreenUI();
     lockBtn.disabled = false;
+    lockMarkArrive("seal"); // two lines close on the c; the halves join
   }
   const lockVaultBtn = document.getElementById("btn-lock-vault");
   if (lockVaultBtn) {
@@ -8395,6 +9199,12 @@ document.addEventListener("DOMContentLoaded", async () => {
   removeLegacySessionKeys();
   lockScreen.classList.remove("hidden");
   updateLockScreenUI();
+  // The lock mark is built once its font is ready; then the card arrives: the
+  // lock drops into place, or a first run rises.
+  lockMarkInit().then(() => {
+    if (lockScreenShown())
+      lockMarkArrive(state.storeLoaded && !state.authVerifier ? "rise" : "drop");
+  });
 
   document.addEventListener("keydown", (e) => {
     if ((e.ctrlKey || e.metaKey) && e.key === "s") {

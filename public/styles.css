@@ -550,6 +550,14 @@
   /* How far things move as they come and go: 1, or 0 with reduced motion,
      which leaves the fades and drops every movement (ENTRANCES AND EXITS). */
   --motion-shift: 1;
+  /* The lock's gold line: the time it takes to cross the screen when the vault
+     opens, and its curve (slow in, slow out, so it reads as one deliberate
+     stroke). app.js reads both for the lines on the lock card (THE LOCK MARK). */
+  --motion-sweep: 0.85s;
+  --ease-sweep: cubic-bezier(0.65, 0, 0.35, 1);
+  /* The lock mark's capitals in a typeface that never changes with the code
+     font: the name is the logo, set in JetBrains Mono 500 like the logo files. */
+  --font-brand: "JetBrains Mono", ui-monospace, monospace;
 
   /* Typography — the font tokens (--font-sans, --font-reading, --font-mono)
      are assigned per role in the FONT ROLES block after the theme scopes */
@@ -612,6 +620,10 @@
      --accent; a theme whose accent is too light or too dark to read sets its
      own shade here. This accent reads at AA on every surface. */
   --accent-text: var(--accent);
+  /* The lock's line (THE LOCK MARK, the unlock sweep): on a dark theme the
+     accent lifted toward white, on a light one the accent itself, so it reads
+     on the page in both. */
+  --beam: oklch(0.93 0.07 85);
   --on-accent: oklch(0.239 0.014 267); /* readable text ON accent */
 
   --text-primary: oklch(0.967 0.006 264);
@@ -668,6 +680,7 @@
   /* The muted gold reads at only ~3:1 as text; this darker shade of it reads
      at 5.0-5.4:1 on every surface. */
   --accent-text: oklch(0.51 0.055 81.4);
+  --beam: var(--accent-text);
   --on-accent: oklch(
     0.2 0.015 84.5
   ); /* dark text ON accent — AA on the muted-brown accent */
@@ -722,6 +735,7 @@
   --accent-hover: oklch(0.69 0.108 79);
   --accent-subtle: oklch(0.74 0.11 80 / 0.15);
   --accent-text: oklch(0.776 0.11 80); /* 4.6:1 on the page, more elsewhere */
+  --beam: oklch(0.92 0.055 80);
   --on-accent: oklch(0.28 0.02 75);
 
   --text-primary: oklch(0.955 0.008 85);
@@ -769,6 +783,7 @@
   --accent-hover: oklch(0.67 0.14 298);
   --accent-subtle: oklch(0.724 0.145 298.5 / 0.15);
   --accent-text: var(--accent);
+  --beam: oklch(0.917 0.072 298.5);
   --on-accent: oklch(0.268 0.027 277.5);
 
   --text-primary: oklch(0.978 0.005 106.8);
@@ -815,6 +830,7 @@
   --accent-hover: oklch(0.73 0.12 302);
   --accent-subtle: oklch(0.781 0.124 302.1 / 0.15);
   --accent-text: var(--accent);
+  --beam: oklch(0.934 0.062 302.1);
   --on-accent: oklch(0.185 0.018 268);
 
   --text-primary: oklch(0.885 0.024 256.3);
@@ -860,6 +876,7 @@
   --accent-hover: oklch(0.72 0.118 302);
   --accent-subtle: oklch(0.77 0.122 302 / 0.15);
   --accent-text: var(--accent);
+  --beam: oklch(0.931 0.061 302);
   --on-accent: oklch(0.208 0.02 268);
 
   --text-primary: oklch(0.875 0.023 256);
@@ -905,6 +922,7 @@
   --accent-hover: oklch(0.71 0.114 302);
   --accent-subtle: oklch(0.76 0.118 302 / 0.15);
   --accent-text: var(--accent);
+  --beam: oklch(0.928 0.059 302);
   --on-accent: oklch(0.245 0.021 268);
 
   --text-primary: oklch(0.865 0.022 256);
@@ -950,6 +968,7 @@
   --accent-hover: oklch(0.48 0.21 302);
   --accent-subtle: oklch(0.55 0.22 302 / 0.15);
   --accent-text: var(--accent);
+  --beam: var(--accent);
   --on-accent: oklch(0.99 0 0);
 
   --text-primary: oklch(0.41 0.025 256);
@@ -1207,16 +1226,26 @@ textarea {
   border-bottom: none;
 }
 
+/* The logo inside the app: the symbol alone, the mark of a product you are
+   already in (the full lockup stays on the lock card, the README and the social
+   card). 1.5rem: the header's anchor, a step above the controls beside it. The
+   name stays in the markup, visually hidden, for screen readers. Luc's half takes
+   the text colour and yours the gold, in every theme. */
 .brand-logo {
   display: flex;
   align-items: center;
 }
-.brand-logo-img {
-  width: 2.5rem;
-  height: 2.5rem;
-  border-radius: var(--radius-md);
-  object-fit: cover;
-  box-shadow: var(--shadow-sm);
+.brand-symbol {
+  width: 1.5rem;
+  height: 1.5rem;
+  flex: none;
+  display: block;
+}
+.seal-luc {
+  fill: var(--text-primary);
+}
+.seal-yours {
+  fill: var(--accent-text);
 }
 
 .top-bar-left {
@@ -2297,6 +2326,20 @@ select:focus-visible,
 .import-action-btn.is-importing .icon-svg {
   animation: logo-breathe-glow 2s var(--ease-standard) infinite;
 }
+/* The breath the old lock-card logo had; Import keeps it while it works. */
+@keyframes logo-breathe-glow {
+  0%,
+  100% {
+    box-shadow:
+      var(--shadow-lg),
+      0 0 0 0 color-mix(in oklch, var(--accent) 0%, transparent);
+  }
+  50% {
+    box-shadow:
+      var(--shadow-lg),
+      0 0 1.5rem 0.25rem color-mix(in oklch, var(--accent) 25%, transparent);
+  }
+}
 .import-action-btn.is-error {
   color: var(--danger);
 }
@@ -2966,103 +3009,138 @@ select:focus-visible,
   border-radius: var(--radius-xl);
   box-shadow: var(--shadow-lg);
 }
-.lock-icon {
+/* THE LOCK MARK: the logo's symbol beside the name. The box has a fixed height,
+   so no font, size or state ever moves the card; app.js sizes the symbol and the
+   name in it from the card's real inside width (on a narrow phone the name gets
+   smaller instead of wider than the card) and moves both with each state. */
+.lock-mark {
+  position: relative;
+  height: 6.5rem;
   margin-bottom: var(--space-lg);
   display: flex;
+  align-items: center;
   justify-content: center;
 }
-.lock-logo-img {
-  width: 9rem;
-  height: 9rem;
-  border-radius: var(--radius-lg);
-  object-fit: cover;
-  box-shadow: var(--shadow-lg);
-  animation: logo-sway 6.5s ease-in-out infinite;
+/* Until app.js has measured the card (and with no script at all) the symbol and
+   the name stand at the size that fits the narrowest phone: capitals 2.5rem tall,
+   the symbol as tall as the capitals, three of its walls (0.56 of it) from the
+   name (design/brand/09). app.js then sizes both. */
+.lock-seal {
+  flex: none;
+  display: block;
+  width: 2.5rem;
+  height: 2.5rem;
+  margin-right: 1.4rem;
+}
+.lock-word {
+  font-family: var(--font-brand);
+  font-weight: 500;
+  font-size: 3.4rem;
+  line-height: 1;
+  color: var(--text-primary);
+  font-kerning: none;
+  font-variant-ligatures: none;
+}
+.lock-word .brand-id {
+  color: var(--accent-text);
+}
+.lock-seal svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
 }
 
-/* Onboarding State: Variant #01 Breathe Classic */
-.lock-card.is-onboarding .lock-logo-img {
-  animation:
-    logo-breathe-float 6.5s var(--ease-standard) infinite,
-    logo-breathe-glow 6.5s var(--ease-standard) infinite;
+/* The name as five letter cells (app.js, THE LOCK MARK). A cell holds the glyph
+   (its letter, or cipher while it scrambles), the ink (its letter, shown only
+   while a line crosses the cell) and its own short line; the mark holds two
+   upright lines and one across. Luc in the text colour, ID and the cipher in the
+   gold, a glinting character and the lines in the line colour (--beam). */
+.dmark {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  line-height: 1;
+  white-space: nowrap;
+  font-family: var(--font-brand);
+  font-weight: 500;
+  font-kerning: none;
+  font-variant-ligatures: none;
+  font-feature-settings: "calt" 0;
+}
+.dmark .cell {
+  position: relative;
+  display: inline-flex;
+  justify-content: center;
+}
+.dmark .glyph {
+  color: var(--text-primary);
+}
+.dmark .cell.id .glyph,
+.dmark .cell.scr .glyph {
+  color: var(--accent-text);
+}
+.dmark .cell.scr .glyph.glint {
+  color: var(--beam);
+  text-shadow: 0 0 0.22em var(--beam);
+}
+.dmark.refused .cell.scr .glyph,
+.dmark .cell.bad.scr .glyph {
+  color: var(--danger);
+}
+.dmark .ink {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  justify-content: center;
+  color: var(--text-primary);
+  visibility: hidden;
+}
+.dmark .cell.id .ink {
+  color: var(--accent-text);
+}
+.dmark .cell.wiping .ink {
+  visibility: visible;
+}
+.dmark .dscan,
+.dmark .hscan,
+.dmark .tick {
+  position: absolute;
+  background: var(--beam);
+  opacity: 0;
+  pointer-events: none;
+  box-shadow: 0 0 0.6rem 0.15rem color-mix(in oklch, var(--accent) 55%, transparent);
+}
+.dmark .dscan {
+  top: 6%;
+  bottom: 6%;
+  left: -3%;
+  width: 0.125rem;
+  translate: -50% 0;
+}
+.dmark .hscan {
+  left: -4%;
+  right: -4%;
+  top: 0;
+  height: 0.125rem;
+  margin-top: -0.0625rem;
+}
+.dmark .tick {
+  left: 6%;
+  right: 6%;
+  top: 0;
+  height: 0.125rem;
+  margin-top: -0.0625rem;
+  box-shadow: 0 0 0.35rem 0.08rem color-mix(in oklch, var(--accent) 50%, transparent);
 }
 
-@keyframes logo-breathe-float {
-  0%,
-  100% {
-    transform: translateY(0);
-  }
-  50% {
-    transform: translateY(-0.1875rem);
-  }
-}
-
-@keyframes logo-breathe-glow {
-  0%,
-  100% {
-    box-shadow:
-      var(--shadow-lg),
-      0 0 0 0 color-mix(in oklch, var(--accent) 0%, transparent);
-  }
-  50% {
-    box-shadow:
-      var(--shadow-lg),
-      0 0 1.5rem 0.25rem color-mix(in oklch, var(--accent) 25%, transparent);
-  }
-}
-
-@keyframes logo-sway {
-  0%,
-  50%,
-  100% {
-    transform: translateX(0) rotate(0deg);
-  }
-  25% {
-    transform: translateX(-0.2rem) rotate(-1.5deg);
-  }
-  75% {
-    transform: translateX(0.2rem) rotate(1.5deg);
-  }
-}
-
+/* A refused passphrase: the field's edge turns danger while the name on the card
+   races in the danger colour and rewinds (THE LOCK MARK). Nothing moves but the
+   name, so the button stays where the cursor already is. The words stay for screen
+   readers (role=alert), visually hidden; with reduced motion the name does not
+   move, so the line shows instead, because the red edge alone would be colour-only
+   signalling. */
 @media (prefers-reduced-motion: reduce) {
-  .lock-card.is-onboarding .lock-logo-img,
-  .lock-card:not(.is-onboarding) .lock-logo-img {
-    animation: none;
-  }
-}
-/* A refused passphrase shakes the field instead of pushing a line into the card:
-   nothing moves except the input itself, so the button stays where the cursor
-   already is. Six keyframes, no JS animation loop.
-   The message still exists for screen readers (role=alert), just visually hidden,
-   and prefers-reduced-motion trades the shake back for the visible line, because
-   without motion the red edge alone would be colour-only signalling. */
-@keyframes lock-shake {
-  0%,
-  100% {
-    transform: translateX(0);
-  }
-  20% {
-    transform: translateX(-0.375rem);
-  }
-  40% {
-    transform: translateX(0.375rem);
-  }
-  60% {
-    transform: translateX(-0.25rem);
-  }
-  80% {
-    transform: translateX(0.125rem);
-  }
-}
-.lock-input.shake {
-  animation: lock-shake var(--motion-slow) var(--ease-standard);
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .lock-input.shake {
-    animation: none;
-  }
   .lock-error.visually-hidden {
     position: static;
     width: auto;
@@ -3220,8 +3298,9 @@ select:focus-visible,
   font-family: var(--font-sans);
   letter-spacing: normal;
   font-size: var(--text-sm);
+  /* Full --text-muted, no fade: faded to 70 % it fell under 4.5:1 in every
+     theme but the Mocha set (Warm Linen 3.05, Dracula 2.32). */
   color: var(--text-muted);
-  opacity: 0.7;
 }
 /* ONE LINE, EVER. A text field already draws one line: its own edge. Focus
    recolours that edge and does nothing else. It used to recolour the edge AND add
@@ -3246,9 +3325,10 @@ select:focus-visible,
    this, a focused matched field carried a ring, a tint and a coloured edge at
    once, which read as glow on glow. */
 /* A refused passphrase. Same single line as focus and state, held for exactly as
-   long as the shake plays: colour says WHAT happened, motion says THAT it
-   happened, and neither survives into the next attempt. No fill, because the box
-   is empty by then and a wash over nothing reads as a stain rather than a state. */
+   long as the name on the card rewinds: colour says WHAT happened, motion says
+   THAT it happened, and neither survives into the next attempt. No fill, because
+   the box is empty by then and a wash over nothing reads as a stain rather than a
+   state. */
 .lock-input.is-refused {
   border-color: var(--danger);
 }
@@ -4530,11 +4610,8 @@ select:focus-visible,
   }
 }
 @media (max-height: 40rem) and (pointer: coarse) {
-  .lock-logo-img {
-    width: 6rem;
-    height: 6rem;
-  }
-  .lock-icon {
+  .lock-mark {
+    height: 5rem;
     margin-bottom: var(--space-sm);
   }
 }
@@ -4738,17 +4815,53 @@ select:focus-visible,
 }
 
 /* The lock screen. Locking covers the notes at once, as it always has: only the
-   card then rises into place, as it does when the page opens. Unlocking fades
-   the screen away over the vault coming in beneath it. */
+   card then rises into place, as it does when the page opens. Unlocking sweeps it
+   away: the gold line crosses the screen from the top and takes the lock with it,
+   down over the vault coming in beneath. The transition sits on .hidden alone, so
+   it runs only on the way out. With reduced motion the screen fades instead.
+   The shown screen carries the full inset as its clip, so the sweep has a shape
+   to move from (from none, a clip-path cannot animate and would jump). */
 .lock-screen {
-  transition:
-    opacity var(--motion-base) var(--ease-standard),
-    display var(--motion-base);
-  transition-behavior: allow-discrete;
+  clip-path: inset(0 0 0 0);
 }
-.lock-screen.hidden {
+.lock-screen::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  height: 0.1875rem;
+  background: var(--beam);
+  box-shadow:
+    0 0 1.1rem 0.35rem color-mix(in oklch, var(--accent) 60%, transparent),
+    0 0 3.5rem 1rem color-mix(in oklch, var(--accent) 25%, transparent);
   opacity: 0;
   pointer-events: none;
+}
+.lock-screen.hidden {
+  clip-path: inset(100% 0 0 0);
+  pointer-events: none;
+  transition:
+    clip-path var(--motion-sweep) var(--ease-sweep),
+    display var(--motion-sweep);
+  transition-behavior: allow-discrete;
+}
+.lock-screen.hidden::after {
+  top: 100%;
+  opacity: 1;
+  transition: top var(--motion-sweep) var(--ease-sweep);
+}
+@media (prefers-reduced-motion: reduce) {
+  .lock-screen.hidden {
+    clip-path: none;
+    opacity: 0;
+    transition:
+      opacity var(--motion-base) var(--ease-standard),
+      display var(--motion-base);
+  }
+  .lock-screen.hidden::after {
+    opacity: 0;
+  }
 }
 .lock-card {
   transition:

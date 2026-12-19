@@ -380,12 +380,29 @@ function writeFileAtomic(file, content, mode = 0o666) {
 // object, so pruning can delete an object the moment nothing needs it.
 const vaultHistory = { entries: [], head: null, refs: new Map(), sweepable: true };
 
+// A record is named by the SHA-256 of its bytes: 64 lowercase hex characters, and
+// nothing else. A manifest can come from outside this server (pulled from an
+// off-site bucket, or a history folder copied in by hand), so every name in it is
+// checked before it becomes a path: a name like "../store" would otherwise reach
+// outside objects/, and pruning would delete that file (the live vault itself) or
+// an off-site copy run would upload it.
+const HASH_RE = /^[0-9a-f]{64}$/;
+
 function objectPath(hash) {
+  if (typeof hash !== 'string' || !HASH_RE.test(hash)) throw new Error(`not a record name: ${String(hash).slice(0, 80)}`);
   return path.join(OBJECTS_DIR, hash.slice(0, 2), hash + '.json');
 }
 
 function readManifest(name) {
   return JSON.parse(fs.readFileSync(path.join(MANIFESTS_DIR, name), 'utf8'));
+}
+
+// True when every record a manifest names is a well-formed record name.
+function manifestNamesValid(manifest) {
+  if (!manifest || typeof manifest.meta !== 'string' || !HASH_RE.test(manifest.meta)) return false;
+  const records = manifest.records || {};
+  if (typeof records !== 'object' || Array.isArray(records)) return false;
+  return Object.values(records).every(list => Array.isArray(list) && list.every(h => typeof h === 'string' && HASH_RE.test(h)));
 }
 
 function manifestHashes(manifest) {
@@ -432,6 +449,7 @@ function loadHistory({ sweep = false } = {}) {
     try {
       manifest = readManifest(name);
       if (manifest.format !== HISTORY_FORMAT) throw new Error(`unknown format ${manifest.format}`);
+      if (!manifestNamesValid(manifest)) throw new Error('it names records that are not record names');
     } catch (err) {
       console.error(`Vault history: cannot read ${name} (${err.message}); unreferenced objects will not be swept until it is.`);
       vaultHistory.sweepable = false;
@@ -565,6 +583,7 @@ function vaultAt(rev) {
   const entry = vaultHistory.entries.find(e => e.rev === rev);
   if (!entry) throw new Error(`Revision ${rev} is not in the history.`);
   const manifest = readManifest(entry.name);
+  if (!manifestNamesValid(manifest)) throw new Error(`Revision ${rev} names records that are not record names. Refusing to use it.`);
   const vault = { ...loadObject(manifest.meta) };
   for (const [key, hashes] of Object.entries(manifest.records || {})) vault[key] = hashes.map(loadObject);
   if (vaultHash(vault) !== manifest.storeSha256) {
@@ -1220,6 +1239,7 @@ async function pullOffsiteHistory(names, warn) {
     try {
       manifest = JSON.parse(bytes.toString('utf8'));
       if (manifest.format !== HISTORY_FORMAT) throw new Error('unknown format');
+      if (!manifestNamesValid(manifest)) throw new Error('names that are not record names');
     } catch (err) {
       warn(`Skipping ${name} from the bucket: not a readable state.`);
       continue;

@@ -14,13 +14,17 @@
     <meta name="description" content="Ultra-lightweight note application with client-side AES-256-GCM end-to-end encryption, native Markdown, and zero subscriptions." />
     <meta property="og:title" content="LucID — Self-Hosted Encrypted Note App" />
     <meta property="og:description" content="Ultra-lightweight note application with client-side AES-256-GCM end-to-end encryption, native Markdown, and zero subscriptions." />
-    <meta property="og:image" content="assets/branding/logo.png" />
+    <meta property="og:image" content="assets/branding/social-preview.png" />
     <meta property="og:type" content="website" />
-    <meta name="twitter:card" content="summary" />
+    <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:title" content="LucID — Self-Hosted Encrypted Note App" />
     <meta name="twitter:description" content="Ultra-lightweight note application with client-side AES-256-GCM end-to-end encryption, native Markdown, and zero subscriptions." />
-    <meta name="twitter:image" content="assets/branding/logo.png" />
-    <link rel="icon" type="image/png" href="assets/branding/favicon.png" />
+    <meta name="twitter:image" content="assets/branding/social-preview.png" />
+    <!-- The tab icon: the symbol drawn on the pixel grid (32, which halves cleanly to
+       16), as SVG where the browser takes it and as PNG where it does not. -->
+    <link rel="icon" type="image/svg+xml" href="assets/branding/favicon.svg" />
+    <link rel="icon" type="image/png" sizes="32x32" href="assets/branding/favicon-32.png" />
+    <link rel="icon" type="image/png" sizes="16x16" href="assets/branding/favicon-16.png" />
     <!-- Installs as an app: the manifest gives Chrome, Edge and Android the name,
        the icons and a window of its own; iOS reads the touch icon and the title
        below instead. Relative paths, so an instance under a path (/lucid/) is its
@@ -63,12 +67,16 @@
       <!-- LEFT SIDEBAR (EXPANDED BY DEFAULT) -->
       <nav id="sidebar-left" class="sidebar left-pane">
         <header class="brand-header">
+          <!-- The logo inside the app: the symbol alone (the Sealed cell: the
+             left wall and floor are Luc's half, the right wall and roof yours).
+             The name is shown on the lock card, the tab and the installed app,
+             so here it is only the text a screen reader reads. -->
           <strong class="brand-logo">
-            <img
-              src="assets/branding/logo.png"
-              class="brand-logo-img"
-              alt="LucID"
-            />
+            <svg class="brand-symbol" viewBox="0 0 150 150" aria-hidden="true">
+              <path class="seal-luc" d="M28 0V106A16 16 0 0 0 44 122H110V150H28A28 28 0 0 1 0 122V28A28 28 0 0 1 28 0Z" />
+              <path class="seal-yours" d="M122 150V44A16 16 0 0 0 106 28H40V0H122A28 28 0 0 1 150 28V122A28 28 0 0 1 122 150Z" />
+            </svg>
+            <span class="brand-word visually-hidden">LucID</span>
           </strong>
           <button
             id="btn-toggle-left"
@@ -941,12 +949,17 @@
       aria-label="LucID vault"
     >
       <div class="lock-card">
-        <div class="lock-icon">
-          <img
-            src="assets/branding/logo.png"
-            class="lock-logo-img"
-            alt="LucID"
-          />
+        <!-- The mark: the symbol beside the name, five letter cells. app.js
+           (THE LOCK MARK) moves both with each state: the name decrypts, the
+           symbol's two halves seal and open. At rest it is the logo. -->
+        <div class="lock-mark" id="lock-mark">
+          <span class="lock-seal" id="lock-seal" aria-hidden="true">
+            <svg viewBox="0 0 150 150">
+              <path class="seal-half seal-luc" d="M28 0V106A16 16 0 0 0 44 122H110V150H28A28 28 0 0 1 0 122V28A28 28 0 0 1 28 0Z" />
+              <path class="seal-half seal-yours" d="M122 150V44A16 16 0 0 0 106 28H40V0H122A28 28 0 0 1 150 28V122A28 28 0 0 1 122 150Z" />
+            </svg>
+          </span>
+          <div class="lock-word" id="lock-word">Luc<span class="brand-id">ID</span></div>
         </div>
         <!-- One status line for all three states: it says where you are, and the
            button says what to do. Icon and text are set by updateLockScreenUI. -->
