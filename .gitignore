@@ -6,3 +6,4 @@ data/*.corrupt-*
 data/*.tmp-*
 data/backups/
 !data/.gitkeep
+docs/screenshots/README.md
