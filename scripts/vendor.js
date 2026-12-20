@@ -34,6 +34,10 @@ const COPY = [
   ['@firecrawl/anydoc-wasm/anydoc_wasm.js',               'anydoc/anydoc_wasm.js'],
   ['@firecrawl/anydoc-wasm/anydoc_wasm_bg.wasm',          'anydoc/anydoc_wasm_bg.wasm'],
   ['@firecrawl/anydoc-wasm/LICENSE',                      'anydoc/LICENSE'],
+  // Word export (.docx). The self-contained browser build, which defines
+  // window.docx; app.js loads it only on the first Word download.
+  ['docx/dist/index.iife.js',                             'docx/docx.iife.js'],
+  ['docx/LICENSE',                                        'docx/LICENSE'],
 ];
 
 // Packages that publish only a CommonJS build, which a browser cannot load.

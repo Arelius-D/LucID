@@ -102,10 +102,12 @@ const ICONS = {
   book1: `<svg class="icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M22 16.74V4.67c0-1.2-.98-2.09-2.17-1.99h-.06c-2.1.18-5.29 1.25-7.07 2.37l-.17.11c-.29.18-.77.18-1.06 0l-.25-.15C9.44 3.9 6.26 2.84 4.16 2.67 2.97 2.57 2 3.47 2 4.66v12.08c0 .96.78 1.86 1.74 1.98l.29.04c2.17.29 5.52 1.39 7.44 2.44l.04.02c.27.15.7.15.96 0 1.92-1.06 5.28-2.17 7.46-2.46l.33-.04c.96-.12 1.74-1.02 1.74-1.98zM12 5.49v15M7.75 8.49H5.5M8.5 11.49h-3"/></svg>`,
   command: `<svg class="icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M16 8H8v8h8V8zM5 22c1.65 0 3-1.35 3-3v-3H5c-1.65 0-3 1.35-3 3s1.35 3 3 3zM5 8h3V5c0-1.65-1.35-3-3-3S2 3.35 2 5s1.35 3 3 3zM16 8h3c1.65 0 3-1.35 3-3s-1.35-3-3-3-3 1.35-3 3v3zM19 22c1.65 0 3-1.35 3-3s-1.35-3-3-3h-3v3c0 1.65 1.35 3 3 3z"/></svg>`,
   documentCode: `<svg class="icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M21 7v10c0 3-1.5 5-5 5H8c-3.5 0-5-2-5-5V7c0-3 1.5-5 5-5h8c3.5 0 5 2 5 5z"/><path d="M14.5 4.5v2c0 1.1.9 2 2 2h2M10 13l-2 2 2 2M14 13l2 2-2 2"/></svg>`,
-  // Download's two forms of a note (downloadMenuItems), both in the download
+  // Download's three forms of a note (downloadMenuItems), all in the download
   // glyph's own folded-corner outline: the Markdown file, with lines of text in it
-  // (lin-document-text-1), and the PDF, documentSketch above (lin-document-sketch).
+  // (lin-document-text-1), the PDF, documentSketch above (lin-document-sketch),
+  // and the Word file (lin-document-favorite), the one free glyph of that outline.
   documentText1: `<svg class="icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M22 10v5c0 5-2 7-7 7H9c-5 0-7-2-7-7V9c0-5 2-7 7-7h5"/><path d="M22 10h-4c-3 0-4-1-4-4V2l8 8zM7 13h6M7 17h4"/></svg>`,
+  documentFavorite: `<svg class="icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M22 10v5c0 5-2 7-7 7H9c-5 0-7-2-7-7V9c0-5 2-7 7-7h5"/><path d="M22 10h-4c-3 0-4-1-4-4V2l8 8zM6.62 15.73c-.33-1.03.06-2.3 1.13-2.65.57-.18 1.27-.03 1.66.52.37-.57 1.1-.7 1.66-.52 1.08.35 1.46 1.62 1.14 2.65-.51 1.63-2.3 2.48-2.8 2.48-.49-.01-2.26-.84-2.79-2.48z"/></svg>`,
   quoteDownSquare: `<svg class="icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M9 22h6c5 0 7-2 7-7V9c0-5-2-7-7-7H9C4 2 2 4 2 9v6c0 5 2 7 7 7z"/><path d="M7 12.16h2.68c.71 0 1.19.54 1.19 1.19v1.49c0 .65-.48 1.19-1.19 1.19H8.19A1.2 1.2 0 017 14.84v-2.68M7 12.16c0-2.79.52-3.26 2.09-4.19M13.14 12.16h2.68c.71 0 1.19.54 1.19 1.19v1.49c0 .65-.48 1.19-1.19 1.19h-1.49a1.2 1.2 0 01-1.19-1.19v-2.68M13.14 12.16c0-2.79.52-3.26 2.09-4.19"/></svg>`,
   grid2: `<svg class="icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M9 22h6c5 0 7-2 7-7V9c0-5-2-7-7-7H9C4 2 2 4 2 9v6c0 5 2 7 7 7zM2 12h20M12 2v20"/></svg>`,
   minus: `<svg class="icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M6 12h12"/></svg>`,
@@ -4019,7 +4021,12 @@ function isTouchPointer() {
 // next showTreeContextMenu, and kept while that menu re-renders in place.
 let nextMenuTitle = "";
 
-function showTreeContextMenu(x, y, items) {
+// options (the editor's menu sets both; every other menu none):
+//   twoColumns  on a touch screen its entries sit in two columns (styles.css,
+//               THE EDITOR'S MENU ON A TOUCH SCREEN)
+//   moreCue     on a touch screen, where it still runs past its room, it shows
+//               there is more (fitMoreCue)
+function showTreeContextMenu(x, y, items, options = {}) {
   lastMenuX = x;
   lastMenuY = y;
   const menu = document.getElementById("tree-context-menu");
@@ -4035,6 +4042,13 @@ function showTreeContextMenu(x, y, items) {
   menu.innerHTML = "";
   closeSubmenu();
   menu.classList.toggle("as-sheet", asSheet);
+  // One element serves every menu: what the last one set goes first.
+  menu.classList.toggle("two-columns", !!options.twoColumns);
+  menu.classList.remove("has-more", "more-at-end");
+  menu.style.maxHeight = "";
+  menu.scrollTop = 0;
+  if (options.moreCue) menu.dataset.moreCue = "1";
+  else delete menu.dataset.moreCue;
   if (asSheet) {
     menu.dataset.sheetTitle = sheetTitle;
     if (sheetTitle) {
@@ -4129,15 +4143,38 @@ function showTreeContextMenu(x, y, items) {
     menu.appendChild(btn);
   });
 
+  // In two columns, an entry left alone in its row (the last of an odd group)
+  // takes the whole row, so its words never wrap beside an empty column.
+  if (options.twoColumns) {
+    let run = [];
+    const endRun = () => {
+      if (run.length % 2) run[run.length - 1].classList.add("fills-row");
+      run = [];
+    };
+    for (const el of menu.children) {
+      if (el.classList.contains("context-menu-item")) run.push(el);
+      else endRun();
+    }
+    endRun();
+  }
+
   menu.classList.remove("hidden");
   if (asSheet) {
     // Placed by .as-sheet in styles.css: along the bottom edge, under the thumb.
     menu.style.left = "";
     menu.style.top = "";
+    fitMoreCue(menu);
     return;
   }
   const menuWidth = menu.offsetWidth;
   const menuHeight = menu.offsetHeight;
+
+  // On a touch screen it keeps to what the on-screen keyboard leaves visible
+  // (THE VISIBLE AREA): on an iPad the page keeps its full height under the
+  // keyboard, so the window's own height would put the menu's end under it.
+  const vv = isTouchPointer() && window.visualViewport;
+  const areaTop = vv ? vv.offsetTop : 0;
+  const areaBottom = vv ? vv.offsetTop + vv.height : window.innerHeight;
 
   let posX = x;
   let posY = y;
@@ -4145,8 +4182,8 @@ function showTreeContextMenu(x, y, items) {
   if (posX + menuWidth > window.innerWidth - 8) {
     posX = Math.max(8, window.innerWidth - menuWidth - 8);
   }
-  if (posY + menuHeight > window.innerHeight - 8) {
-    posY = Math.max(8, posY - menuHeight);
+  if (posY + menuHeight > areaBottom - 8) {
+    posY = Math.max(areaTop + 8, posY - menuHeight);
   }
 
   menu.style.left = posX + "px";
@@ -4155,6 +4192,93 @@ function showTreeContextMenu(x, y, items) {
   // styles.css): the top, or the bottom when it had to open upward.
   menu.style.transformOrigin =
     (posY < y ? "bottom" : "top") + " " + (posX < x ? "right" : "left");
+  fitMoreCue(menu);
+}
+
+// A menu that still runs past its room shows there is more, and takes a finger
+// there. Along its bottom edge a button the menu's width and a tap target tall
+// (styles.css, .menu-more-cue) fades the next entries out under a chevron
+// pointing down; a tap scrolls down a page. Once the list is scrolled down, the
+// same button along its top edge, chevron up, scrolls back a page. Each shows
+// only while there is more its way. The buttons lie over what is under them,
+// so a tap on one never reaches the entry behind it, and the menu is cut so
+// the bottom one starts right under the last whole entry: no entry in view is
+// partly covered. Only for a menu that asks (moreCue) and on a touch screen: a
+// desktop shows its scrollbar. Measured from the layout, never from the screen,
+// so the sheet's rise (ENTRANCES AND EXITS) cannot skew it, and again when the
+// keyboard comes or goes (initVisibleArea).
+function fitMoreCue(menu) {
+  menu.querySelectorAll(":scope > .menu-more-cue").forEach((b) => b.remove());
+  menu.classList.remove("has-more");
+  menu.onscroll = null;
+  menu.style.maxHeight = "";
+  if (!menu.dataset.moreCue || !isTouchPointer()) return;
+  if (menu.scrollHeight <= menu.clientHeight + 1) return;
+  menu.scrollTop = 0;
+  const cs = getComputedStyle(menu);
+  const padTop = parseFloat(cs.paddingTop);
+  const padBottom = parseFloat(cs.paddingBottom);
+  const borders =
+    parseFloat(cs.borderTopWidth) + parseFloat(cs.borderBottomWidth);
+  const gap = parseFloat(cs.rowGap) || 0;
+  const rows = [...menu.querySelectorAll(":scope > .context-menu-item")];
+  // A button is as tall as an entry: the tap target (styles.css).
+  const tap = parseFloat(getComputedStyle(rows[0]).minHeight) || 44;
+  // Measured from the menu's top padding edge. In the room the menu has, the
+  // bottom button would start at bandTop; the cut ends the menu one gap and a
+  // button below the last entry that ends above it, so the menu only shrinks.
+  const bandTop = menu.clientHeight - padBottom - tap;
+  let last = 0;
+  rows.forEach((row) => {
+    const bottom = row.offsetTop + row.offsetHeight;
+    if (bottom <= bandTop) last = Math.max(last, bottom);
+  });
+  if (last)
+    menu.style.maxHeight = last + gap + tap + padBottom + borders + "px";
+
+  // A page: what lies between the two buttons, so the entry the bottom button
+  // covered comes into view just under the top one. At least an entry, so a
+  // tap always moves on a menu with room for little more than its buttons.
+  const page = () =>
+    Math.max(tap, menu.clientHeight - padTop - padBottom - 2 * tap);
+  const behavior = window.matchMedia("(prefers-reduced-motion: reduce)").matches
+    ? "auto"
+    : "smooth";
+  const make = (dir, label) => {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "menu-more-cue " + dir;
+    // Out of the tab order: the keyboard walks the entries, and the menu
+    // scrolls to each by itself. A screen reader can still press it.
+    b.tabIndex = -1;
+    b.setAttribute("aria-label", label);
+    // Each spans the menu's padding on its edge (the room a sheet keeps for
+    // the home indicator), so its chevron sits clear of it, and the padding
+    // at the sides, so it reaches both side edges.
+    b.style.setProperty("--menu-pad-top", padTop + "px");
+    b.style.setProperty("--menu-pad-bottom", padBottom + "px");
+    b.style.setProperty("--menu-pad-x", cs.paddingLeft);
+    b.innerHTML = ICONS.chevronOpen;
+    b.addEventListener("click", (e) => {
+      e.stopPropagation(); // not the document's click, which closes the menu
+      menu.scrollBy({ top: dir === "down" ? page() : -page(), behavior });
+    });
+    return b;
+  };
+  const up = make("up", "Show the entries above");
+  const down = make("down", "Show more entries");
+  menu.prepend(up);
+  menu.appendChild(down);
+  menu.classList.add("has-more");
+  // A button with nothing more its way is disabled: unseen, untouchable, and
+  // skipped by a screen reader.
+  const update = () => {
+    up.disabled = menu.scrollTop <= 1;
+    down.disabled =
+      menu.scrollTop + menu.clientHeight >= menu.scrollHeight - 1;
+  };
+  menu.onscroll = update;
+  update();
 }
 
 function openSubmenuForItem(parentBtn, subItems) {
@@ -4251,6 +4375,21 @@ function closeContextMenu() {
 }
 
 document.addEventListener("click", closeContextMenu);
+
+// A floating menu (a tablet's) closes when the screen turns: its button moves
+// with the new layout, so the menu would point at nothing or run off the
+// screen's edge. A tap on the button opens it again beside it. A sheet stays
+// open: it sits along the bottom edge either way, and fitMoreCue measures it
+// again. The screen's own turn, not the page's shape, which an on-screen
+// keyboard changes as well.
+function closeFloatingMenuOnTurn() {
+  const menu = document.getElementById("tree-context-menu");
+  if (menu && !menu.classList.contains("hidden") && !menu.classList.contains("as-sheet"))
+    closeContextMenu();
+}
+if (screen.orientation && screen.orientation.addEventListener)
+  screen.orientation.addEventListener("change", closeFloatingMenuOnTurn);
+else window.addEventListener("orientationchange", closeFloatingMenuOnTurn);
 
 // A touch screen's way into a row's right-click menu: a "..." button at the end
 // of the row that raises the very contextmenu event the row already answers, so
@@ -4452,7 +4591,8 @@ async function renameNote(note) {
 }
 
 // The name a note's files share: its title, with the characters file systems
-// refuse replaced. The Markdown download and the PDF carry the same name.
+// refuse replaced. The Markdown download, the PDF and the Word file carry the
+// same name.
 function noteFileName(note) {
   return ((note && note.title) || "Untitled").replace(/[/\\?%*:|"<>]/g, "-");
 }
@@ -4487,6 +4627,11 @@ function downloadMenuItems(note) {
       icon: ICONS.documentSketch,
       action: () => printNote(note),
     },
+    {
+      label: "Word (.docx)",
+      icon: ICONS.documentFavorite,
+      action: () => downloadNoteDocx(note),
+    },
   ];
 }
 
@@ -4499,6 +4644,227 @@ function downloadNote(note) {
   const a = document.createElement("a");
   a.href = url;
   a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+}
+
+// ─── WORD EXPORT (.docx) ─────
+// A real Word file, made in the browser like the Markdown and the PDF, so the
+// note never leaves it unencrypted. The `docx` library (vendor/docx, from the
+// npm package via scripts/vendor.js) writes the file; this converter walks the
+// tokens marked already makes for the preview and maps each onto Word's own
+// pieces: headings as Heading 1–6, lists as Word lists with their levels,
+// checklists as ☑ / ☐, tables with a header row, quotes with a bar, code in
+// Consolas with its indentation, links as links. Images become their alt text.
+// The 1.1 MB library is fetched on the first Word download, never with the page.
+let docxLibPromise = null;
+function loadDocxLib() {
+  if (window.docx) return Promise.resolve(window.docx);
+  if (!docxLibPromise) {
+    docxLibPromise = new Promise((resolve, reject) => {
+      const s = document.createElement("script");
+      s.src = "vendor/docx/docx.iife.js";
+      s.onload = () => (window.docx ? resolve(window.docx) : reject(new Error("docx did not load")));
+      s.onerror = () => reject(new Error("could not fetch vendor/docx/docx.iife.js"));
+      document.head.appendChild(s);
+    }).catch((e) => {
+      docxLibPromise = null; // a failed fetch can be tried again
+      throw e;
+    });
+  }
+  return docxLibPromise;
+}
+
+async function markdownToDocxBlob(md, title, docx) {
+  const {
+    Document, Packer, Paragraph, TextRun, HeadingLevel, ExternalHyperlink,
+    Table, TableRow, TableCell, WidthType, BorderStyle, ShadingType,
+    AlignmentType, LevelFormat,
+  } = docx;
+  const MONO = "Consolas";
+  const HEADINGS = [null, HeadingLevel.HEADING_1, HeadingLevel.HEADING_2, HeadingLevel.HEADING_3,
+    HeadingLevel.HEADING_4, HeadingLevel.HEADING_5, HeadingLevel.HEADING_6];
+  const ALIGN = { left: AlignmentType.LEFT, center: AlignmentType.CENTER, right: AlignmentType.RIGHT };
+  let listInstance = 0;
+
+  const decode = (s) => String(s ?? "")
+    .replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"')
+    .replace(/&#39;/g, "'").replace(/&nbsp;/g, " ").replace(/&amp;/g, "&");
+  const stripTags = (html) => decode(String(html).replace(/<[^>]*>/g, ""));
+  const run = (text, fmt) => new TextRun({ text, bold: fmt.bold, italics: fmt.italics,
+    strike: fmt.strike, ...(fmt.link ? { style: "Hyperlink" } : {}) });
+
+  // Inline tokens to runs; `fmt` carries bold / italics / strike / link down the tree.
+  function inline(tokens, fmt = {}) {
+    const out = [];
+    for (const t of tokens || []) {
+      switch (t.type) {
+        case "strong": out.push(...inline(t.tokens, { ...fmt, bold: true })); break;
+        case "em": out.push(...inline(t.tokens, { ...fmt, italics: true })); break;
+        case "del": out.push(...inline(t.tokens, { ...fmt, strike: true })); break;
+        case "codespan":
+          out.push(new TextRun({ text: decode(t.text), font: MONO, bold: fmt.bold, italics: fmt.italics,
+            shading: { type: ShadingType.CLEAR, color: "auto", fill: "EEEEEE" } }));
+          break;
+        case "br": out.push(new TextRun({ text: "", break: 1 })); break;
+        case "link": {
+          const kids = inline(t.tokens, { ...fmt, link: true });
+          out.push(new ExternalHyperlink({ link: t.href,
+            children: kids.length ? kids : [new TextRun({ text: t.href, style: "Hyperlink" })] }));
+          break;
+        }
+        case "image": out.push(new TextRun({ text: `[${t.text || "image"}]`, italics: true })); break;
+        case "html": { const s = stripTags(t.text); if (s) out.push(run(s, fmt)); break; }
+        case "text": case "escape":
+          if (t.tokens && t.tokens.length) out.push(...inline(t.tokens, fmt));
+          else out.push(run(decode(t.text), fmt));
+          break;
+        default:
+          if (t.tokens) out.push(...inline(t.tokens, fmt));
+          else if (t.text) out.push(run(decode(t.text), fmt));
+      }
+    }
+    return out;
+  }
+
+  const quote = (ctx) => (!ctx.quote && !ctx.indent ? {} : {
+    indent: { left: ctx.indent || 0 },
+    ...(ctx.quote ? { border: { left: { style: BorderStyle.SINGLE, size: 18, color: "BBBBBB", space: 8 } } } : {}),
+  });
+
+  // Block tokens to paragraphs and tables; `indent` is in twips (1/1440 inch).
+  function blocks(tokens, ctx = {}) {
+    const out = [];
+    for (const t of tokens || []) {
+      switch (t.type) {
+        case "space": case "def": break;
+        case "heading":
+          out.push(new Paragraph({ heading: HEADINGS[t.depth], children: inline(t.tokens) }));
+          break;
+        case "paragraph": case "text":
+          out.push(new Paragraph({ children: inline(t.tokens || [{ type: "text", text: t.text }]), ...quote(ctx) }));
+          break;
+        case "code": {
+          const lines = String(t.text).split("\n");
+          lines.forEach((line, i) => out.push(new Paragraph({
+            children: [new TextRun({ text: line || " ", font: MONO, size: 19 })],
+            shading: { type: ShadingType.CLEAR, color: "auto", fill: "F3F3F3" },
+            spacing: { before: i === 0 ? 120 : 0, after: i === lines.length - 1 ? 120 : 0, line: 260 },
+            indent: { left: (ctx.indent || 0) + 120, right: 120 },
+          })));
+          break;
+        }
+        case "blockquote":
+          out.push(...blocks(t.tokens, { ...ctx, quote: true, indent: (ctx.indent || 0) + 480 }));
+          break;
+        case "list": out.push(...list(t, 0, ctx)); break;
+        case "table": out.push(table(t), new Paragraph({ children: [] })); break;
+        case "hr":
+          out.push(new Paragraph({ children: [],
+            border: { bottom: { style: BorderStyle.SINGLE, size: 6, color: "999999", space: 1 } } }));
+          break;
+        case "html": {
+          const s = stripTags(t.text).trim();
+          if (s) out.push(new Paragraph({ children: [new TextRun(s)], ...quote(ctx) }));
+          break;
+        }
+        default:
+          if (t.tokens) out.push(...blocks(t.tokens, ctx));
+      }
+    }
+    return out;
+  }
+
+  // Word's own list levels, so they stay lists when edited in Word. Each ordered
+  // list is its own instance and restarts at 1.
+  function list(t, level, ctx) {
+    const out = [];
+    const instance = t.ordered ? ++listInstance : 0;
+    for (const item of t.items) {
+      let first = true;
+      for (const child of item.tokens) {
+        if (child.type === "list") { out.push(...list(child, level + 1, ctx)); continue; }
+        if (child.type === "space") continue;
+        if (first && (child.type === "text" || child.type === "paragraph")) {
+          const runs = inline(child.tokens || [{ type: "text", text: child.text }]);
+          if (item.task) runs.unshift(new TextRun({ text: item.checked ? "☑ " : "☐ " }));
+          out.push(new Paragraph({
+            children: runs,
+            spacing: { after: 40 },
+            ...(t.ordered
+              ? { numbering: { reference: "lucid-ordered", level: Math.min(level, 8), instance } }
+              : { numbering: { reference: "lucid-bullet", level: Math.min(level, 8) } }),
+          }));
+          first = false;
+        } else {
+          out.push(...blocks([child], { ...ctx, indent: 720 * (level + 1) }));
+        }
+      }
+    }
+    return out;
+  }
+
+  function table(t) {
+    const cols = t.header.length;
+    const cell = (c, i, head) => new TableCell({
+      children: [new Paragraph({ alignment: ALIGN[t.align[i]] || AlignmentType.LEFT, spacing: { after: 0 },
+        children: inline(c.tokens, head ? { bold: true } : {}) })],
+      ...(head ? { shading: { type: ShadingType.CLEAR, color: "auto", fill: "E8E8E8" } } : {}),
+      margins: { top: 60, bottom: 60, left: 100, right: 100 },
+    });
+    return new Table({
+      width: { size: 100, type: WidthType.PERCENTAGE },
+      columnWidths: Array(cols).fill(Math.floor(9000 / cols)),
+      rows: [
+        new TableRow({ tableHeader: true, children: t.header.map((c, i) => cell(c, i, true)) }),
+        ...t.rows.map((r) => new TableRow({ children: r.map((c, i) => cell(c, i, false)) })),
+      ],
+    });
+  }
+
+  const levels = (ordered) => Array.from({ length: 9 }, (_, l) => ({
+    level: l,
+    format: ordered ? [LevelFormat.DECIMAL, LevelFormat.LOWER_LETTER, LevelFormat.LOWER_ROMAN][l % 3] : LevelFormat.BULLET,
+    text: ordered ? `%${l + 1}.` : ["•", "◦", "▪"][l % 3],
+    alignment: AlignmentType.LEFT,
+    style: { paragraph: { indent: { left: 720 * (l + 1), hanging: 360 } } },
+  }));
+
+  const doc = new Document({
+    title, creator: "LucID",
+    styles: {
+      default: {
+        document: { run: { font: "Calibri", size: 22 }, paragraph: { spacing: { after: 140, line: 276 } } },
+        heading1: { paragraph: { spacing: { before: 360, after: 120 } } },
+        heading2: { paragraph: { spacing: { before: 300, after: 100 } } },
+        heading3: { paragraph: { spacing: { before: 240, after: 80 } } },
+      },
+    },
+    numbering: { config: [
+      { reference: "lucid-bullet", levels: levels(false) },
+      { reference: "lucid-ordered", levels: levels(true) },
+    ] },
+    sections: [{ children: blocks(marked.lexer(md)) }],
+  });
+  return Packer.toBlob(doc);
+}
+
+async function downloadNoteDocx(note) {
+  if (!note) return;
+  let blob;
+  try {
+    const docx = await loadDocxLib();
+    blob = await markdownToDocxBlob(note.content || "", noteFileName(note), docx);
+  } catch (e) {
+    showNoticeModal("Word file not made", `The Word file could not be made: ${e.message || e}.`);
+    return;
+  }
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = `${noteFileName(note)}.docx`;
   document.body.appendChild(a);
   a.click();
   document.body.removeChild(a);
@@ -6303,7 +6669,12 @@ function initEditorFormatting() {
       },
     ];
 
-    showTreeContextMenu(e.clientX, e.clientY, items);
+    // On a touch screen: two columns, and a cue where those still run past
+    // the room (showTreeContextMenu). A right-click on a desktop is unchanged.
+    showTreeContextMenu(e.clientX, e.clientY, items, {
+      twoColumns: true,
+      moreCue: true,
+    });
   });
 }
 
@@ -6349,6 +6720,14 @@ function initVisibleArea() {
   vv.addEventListener("scroll", apply);
   touch.addEventListener("change", apply);
   document.addEventListener("focusin", () => requestAnimationFrame(keepFieldInView));
+  // An open menu that shows there is more (fitMoreCue) is measured again for
+  // its new room once the keyboard has come or gone. After apply, so the sheet
+  // already has the new room when it is measured.
+  vv.addEventListener("resize", () => {
+    const menu = document.getElementById("tree-context-menu");
+    if (menu && menu.dataset.moreCue && !menu.classList.contains("hidden"))
+      requestAnimationFrame(() => fitMoreCue(menu));
+  });
   apply();
 }
 
@@ -7777,8 +8156,8 @@ document.addEventListener("DOMContentLoaded", async () => {
   }
 
   // Interactive Tag Add Button
-  // Download: the active note as Markdown (.md) or as a PDF, from a menu under
-  // the button (downloadMenuItems).
+  // Download: the active note as Markdown (.md), a PDF or a Word file (.docx),
+  // from a menu under the button (downloadMenuItems).
   const btnDownload = document.getElementById("btn-download");
   if (btnDownload) {
     btnDownload.addEventListener("click", (e) => {

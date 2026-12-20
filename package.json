@@ -39,6 +39,7 @@
     "@fontsource/source-serif-4": "^5.3.2",
     "@highlightjs/cdn-assets": "^11.11.1",
     "@joplin/turndown-plugin-gfm": "^1.0.68",
+    "docx": "^9.18.0",
     "dompurify": "^3.4.13",
     "marked": "^18.0.9",
     "turndown": "^7.2.4"

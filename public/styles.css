@@ -4492,6 +4492,108 @@ select:focus-visible,
   padding-left: var(--space-xl);
 }
 
+/* ─── THE EDITOR'S MENU ON A TOUCH SCREEN ────────────
+   Its 17 entries sit in two columns, in the same groups and order, so a phone
+   shows them all and a tablet's floating menu needs half the height. Only
+   app.js sets .two-columns (showTreeContextMenu), only for this menu. Where two
+   columns still run past the room (a small phone, the keyboard up), the menu
+   says there is more and takes a finger there (app.js, fitMoreCue): along its
+   bottom edge a .menu-more-cue button, chevron down, scrolls a page down; once
+   scrolled, one along its top edge, chevron up, scrolls a page back. Each spans
+   the menu's padding on its edge (--menu-pad-top, --menu-pad-bottom, set by
+   app.js), so in a sheet the chevron sits clear of the home indicator. A
+   desktop keeps its one column and its scrollbar.
+   The columns are a wrapping row, not a grid: the menu stays display: flex, so
+   it never waits on its display transition (ENTRANCES AND EXITS) to change
+   layout when one menu turns into another, and shows in two columns from its
+   first frame. Entries in one row share its height, as in a grid. */
+@media (pointer: coarse) {
+  .context-menu.two-columns {
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-content: flex-start;
+    column-gap: var(--space-2xs);
+  }
+  .context-menu.two-columns:not(.as-sheet) {
+    width: min(24rem, calc(100vw - 1rem));
+  }
+  .context-menu.two-columns > .context-menu-item {
+    width: calc((100% - var(--space-2xs)) / 2);
+  }
+  .context-menu.two-columns > .context-menu-divider,
+  .context-menu.two-columns > .context-menu-title,
+  .context-menu.two-columns > .fills-row {
+    width: 100%;
+  }
+  /* The chevron buttons reach the menu's side edges, through its padding
+     (--menu-pad-x, set by app.js), so a tap at either side lands on them. */
+  .context-menu > .menu-more-cue {
+    width: calc(100% + 2 * var(--menu-pad-x));
+    margin-left: calc(-1 * var(--menu-pad-x));
+    margin-right: calc(-1 * var(--menu-pad-x));
+  }
+  /* A floating menu (a tablet) keeps to the visible area, as every overlay
+     does (THE VISIBLE AREA): on an iPad the page runs on under the keyboard. */
+  #tree-context-menu:not(.as-sheet) {
+    max-height: calc(var(--vv-height, 100dvh) - 2rem);
+  }
+  /* The two buttons: the menu's width, a tap target tall plus the padding on
+     their edge, pinned to that edge while the list scrolls under them. Each
+     takes no room in the list (the negative margin), lies over what is under
+     it, and fades the entries passing under it out into the menu's surface
+     towards its edge, behind its chevron. Disabled (nothing more its way),
+     it fades out and lets taps through. */
+  .menu-more-cue {
+    position: sticky;
+    flex-shrink: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    margin: 0;
+    border: none;
+    border-radius: 0;
+    color: var(--text-secondary);
+    cursor: pointer;
+    transition:
+      opacity var(--motion-fast) var(--ease-standard),
+      color var(--motion-fast) var(--ease-standard);
+  }
+  .menu-more-cue.down {
+    bottom: calc(-1 * var(--menu-pad-bottom));
+    height: calc(var(--tap-target) + var(--menu-pad-bottom));
+    margin-top: calc(-1 * (var(--tap-target) + var(--menu-pad-bottom)));
+    padding: 0 0 var(--menu-pad-bottom);
+    background: linear-gradient(
+      to bottom,
+      transparent,
+      var(--bg-elevated) 1.5rem
+    );
+  }
+  .menu-more-cue.up {
+    top: calc(-1 * var(--menu-pad-top));
+    height: calc(var(--tap-target) + var(--menu-pad-top));
+    margin-bottom: calc(-1 * (var(--tap-target) + var(--menu-pad-top)));
+    padding: var(--menu-pad-top) 0 0;
+    background: linear-gradient(to top, transparent, var(--bg-elevated) 1.5rem);
+  }
+  .menu-more-cue .icon-svg {
+    width: 1.25rem;
+    height: 1.25rem;
+    color: inherit;
+  }
+  .menu-more-cue.up .icon-svg {
+    transform: rotate(180deg);
+  }
+  /* The press look every control gives a finger (PRESS, ON A TOUCH SCREEN). */
+  .menu-more-cue:active {
+    color: var(--accent-text);
+  }
+  .menu-more-cue:disabled {
+    opacity: 0;
+    pointer-events: none;
+  }
+}
+
 /* ─── THE VISIBLE AREA (touch screens) ───────────────
    What a phone leaves visible: the screen down to the top of an on-screen
    keyboard and its suggestion bar. app.js (initVisibleArea) sets --vv-top,

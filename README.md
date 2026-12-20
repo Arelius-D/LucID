@@ -142,6 +142,7 @@ LucID combines zero-trust client cryptography with transport-layer security:
 - **Full-text decrypted search.** Typing searches note titles, tags, and decrypted note contents simultaneously, with a flat-list dedicated search view.
 - **Print & PDF export.** Integrated print button renders note preview into a clean, un-styled printable layout for native browser Save-as-PDF without app chrome. Download offers the PDF too, by the same route, named after the note like its Markdown file.
 - **Markdown & batch ZIP export.** Single-note download as Markdown (`.md`) or PDF, and zero-dependency folder batch `.zip` export.
+- **Word export.** Download offers the note as a real Word file (`.docx`), named after the note like its Markdown and PDF. Headings, lists, checklists, tables, quotes, code and links arrive as Word's own, so the file edits like any Word document. It is made in your browser, like the other downloads, and the converter is fetched from your own host the first time it is needed.
 - **Focus mode.** True fullscreen view hiding OS/browser chrome and side panels for distraction-free writing, on a desktop. A touch screen does not offer it: its panes are drawers already, and an iPhone cannot take a page full screen.
 - **Trash can recovery.** Soft-deletion for notes and folders with read-only trashed preview, restore by drag-and-drop or from the note's menu, or manual empty trash.
 - **Tag library & picker.** Vault-level tag library with toggleable tag picker menu for single or multi-tag assignment without typos.
@@ -150,7 +151,7 @@ LucID combines zero-trust client cryptography with transport-layer security:
 - **E2EE posture & idle auto-lock.** Dynamic lock glyph reporting auto-lock posture (keyhole armed, shield off/60-min floor, X eviction warning) with configurable timeouts (off, 5, 15, or 30 minutes).
 - **Automated dynamic DNS stack.** Integrates [DDNS Updater](https://github.com/qdm12/ddns-updater) for free domain IP syncing, with zero-touch [Caddy](https://github.com/caddyserver/caddy) Let's Encrypt TLS.
 - **Native Markdown.** Full support for code blocks with syntax highlighting, task lists, tables, and blockquotes.
-- **Formatting menu and shortcuts.** Right-click in the editor for 17 clipboard and formatting actions, from bold to tables and checklists; on a touch screen the same menu sits behind the T button. `Ctrl`/`⌘` + `B`, `I`, `U` and `K` make bold, italic, underline and a link.
+- **Formatting menu and shortcuts.** Right-click in the editor for 17 clipboard and formatting actions, from bold to tables and checklists; on a touch screen the same menu sits behind the T button, in two columns. `Ctrl`/`⌘` + `B`, `I`, `U` and `K` make bold, italic, underline and a link.
 - **Dual split views.** Toggle between side-by-side and top-bottom editor layouts.
 - **Synchronized scrolling.** In a split view the editor and the preview scroll together, and the preview follows the line you are typing on.
 - **Note text size.** Four sizes for the editor and the preview, from Compact to Extra Large, remembered by the browser.
@@ -310,7 +311,7 @@ One line per API request on stdout (`docker logs lucid-app`): timestamp, method,
 
 ## Dependencies
 
-LucID deliberately runs on a very small dependency surface: two runtime packages on the server, and 24 vendored browser packages (6 runtime libraries and 18 font packages). Everything else is written in-house.
+LucID deliberately runs on a very small dependency surface: two runtime packages on the server, and 25 vendored browser packages (7 runtime libraries and 18 font packages). Everything else is written in-house.
 
 **Policy: always prefer the latest version.** An out-of-date dependency is treated as a standing vulnerability. When a new version ships it is usually because a bug, an issue, or a security flaw was fixed, and staying behind means knowingly serving that flaw to users. Major versions are therefore not held back. If a major upgrade breaks the build, that breakage is caught by CI and fixed. A broken build is a problem for the maintainer. An outdated dependency is a problem for every user.
 
@@ -330,6 +331,7 @@ LucID deliberately runs on a very small dependency surface: two runtime packages
 | `turndown` | HTML-to-Markdown conversion for HTML imports |
 | `@joplin/turndown-plugin-gfm` | Table, strikethrough and task-list rules for turndown |
 | `@firecrawl/anydoc-wasm` | Word (`.doc`, `.docx`), PowerPoint (`.pptx`), PDF and CSV to Markdown, in WebAssembly; loaded only when such a file is imported |
+| `docx` | Writes the Word file (`.docx`) for Word export; loaded only on the first Word download |
 | `@highlightjs/cdn-assets` | Syntax highlighting for code blocks and its themes |
 | `@fontsource/*` (18 packages) | The interface, reading and code fonts you choose from, served from your origin |
 
@@ -608,7 +610,7 @@ Nothing needs configuring. The bundled Caddy passes the stream through as it is.
 - [x] **Live sync between tabs and devices.** Changes stream to every open tab as they are saved, saves send only what changed, and a note changed in two places merges line by line (`v2.22.0`).
 - [x] **Off-site backup and restore.** Every state of the vault copied to an S3-compatible bucket you own (Cloudflare R2, AWS S3, Backblaze B2 and others), connected and restored in the app, and a new host restored from it on its lock screen or with `install.sh --restore` (`v2.23.0`).
 - [x] **Encrypted vault export and import (`.lucid`).** The whole encrypted vault as one file, to keep anywhere (a USB stick, Nextcloud, Dropbox, a NAS), and restored from that file in the browser, in the server panel or on a new server's first screen (`v3.1.0`).
-- [ ] **Word Document Export (`.doc` / `.docx`).** In-browser Markdown-to-Word conversion using `marked.js` HTML output wrapped in Microsoft Office MIME headers for direct `.doc` download, preserving LucID's zero-trust E2EE boundary.
+- [x] **Word Document Export (`.docx`).** A real Word file written in the browser by `docx` from the note's Markdown, with headings, lists, checklists, tables, quotes, code and links as Word's own, preserving LucID's zero-trust E2EE boundary (`v3.8.0`).
 - [x] **In-Browser Document & Migration Import Engine (`.doc`, `.docx`, `.pptx`, `.pdf`, `.html`, `.xml`, `.csv`, `.json`).** 100% client-side conversion into Markdown before client-side encryption: Word, PowerPoint, PDF and CSV by anydoc, HTML by turndown, XML and JSON in-house (`v2.15.0`, rebuilt in `v2.21.0`).
 - [ ] **Zero-Trust Ephemeral Note Sharing.** Encrypt individual notes in-browser using temporary fragment keys (`#key`) for secure public sharing without giving the server decryption access.
 
@@ -641,13 +643,14 @@ LucID is built on excellent open-source work:
 - [turndown](https://github.com/mixmark-io/turndown) by [@mixmark-io](https://github.com/mixmark-io) for HTML-to-Markdown conversion.
 - [turndown-plugin-gfm](https://github.com/laurent22/joplin-turndown-plugin-gfm) by [@laurent22](https://github.com/laurent22) (Joplin) for tables, strikethrough and task lists in HTML conversion.
 - [anydoc](https://github.com/firecrawl/anydoc) by [Firecrawl](https://github.com/firecrawl) for in-browser Word, PowerPoint, PDF and CSV conversion.
+- [docx](https://github.com/dolanmiu/docx) by [@dolanmiu](https://github.com/dolanmiu) for writing Word files in the browser.
 - [highlight.js](https://github.com/highlightjs/highlight.js) for syntax highlighting.
 - [Blade Iconsax](https://github.com/saade/blade-iconsax) by [@saade](https://github.com/saade) for the Iconsax Linear vector UI icons.
 - [Fontsource](https://fontsource.org/) for the self-hostable packages of every font LucID offers, and the designers of those typefaces.
 - [Caddy](https://github.com/caddyserver/caddy) for zero-touch Let's Encrypt TLS provisioning.
 - [DDNS Updater](https://github.com/qdm12/ddns-updater) by [@qmcgaw](https://github.com/qmcgaw) for automated multi-provider dynamic DNS syncing.
 
-DOMPurify, marked, turndown and its GFM plugin, anydoc, and highlight.js are vendored into `public/vendor/` and served from your own host rather than a CDN.
+DOMPurify, marked, turndown and its GFM plugin, anydoc, docx, and highlight.js are vendored into `public/vendor/` and served from your own host rather than a CDN.
 
 ---
 
