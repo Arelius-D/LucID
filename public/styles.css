@@ -1275,23 +1275,28 @@ textarea {
   margin-right: calc(-1 * var(--space-xs));
 }
 
-/* UN-CRAMPED VIEW MODE TABS (NO SUFFOCATING BORDERS) */
+/* VIEW MODE TABS. One component family with the notes pane's toolbar pill:
+   raised as the Trash and Import buttons are at rest, the chosen tab pressed in
+   (depth means "in use", across the app), no outline (the raised edge is the
+   box's edge).
+   NESTED CORNERS: a tab sits --space-2xs inside its box on all four sides, and
+   its corner radius is the box's less that inset, so the two corners share one
+   centre (inner radius = outer radius - (border + padding)). Written as that
+   subtraction, so it holds if either token changes. The pill does the same. */
 .view-tabs {
   display: flex;
   background: var(--bg-surface);
-  border: var(--hairline) solid var(--border);
+  border: none;
   border-radius: var(--radius-lg);
-  /* Matches the explorer pill container's inset: an active tab sits the same
-     distance inside its container as an active pill does, which is what makes the
-     two toolbars read as the same component family. */
-  padding: var(--space-2xs) var(--space-xs);
+  box-shadow: var(--raised);
+  padding: var(--space-2xs);
   gap: var(--space-3xs);
 }
 .view-tab {
   font-size: var(--text-sm);
   font-weight: 500;
   padding: var(--space-2xs) var(--space-lg);
-  border-radius: var(--radius-md);
+  border-radius: calc(var(--radius-lg) - var(--space-2xs));
   border: var(--hairline) solid transparent;
   background: transparent;
   color: var(--text-muted);
@@ -1312,10 +1317,10 @@ textarea {
   }
 }
 .view-tab.active {
-  background: var(--bg-elevated);
+  background: var(--bg-surface);
   color: var(--accent-text);
   border-color: transparent;
-  box-shadow: var(--shadow-md);
+  box-shadow: var(--pressed);
   font-weight: 600;
 }
 
@@ -1455,10 +1460,15 @@ textarea {
   opacity: 0;
   visibility: hidden;
   transform: scale(0.98);
+  /* Hidden only once it has faded out (visibility waits out the fade), but
+     shown the moment it opens (no wait, below): openSearch puts the cursor in
+     it in the same click, and a field still hidden cannot take it. Waiting on
+     the opening as well left the cursor on the search button, so typing went
+     nowhere until the field was clicked again. */
   transition:
     opacity var(--motion-base) var(--ease-standard),
     transform var(--motion-base) var(--ease-standard),
-    visibility var(--motion-base) var(--ease-standard);
+    visibility 0s var(--motion-base);
 }
 .explorer-search .search-lead {
   flex-shrink: 0;
@@ -1512,6 +1522,7 @@ textarea {
   opacity: 1;
   visibility: visible;
   transform: scale(1);
+  transition-delay: 0s;
 }
 
 /* EXPLORER STREAMLINED TOOLBAR ROW (ANCHORED SIDE-BY-SIDE WITH FIXED GAP) */
@@ -1524,12 +1535,17 @@ textarea {
   gap: var(--space-sm);
   flex-wrap: nowrap;
   width: 100%;
-  overflow: hidden;
-  /* Never squeezed. Its overflow lets a flex column shrink it to nothing, and
-     it did: whenever the tree outgrew the sidebar body (a short window, or the
-     trash open beside a long tree) the body gave the row 8px of its 44,
-     clipping the centred pill top and bottom where no scroll could reach it.
-     Kept whole, the body scrolls instead. */
+  /* Not clipped: the pill's raised edge (--raised) reaches past the pill,
+     and the pill fills the row, so a clip here cut that edge off along the
+     pill's sides. The sidebar body's padding holds it, and the sidebar
+     itself clips as it slides shut. Measured: nothing in the row reaches past
+     it, at the default pane or the 15rem floor. */
+  overflow: visible;
+  /* Never squeezed. When the row clipped its overflow, a flex column could
+     shrink it to nothing, and did: whenever the tree outgrew the sidebar body
+     (a short window, or the trash open beside a long tree) the body gave the
+     row 8px of its 44, clipping the centred pill top and bottom where no
+     scroll could reach it. Kept whole, the body scrolls instead. */
   flex-shrink: 0;
 }
 
@@ -1537,7 +1553,12 @@ textarea {
    Fixed to the left edge of the sidebar body; the row it sits in supplies the
    right inset, so the gap to the panel edge is the same on both sides at every
    width. Icons only — six labelled buttons cannot fit in any sidebar width the
-   panel allows, and trying was what made the cluster clip. */
+   panel allows, and trying was what made the cluster clip.
+   Raised, as the Trash and Import buttons are at rest, its chosen view pressed
+   in: depth means "in use", across the app. No outline: the raised edge is the
+   pill's edge. Its buttons sit --space-2xs inside it on all four sides, and
+   their corners are its corners less that inset (NESTED CORNERS, at the view
+   tabs). */
 .explorer-toolbar-pill {
   display: flex;
   align-items: center;
@@ -1547,8 +1568,9 @@ textarea {
   min-width: 0;
   height: 2.25rem;
   background: var(--bg-surface);
-  border: var(--hairline) solid var(--border);
+  border: none;
   border-radius: var(--radius-lg);
+  box-shadow: var(--raised);
   padding: var(--space-2xs);
   gap: var(--space-3xs);
 }
@@ -1565,7 +1587,7 @@ textarea {
   height: 100%;
   width: 1.875rem;
   padding: 0;
-  border-radius: var(--radius-md);
+  border-radius: calc(var(--radius-lg) - var(--space-2xs));
   border: var(--hairline) solid transparent;
   background: transparent;
   color: var(--text-muted);
@@ -1577,7 +1599,8 @@ textarea {
   transition:
     color var(--motion-base) var(--ease-standard),
     background var(--motion-base) var(--ease-standard),
-    border-color var(--motion-base) var(--ease-standard);
+    border-color var(--motion-base) var(--ease-standard),
+    box-shadow var(--motion-base) var(--ease-standard);
 }
 @media (hover: hover) {
   .explorer-pill-btn:hover {
@@ -1590,10 +1613,10 @@ textarea {
   }
 }
 .explorer-pill-btn.active {
-  background: var(--bg-elevated);
+  background: var(--bg-surface);
   color: var(--accent-text);
   border-color: transparent;
-  box-shadow: var(--shadow-sm);
+  box-shadow: var(--pressed);
   font-weight: 600;
 }
 
@@ -1603,7 +1626,7 @@ textarea {
   width: 1.875rem;
   padding: 0;
   margin: 0;
-  border-radius: var(--radius-md);
+  border-radius: calc(var(--radius-lg) - var(--space-2xs));
   border: var(--hairline) solid transparent;
   background: transparent;
   color: var(--text-secondary);
@@ -3966,17 +3989,16 @@ select:focus-visible,
     min-width: var(--tap-target);
     min-height: var(--tap-target);
   }
-  .view-tabs {
-    padding: var(--space-3xs) var(--space-2xs);
-  }
+  /* The box keeps its desktop inset on all four sides (NESTED CORNERS): the
+     tabs grow to --tap-target, the box around them. */
   .view-tab {
     min-width: var(--tap-target);
     min-height: var(--tap-target);
     justify-content: center;
   }
-  /* The pill's own padding and hairline around buttons of --tap-target. */
+  /* The pill's own padding around buttons of --tap-target. */
   .explorer-toolbar-pill {
-    height: calc(var(--tap-target) + 2 * var(--space-2xs) + 2 * var(--hairline));
+    height: calc(var(--tap-target) + 2 * var(--space-2xs));
   }
   .explorer-search .search-input {
     align-self: stretch;
