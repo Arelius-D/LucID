@@ -18,6 +18,7 @@ The format is based on Keep a Changelog, and this project adheres to Semantic Ve
 
 ### Fixed
 
+- **Dependencies updated**: @joplin/turndown-plugin-gfm 1.0.71 → 1.0.72, dompurify 3.5.1 → 3.5.2.
 - **Search takes your typing at once**: a click on the search button opened the field but left the cursor on the button, so what you typed went nowhere until you clicked into the field.
 - **The top bar's Download button says what it offers**: it was still named "Download note as Markdown" for screen readers and in its tooltip, though it opens the menu with Markdown, PDF and now Word.
 - **The editor's menu no longer hides entries on a touch screen**: its 17 entries ran past the bottom of a phone's screen with nothing to show it (7 hidden on a small phone, 8 with the keyboard up). They now sit in two columns, at half the height. Where that still doesn't fit, the next entries fade out under a chevron along the menu's bottom edge, and a tap on it scrolls down a page; once you have scrolled, the same chevron along the top edge, pointing up, takes you back. Each is a button the menu's width and a fingertip tall that covers the entries behind it, so a tap on it can never run one of them, and it shows only while there is more its way. On a tablet it also keeps clear of the on-screen keyboard, as dialogs and sheets do. A tablet's floating menus now close when the screen turns, instead of staying where their button was and running off the screen's edge; a tap opens them again beside it. A desktop is unchanged.
