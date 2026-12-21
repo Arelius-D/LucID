@@ -151,7 +151,11 @@ const state = {
   viewMode: DEFAULT_VIEW_MODE, // see DEFAULT_VIEW_MODE — single source of truth (J-07)
   explorerMode: "folders", // a key of EXPLORER_MODES: 'folders' | 'tags' | 'pinned'
   decryptedTitleCache: new Map(),
-  storeLoaded: false, // false until GET /api/store succeeds — gates the lock screen mode (J-10)
+  storeLoaded: false, // false until the server has answered GET /api/kdf — gates the lock screen mode (J-10)
+  // A vault is set up on the server (GET /api/kdf). Its check value (authVerifier)
+  // and its records come only with the passphrase (server.js, WHO MAY ASK), so
+  // before unlock this is what says "a vault exists".
+  vaultSetUp: false,
   // True only while folders/notes/tags in memory are PLAINTEXT. Set false the
   // moment ciphertext lands in state (load, unlock re-read, lock) and true
   // only after decryption completes. saveStore refuses otherwise: encrypting
@@ -1142,13 +1146,70 @@ async function encryptVaultFromState(key) {
 }
 
 // ─── PERSISTENCE ───────────────────────────────────
+// The passphrase token on a request, once this tab holds one (or one is passed:
+// an unlock trying the token of what was typed). A set-up vault answers nothing
+// without it (server.js, WHO MAY ASK).
+function authHeaders(token = state.writeToken, extra = {}) {
+  return token ? { ...extra, Authorization: "Bearer " + token } : { ...extra };
+}
+
+// A refusal of the passphrase token, with the server's own words: LOCKED_OUT (429,
+// too many wrong passphrases from this address, retryAfter seconds) or
+// WRONG_PASSPHRASE (401, retryAfter set when this failure started a wait).
+class TokenRefused extends Error {
+  constructor(res, data) {
+    super(res.status === 429 ? "LOCKED_OUT" : "WRONG_PASSPHRASE");
+    const header = Number(res.headers.get("Retry-After"));
+    this.retryAfter = Number((data && data.retryAfter) || header) || 0;
+  }
+}
+
+// "4 minutes", "3 hours", "12 days": how long a wait is, in the largest whole unit.
+function waitWords(seconds) {
+  const units = [
+    [365 * 86400, "year"],
+    [30 * 86400, "month"],
+    [86400, "day"],
+    [3600, "hour"],
+    [60, "minute"],
+    [1, "second"],
+  ];
+  for (const [size, name] of units) {
+    if (seconds >= size) {
+      const n = Math.ceil(seconds / size - 0.05);
+      return `${n} ${name}${n === 1 ? "" : "s"}`;
+    }
+  }
+  return "1 second";
+}
+
+// What the server says before any passphrase: whether a vault is set up here, and
+// its key settings, to derive the key and the token from what is typed. Throws on
+// any failure so each caller decides what unreachable means.
+async function loadVaultStatus() {
+  const res = await fetch(apiPath("api/kdf"), { cache: "no-store" });
+  if (!res.ok) throw new Error("HTTP " + res.status);
+  const data = await res.json();
+  state.vaultSetUp = !!data.setUp;
+  state.kdf = data.kdf || null;
+  state.storeLoaded = true;
+  return data;
+}
+
 // GET the vault and hold it as-is (still encrypted) in state.rawStore until a
 // key exists. Throws on any failure so each caller decides what unreachable
-// means. Shared by the page-load fetch and by every unlock: what a returning
-// user decrypts must be what the server holds NOW, never a page-load snapshot.
-async function loadRawStore() {
+// means, and TokenRefused when the server refuses the token. Shared by the first
+// run (the starter vault, which needs no token) and by every unlock: what a
+// returning user decrypts must be what the server holds NOW, never a snapshot.
+async function loadRawStore(token = state.writeToken) {
   // no-store: the answer must come from the server, never from the HTTP cache.
-  const res = await fetch(apiPath("api/store"), { cache: "no-store" });
+  const res = await fetch(apiPath("api/store"), {
+    cache: "no-store",
+    headers: authHeaders(token),
+  });
+  if (res.status === 401 || res.status === 429) {
+    throw new TokenRefused(res, await res.json().catch(() => null));
+  }
   if (!res.ok) throw new Error("HTTP " + res.status);
   const data = await res.json();
   // The state this read returned; the next save says it was built on it. A server
@@ -1160,6 +1221,7 @@ async function loadRawStore() {
   if (data.folders && data.folders.length) state.folders = data.folders;
   if (data.notes && data.notes.length) state.notes = data.notes;
   state.authVerifier = data.authVerifier || null;
+  state.vaultSetUp = !!data.authVerifier;
   state.storeLoaded = true;
   // A vault with no verifier is the plaintext seed; anything else is
   // ciphertext until decryptVaultIntoState says otherwise.
@@ -1167,30 +1229,41 @@ async function loadRawStore() {
   return data;
 }
 
-async function fetchStore() {
-  try {
-    await loadRawStore();
-
-    // Restore saved tree open/collapse state. Ids from OTHER vaults are pruned: this
-    // browser may have opened several vaults, and a saved list full of dead ids used
-    // to leave a brand-new vault entirely collapsed, because the default-open rule
-    // only fired when no saved state existed at all. If nothing in the saved list
-    // belongs to this vault, treat it as a first run and open everything.
-    const openAll = () =>
-      state.folders.forEach((f) => state.openFolderIds.add(f.id));
-    const savedOpenFolders = localStorage.getItem("lucid-open-folders");
-    if (savedOpenFolders !== null) {
-      try {
-        const mine = new Set(state.folders.map((f) => f.id));
-        const kept = JSON.parse(savedOpenFolders).filter((id) => mine.has(id));
-        if (kept.length) state.openFolderIds = new Set(kept);
-        else openAll();
-      } catch (e) {
-        openAll();
-      }
-    } else {
+// Restore saved tree open/collapse state, once the vault's folders are in state
+// (the starter vault on a first run, the vault itself at unlock). Ids from OTHER
+// vaults are pruned: this browser may have opened several vaults, and a saved list
+// full of dead ids used to leave a brand-new vault entirely collapsed, because the
+// default-open rule only fired when no saved state existed at all. If nothing in
+// the saved list belongs to this vault, treat it as a first run and open everything.
+function restoreOpenFolders() {
+  const openAll = () =>
+    state.folders.forEach((f) => state.openFolderIds.add(f.id));
+  const savedOpenFolders = localStorage.getItem("lucid-open-folders");
+  if (savedOpenFolders !== null) {
+    try {
+      const mine = new Set(state.folders.map((f) => f.id));
+      const kept = JSON.parse(savedOpenFolders).filter((id) => mine.has(id));
+      if (kept.length) state.openFolderIds = new Set(kept);
+      else openAll();
+    } catch (e) {
       openAll();
     }
+  } else {
+    openAll();
+  }
+}
+
+// What the lock card needs at page load: whether a vault is set up, and its key
+// settings. A set-up vault itself comes only at unlock, with the passphrase
+// (server.js, WHO MAY ASK); a first run reads the starter vault it begins from.
+async function fetchStore() {
+  try {
+    await loadVaultStatus();
+    if (!state.vaultSetUp) {
+      await loadRawStore();
+      restoreOpenFolders();
+    }
+
     // S-13: which tags are open is a list of tag names, which are content, so it is
     // kept in memory only. Both copies older versions stored are removed: the one in
     // localStorage, and the one in sessionStorage, which the browser writes to disk
@@ -1254,7 +1327,7 @@ function refreshLockGate() {
 
   // Existing vault: one field, and correctness cannot be known until it is
   // tried. The only honest gate is "something was typed".
-  if (state.authVerifier) {
+  if (state.vaultSetUp) {
     if (lockInput)
       lockInput.classList.remove("is-matched", "is-mismatch", "is-refused");
     if (lockBtn) {
@@ -1337,7 +1410,7 @@ function updateLockScreenUI() {
   // server that does not answer, ends it.
   const lockCard = document.querySelector(".lock-card");
   const restoreToggle = document.getElementById("lock-restore-toggle");
-  const firstRun = state.storeLoaded && !state.authVerifier;
+  const firstRun = state.storeLoaded && !state.vaultSetUp;
   if (!firstRun) lockRestoring = false;
   if (lockCard) lockCard.classList.toggle("is-restoring", lockRestoring);
   if (restoreToggle) {
@@ -1364,7 +1437,7 @@ function updateLockScreenUI() {
 
   if (lockInputs) lockInputs.classList.remove("hidden");
 
-  if (!state.authVerifier) {
+  if (!state.vaultSetUp) {
     if (lockCard) lockCard.classList.add("is-onboarding");
     // First run: the footer's warning belongs here, where the irreversible
     // choice is actually made.
@@ -2274,6 +2347,16 @@ async function saveStoreNow() {
     showSave("Sync skipped: vault not ready", "error");
     return false;
   }
+  if (state.encryptionKey && !state.writeToken) {
+    // The server refused this tab's token (below, 401): nothing is sent until a
+    // lock and unlock, so no retry counts as a wrong passphrase.
+    showSave(
+      "Sync refused: the vault on the server takes another passphrase now. Lock and unlock; your changes stay here",
+      "error",
+    );
+    noteUnsaved();
+    return false;
+  }
   if (!state.encryptionKey || !state.kdf || !state.writeToken) {
     console.warn("saveStore aborted: vault is locked.");
     showSave("Locked before changes could sync", "error"); // never silent (J-02)
@@ -2317,13 +2400,31 @@ async function saveStoreNow() {
         body: JSON.stringify(changeList || full),
       });
       if (res.status === 401) {
-        // The vault on the server has a different write token recorded. Retrying
-        // cannot change that, so it gets its own message instead of "sync error".
+        // The vault on the server has a different write token recorded: it was
+        // replaced or set up again elsewhere. Retrying cannot change that, and
+        // every retry would count as a wrong passphrase against this address
+        // (server.js, WHO MAY ASK), so this tab stops sending the token: nothing
+        // more is tried until a lock and unlock.
         console.error("saveStore refused: write token does not match the vault");
+        state.writeToken = null;
+        stopLiveSync();
         showSave(
-          "Sync refused: the server holds a different write key for this vault",
+          "Sync refused: the vault on the server takes another passphrase now. Lock and unlock; your changes stay here",
           "error",
         );
+        noteUnsaved();
+        return false;
+      }
+      if (res.status === 429) {
+        // This address is waiting out wrong passphrases (server.js, WHO MAY ASK):
+        // someone else's from the same network, or the owner's own. Nothing is
+        // checked until the wait is over, so the save waits for the next one.
+        const wait = Number(res.headers.get("Retry-After")) || 0;
+        showSave(
+          `Sync refused: too many wrong passphrases from this network${wait ? `, wait ${waitWords(wait)}` : ""}. Your changes stay here`,
+          "error",
+        );
+        noteUnsaved();
         return false;
       }
       if (res.status === 428) {
@@ -2769,7 +2870,7 @@ function mergeMessage(conflicts) {
 async function mergeServerChanges() {
   const key = state.encryptionKey;
   if (!key || !state.syncBase) throw new Error("nothing to merge against");
-  const res = await fetch(apiPath("api/store"), { cache: "no-store" });
+  const res = await fetch(apiPath("api/store"), { cache: "no-store", headers: authHeaders() });
   if (!res.ok) throw new Error("HTTP " + res.status);
   const etag = res.headers.get("ETag") || null;
   const data = await res.json();
@@ -2822,63 +2923,148 @@ function liveDownShown() {
   return liveState === "retrying" && Date.now() - liveDownSince >= LIVE_DOWN_SHOWN_MS;
 }
 
+// The stream, read with fetch so it can carry the passphrase token (server.js, WHO
+// MAY ASK): EventSource cannot send one. The server speaks Server-Sent Events as
+// before: events of "event:" and "data:" lines, each ended by an empty line.
+// onOpen once the server has accepted the stream, onEvent(type, data) for each
+// event, and onError(status) once when it is refused (status: 401, 429, ...) or
+// fails or ends (status 0). close() ends it without onError.
+function openEventStream(url, headers, { onOpen, onEvent, onError }) {
+  const ctrl = new AbortController();
+  let closed = false;
+  const fail = (status, res) => {
+    if (closed) return;
+    closed = true;
+    onError(status, res);
+  };
+  (async () => {
+    let res;
+    try {
+      res = await fetch(url, {
+        headers: { ...headers, Accept: "text/event-stream" },
+        cache: "no-store",
+        signal: ctrl.signal,
+      });
+    } catch (err) {
+      return fail(0);
+    }
+    if (!res.ok || !res.body) return fail(res.status, res);
+    if (closed) return;
+    onOpen();
+    const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
+    let buffer = "";
+    let type = "message";
+    let data = [];
+    try {
+      for (;;) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        buffer += value;
+        let nl;
+        while ((nl = buffer.indexOf("\n")) >= 0) {
+          const line = buffer.slice(0, nl).replace(/\r$/, "");
+          buffer = buffer.slice(nl + 1);
+          if (line === "") {
+            if (data.length && !closed) onEvent(type, data.join("\n"));
+            type = "message";
+            data = [];
+            continue;
+          }
+          if (line.startsWith(":")) continue; // the server's keepalive comment
+          const colon = line.indexOf(":");
+          const field = colon < 0 ? line : line.slice(0, colon);
+          let val = colon < 0 ? "" : line.slice(colon + 1);
+          if (val.startsWith(" ")) val = val.slice(1);
+          if (field === "event") type = val;
+          else if (field === "data") data.push(val);
+          // "id" and "retry" are EventSource's own bookkeeping: this tab names the
+          // state it holds on every connection (?since=), and reconnects on its own
+          // schedule (scheduleLiveReconnect).
+        }
+      }
+    } catch (err) {
+      // Ended by close(), or the connection broke.
+    }
+    fail(0);
+  })();
+  return {
+    close() {
+      closed = true;
+      ctrl.abort();
+    },
+  };
+}
+
 function startLiveSync() {
-  if (liveSource || !state.encryptionKey || typeof EventSource === "undefined") return;
+  if (liveSource || !state.encryptionKey || !state.writeToken) return;
   if (document.visibilityState === "hidden") return;
   clearTimeout(liveRetryTimer);
   liveRetryTimer = null;
   const since = bareEtag(state.etag);
-  const es = new EventSource(
+  // Reconnected from here rather than by the browser, so every new request names
+  // the state this tab holds now, not the one it held when it first connected.
+  const stream = openEventStream(
     apiPath("api/events") + (since ? "?since=" + encodeURIComponent(since) : ""),
+    authHeaders(),
+    {
+      onOpen: () => {
+        liveRetryDelay = 1000;
+        setLiveState("open");
+        // The server answers again: changes a failed save left here go now.
+        if (state.unsaved) requestSave();
+      },
+      onEvent: (type, data) => {
+        if (type === "change") {
+          let change;
+          try {
+            change = JSON.parse(data);
+          } catch (err) {
+            return;
+          }
+          syncExclusive(() => applyServerChange(change)).catch((err) => {
+            console.error("Applying a change from elsewhere failed:", err);
+            showSave("Sync error: a change made elsewhere could not be applied", "error");
+          });
+        } else if (type === "backup") {
+          // Off-site health: sent when the stream opens and whenever it changes.
+          try {
+            applyOffsiteStatus(JSON.parse(data));
+          } catch (err) {
+            // A malformed status changes nothing.
+          }
+        }
+      },
+      onError: (status, res) => {
+        if (liveSource === stream) liveSource = null;
+        if (status === 401) {
+          // This tab's passphrase no longer opens the vault on the server: it was
+          // replaced or set up again elsewhere. Retrying would only count wrong
+          // passphrases against this address (server.js, WHO MAY ASK).
+          vaultReplacedElsewhere();
+          return;
+        }
+        setLiveState("retrying");
+        // Too many wrong passphrases from this network: wait it out, as told.
+        const wait = status === 429 && res ? Number(res.headers.get("Retry-After")) || 0 : 0;
+        scheduleLiveReconnect(wait * 1000);
+      },
+    },
   );
-  liveSource = es;
+  liveSource = stream;
   // A reconnect stays "retrying" until it is through, so the badge does not
   // clear on an attempt that fails again.
   if (liveState !== "retrying") setLiveState("connecting");
-  es.addEventListener("open", () => {
-    liveRetryDelay = 1000;
-    setLiveState("open");
-    // The server answers again: changes a failed save left here go now.
-    if (state.unsaved) requestSave();
-  });
-  es.addEventListener("change", (e) => {
-    let change;
-    try {
-      change = JSON.parse(e.data);
-    } catch (err) {
-      return;
-    }
-    syncExclusive(() => applyServerChange(change)).catch((err) => {
-      console.error("Applying a change from elsewhere failed:", err);
-      showSave("Sync error: a change made elsewhere could not be applied", "error");
-    });
-  });
-  // Off-site health: sent when the stream opens and whenever it changes.
-  es.addEventListener("backup", (e) => {
-    try {
-      applyOffsiteStatus(JSON.parse(e.data));
-    } catch (err) {
-      // A malformed status changes nothing.
-    }
-  });
-  es.addEventListener("error", () => {
-    // Reconnected from here rather than by the browser, so the new request names
-    // the state this tab holds now, not the one it held when it first connected.
-    es.close();
-    if (liveSource === es) liveSource = null;
-    setLiveState("retrying");
-    scheduleLiveReconnect();
-  });
 }
 
-function scheduleLiveReconnect() {
+// `atLeast`: the server asked for a wait (Retry-After), which the next try keeps.
+function scheduleLiveReconnect(atLeast = 0) {
   if (liveRetryTimer || !state.encryptionKey) return;
   if (document.visibilityState === "hidden") return; // being shown reconnects
   if (navigator.onLine === false) return; // the online event reconnects
   liveRetryTimer = setTimeout(() => {
     liveRetryTimer = null;
     startLiveSync();
-  }, liveRetryDelay);
+  }, Math.max(liveRetryDelay, atLeast));
   liveRetryDelay = Math.min(liveRetryDelay * 2, LIVE_RETRY_MAX_MS);
 }
 
@@ -8278,12 +8464,12 @@ document.addEventListener("DOMContentLoaded", async () => {
       await fetchStore();
       updateLockScreenUI();
       // The server answered: the card it should have been arrives.
-      if (state.storeLoaded) lockMarkArrive(state.authVerifier ? "drop" : "rise");
+      if (state.storeLoaded) lockMarkArrive(state.vaultSetUp ? "drop" : "rise");
       return;
     }
     const pass = lockInput ? lockInput.value : "";
 
-    lockBtn.textContent = !state.authVerifier
+    lockBtn.textContent = !state.vaultSetUp
       ? "Creating Vault…"
       : "Verifying Passphrase…";
     lockBtn.disabled = true;
@@ -8291,24 +8477,65 @@ document.addEventListener("DOMContentLoaded", async () => {
     // The name cycles in lockstep while the key is derived and checked.
     lockMarkVerify();
 
+    // A passphrase refused: by the server (its token, counted there: server.js,
+    // WHO MAY ASK), or by the check value. `err` is the server's TokenRefused, or
+    // null. The name races in the danger colour and rewinds, your half of the
+    // symbol flashes the danger colour (THE LOCK MARK). A wait the server set is
+    // said on the card's status line, where the card says what went wrong without
+    // growing (setLockStatus).
+    const refusePassphrase = (err) => {
+      lockMarkRefuse();
+      if (lockInput) {
+        // Clear the field, then say refused twice over in one gesture: the
+        // edge turns danger while the name on the card rewinds.
+        lockInput.value = "";
+        lockInput.classList.remove("is-mismatch", "is-matched", "is-refused");
+        // Gate FIRST: it repaints the button for the now-empty field and it
+        // also strips these classes, so adding them after it is the only
+        // order that survives.
+        refreshLockGate();
+        lockInput.classList.add("is-refused");
+        // A timer, not animationend: with reduced motion there is no
+        // animation to end, and a throttled background tab never fires it
+        // either. The hold is the rewind's own length (refusalHoldMs).
+        clearTimeout(refusalTimer);
+        refusalTimer = setTimeout(() => {
+          lockInput.classList.remove("is-refused");
+        }, refusalHoldMs());
+        lockInput.focus();
+      }
+      const wait = err && err.retryAfter ? waitWords(err.retryAfter) : "";
+      const words = !wait
+        ? "Wrong passphrase"
+        : err.message === "LOCKED_OUT"
+          ? `Too many wrong passphrases: try again in ${wait}`
+          : `Wrong passphrase: next try in ${wait}`;
+      if (wait) setLockStatus("lock", words, true);
+      // The words, for assistive tech only (with reduced motion, a visible
+      // line: styles.css): the visible line would cost a row of height on
+      // every failure. After the gate, which hides this line on every
+      // repaint; before it, the words were hidden the moment they were set.
+      lockError.textContent = words;
+      lockError.classList.remove("hidden");
+      lockError.classList.add("visually-hidden");
+      lockBtn.textContent = "Unlock";
+      lockBtn.disabled = false;
+      state.encryptionKey = null;
+    };
+
     try {
       // First-time setup mints fresh per-vault KDF params (random salt).
-      let isSetup = !state.authVerifier;
+      let isSetup = !state.vaultSetUp;
       if (!isSetup) {
-        // Re-read the vault from the server before decrypting anything. The
-        // copy taken at page load is stale the moment this tab saves, and every
-        // 2.x before this decrypted THAT copy here: a lock and unlock in the
-        // same tab rewound the vault to page-load state, and the next autosave
-        // wrote the rewound vault over the server — everything since page load
-        // gone. In a first-session tab the snapshot was still the plaintext
-        // seed, so unlock failed outright with "Authentication error" instead.
+        // Ask the server again before deriving anything: the vault behind this
+        // tab may have been set up afresh or restored meanwhile, and its key
+        // settings with it.
         try {
-          await loadRawStore();
+          await loadVaultStatus();
         } catch (e) {
           throw new Error("SERVER_UNREACHABLE");
         }
-        // The vault behind this tab may have been re-initialised meanwhile.
-        isSetup = !state.authVerifier;
+        isSetup = !state.vaultSetUp;
         if (isSetup) {
           lockMarkSettle();
           updateLockScreenUI();
@@ -8326,50 +8553,37 @@ document.addEventListener("DOMContentLoaded", async () => {
         deriveKey(pass, state.kdf),
         deriveWriteAuthKey(pass, state.kdf),
       ]);
+      const token = await writeAuthToken(writeAuthKey);
 
-      if (state.authVerifier) {
-        // STRICT PASSPHRASE VERIFICATION: must decrypt the sentinel exactly.
+      if (!isSetup) {
+        // The vault comes only with the token of what was typed: a wrong
+        // passphrase is refused by the server, and counted there. Always read
+        // fresh here, never a copy from before: every 2.x decrypted a page-load
+        // copy, so a lock and unlock in the same tab rewound the vault, and the
+        // next autosave wrote the rewound vault over the server.
+        try {
+          await loadRawStore(token);
+        } catch (e) {
+          if (e instanceof TokenRefused) {
+            refusePassphrase(e);
+            return;
+          }
+          throw new Error("SERVER_UNREACHABLE");
+        }
+        restoreOpenFolders();
+        // STRICT PASSPHRASE VERIFICATION: the server took the token, and the check
+        // value must still decrypt to the sentinel exactly, so a server that
+        // accepts any token still gets nothing opened.
         const check = await tryDecryptText(state.authVerifier, derived);
         if (check !== AUTH_MAGIC_SENTINEL) {
-          // The name races in the danger colour and rewinds, your half of the
-          // symbol flashes the danger colour (THE LOCK MARK).
-          lockMarkRefuse();
-          if (lockInput) {
-            // Clear the field, then say refused twice over in one gesture: the
-            // edge turns danger while the name on the card rewinds.
-            lockInput.value = "";
-            lockInput.classList.remove("is-mismatch", "is-matched", "is-refused");
-            // Gate FIRST: it repaints the button for the now-empty field and it
-            // also strips these classes, so adding them after it is the only
-            // order that survives.
-            refreshLockGate();
-            lockInput.classList.add("is-refused");
-            // A timer, not animationend: with reduced motion there is no
-            // animation to end, and a throttled background tab never fires it
-            // either. The hold is the rewind's own length (refusalHoldMs).
-            clearTimeout(refusalTimer);
-            refusalTimer = setTimeout(() => {
-              lockInput.classList.remove("is-refused");
-            }, refusalHoldMs());
-            lockInput.focus();
-          }
-          // The words, for assistive tech only (with reduced motion, a visible
-          // line: styles.css): the visible line would cost a row of height on
-          // every failure. After the gate, which hides this line on every
-          // repaint; before it, the words were hidden the moment they were set.
-          lockError.textContent = "Wrong passphrase";
-          lockError.classList.remove("hidden");
-          lockError.classList.add("visually-hidden");
-          lockBtn.textContent = "Unlock";
-          lockBtn.disabled = false;
-          state.encryptionKey = null;
+          refusePassphrase(null);
           return;
         }
       }
 
       // Past the passphrase check (or minting a new vault): every save from here
       // on carries this token.
-      state.writeToken = await writeAuthToken(writeAuthKey);
+      state.writeToken = token;
 
       if (isSetup) {
         // First setup: state.folders/notes currently hold the plaintext seed data,
@@ -8382,6 +8596,7 @@ document.addEventListener("DOMContentLoaded", async () => {
             ? [...state.rawStore.tags]
             : [];
         state.authVerifier = await encryptText(AUTH_MAGIC_SENTINEL, derived);
+        state.vaultSetUp = true;
         state.encryptionKey = derived;
         state.vaultPlain = true; // the seed is plaintext by construction
         // The server holds the plaintext seed: that is the merge base, and none
@@ -8442,8 +8657,8 @@ document.addEventListener("DOMContentLoaded", async () => {
       }
       lockMarkSettle();
       lockError.classList.remove("hidden");
-      lockBtn.textContent = !state.authVerifier ? "Next" : "Unlock";
-      lockBtn.disabled = !state.authVerifier;
+      lockBtn.textContent = !state.vaultSetUp ? "Next" : "Unlock";
+      lockBtn.disabled = !state.vaultSetUp;
     }
   }
 
@@ -8491,7 +8706,7 @@ document.addEventListener("DOMContentLoaded", async () => {
       await backupRequest("POST", "api/backup/restore", { from, rev: s.rev });
       lockRestoring = false;
       await fetchStore(); // the vault exists now: the card turns to unlocking it
-      if (state.authVerifier) {
+      if (state.vaultSetUp) {
         setLockStatus("lock", "Vault restored: enter its passphrase", false);
         lockMarkArrive("drop"); // the lock of the vault that now exists
       }
@@ -8511,7 +8726,7 @@ document.addEventListener("DOMContentLoaded", async () => {
           await backupRequest("POST", "api/backup/import", vault);
           lockRestoring = false;
           await fetchStore();
-          if (state.authVerifier) {
+          if (state.vaultSetUp) {
             setLockStatus("lock", "Vault restored: enter its passphrase", false);
             lockMarkArrive("drop");
           }
@@ -8979,7 +9194,7 @@ document.addEventListener("DOMContentLoaded", async () => {
       const logEl = serverPanel.querySelector(".server-log");
       if (!logEl) return;
       try {
-        const res = await fetch(apiPath("api/log"), { cache: "no-store" });
+        const res = await fetch(apiPath("api/log"), { cache: "no-store", headers: authHeaders() });
         if (!res.ok) throw new Error("HTTP " + res.status);
         const data = await res.json();
         // Follow the tail only while the user is already at the bottom.
@@ -9015,7 +9230,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     };
     const renderBackupStatus = async () => {
       try {
-        const res = await fetch(apiPath("api/backup"), { cache: "no-store" });
+        const res = await fetch(apiPath("api/backup"), { cache: "no-store", headers: authHeaders() });
         if (!res.ok) throw new Error("HTTP " + res.status);
         lastOffsite = (await res.json()).offsite;
         paintBackupStatus(lastOffsite);
@@ -9582,7 +9797,7 @@ document.addEventListener("DOMContentLoaded", async () => {
   // lock drops into place, or a first run rises.
   lockMarkInit().then(() => {
     if (lockScreenShown())
-      lockMarkArrive(state.storeLoaded && !state.authVerifier ? "rise" : "drop");
+      lockMarkArrive(state.storeLoaded && !state.vaultSetUp ? "rise" : "drop");
   });
 
   document.addEventListener("keydown", (e) => {

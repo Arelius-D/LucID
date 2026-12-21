@@ -135,7 +135,25 @@ if [ "$PURGE" -eq 1 ]; then
     fi
   fi
   echo -e "${GREEN}[OK]${NC}"
-  
+
+  echo -n "[TEARDOWN] Removing the LucID fail2ban jail the installer set up... "
+  # The .fail2ban ledger lists what the installer added: its filter and jail files,
+  # and the package when the installer installed it. Without the ledger, nothing
+  # here is proven to be LucID's, so fail2ban is left alone.
+  if [ -f "${INSTALL_DIR}/.fail2ban" ]; then
+    while IFS=' ' read -r kind what; do
+      if [ "${kind}" = "file" ] && [[ "${what}" == /etc/fail2ban/*lucid.conf ]]; then
+        sudo rm -f "${what}" 2>/dev/null || true
+      fi
+    done < "${INSTALL_DIR}/.fail2ban"
+    if grep -qx "package fail2ban" "${INSTALL_DIR}/.fail2ban"; then
+      sudo apt-get remove -y fail2ban >/dev/null 2>&1 || true
+    else
+      sudo fail2ban-client reload >/dev/null 2>&1 || true
+    fi
+  fi
+  echo -e "${GREEN}[OK]${NC}"
+
   echo -n "[TEARDOWN] Removing LucID Docker images... "
   # Only LucID's own images. caddy:latest and qmcgaw/ddns-updater:latest are
   # shared bases another stack on the host may be using.
@@ -445,6 +463,20 @@ elif [ "$RESTORE" -eq 1 ]; then
   exit 1
 fi
 
+# 7c. Firewall bans (optional). LucID itself makes an address that keeps guessing
+# passphrases wait longer after every failure (server.js, WHO MAY ASK), and writes
+# each failure to data/auth-failures.log. fail2ban can also ban such an address at
+# this host's firewall, for every port. Asked in a terminal; an unattended install
+# turns it on with LUCID_FAIL2BAN=yes.
+WANT_F2B="${LUCID_FAIL2BAN:-}"
+if [ -z "${WANT_F2B}" ] && { has_tty || [ -t 0 ]; }; then
+  echo ""
+  echo -e "${BLUE}────── Firewall bans for passphrase guessing (optional) ──────${NC}"
+  echo "LucID makes an address that keeps guessing passphrases wait longer every time."
+  echo "fail2ban can also ban such an address at this host's firewall, for every port."
+  ask WANT_F2B "Set up fail2ban for LucID? (y/N): "
+fi
+
 # 8. Fetch repository deployment files directly via git clone or curl fallback
 if command -v git >/dev/null 2>&1; then
   echo -n "[FETCH] Fetching deployment files from branch ${BRANCH} via Git... "
@@ -568,6 +600,66 @@ if [ -n "$SUDO_USER" ]; then
 fi
 sudo chown -R "${LUCID_UID}:${LUCID_GID}" ./data 2>/dev/null || chown -R "${LUCID_UID}:${LUCID_GID}" ./data 2>/dev/null || true
 
+# 11b. fail2ban, when asked for (7c): a filter for data/auth-failures.log and a jail
+# that bans in Docker's DOCKER-USER chain. The ports Docker publishes (Caddy's 80
+# and 443) go around the host's INPUT chain and UFW, so a ban there would block
+# nothing. 10 failures in an hour ban an address for a day, longer each time it
+# comes back. Every file written, and the package when this installed it, goes in
+# the .fail2ban ledger, which --purge undoes.
+F2B_STATUS=""
+if [[ "${WANT_F2B}" =~ ^([Yy]|[Yy][Ee][Ss])$ ]]; then
+  echo -n "[FAIL2BAN] Setting up the LucID jail... "
+  if ! command -v fail2ban-client >/dev/null 2>&1; then
+    if command -v apt-get >/dev/null 2>&1 && sudo apt-get install -y fail2ban >/dev/null 2>&1; then
+      grep -qx "package fail2ban" .fail2ban 2>/dev/null || echo "package fail2ban" >> .fail2ban
+    fi
+  fi
+  if command -v fail2ban-client >/dev/null 2>&1; then
+    # The log must exist for the jail to start; the app appends to it as itself.
+    touch ./data/auth-failures.log
+    chmod 600 ./data/auth-failures.log
+    sudo chown "${LUCID_UID}:${LUCID_GID}" ./data/auth-failures.log 2>/dev/null || true
+    sudo tee /etc/fail2ban/filter.d/lucid.conf >/dev/null << 'EOF'
+# LucID: one line per wrong passphrase the server counted (data/auth-failures.log):
+#   2026-12-21T08:34:20.476Z LucID wrong passphrase from 203.0.113.7
+# Written by LucID's install.sh; ./install.sh --purge removes it.
+[Definition]
+failregex = ^\s*LucID wrong passphrase from <ADDR>\s*$
+datepattern = {^LN-BEG}%%Y-%%m-%%dT%%H:%%M:%%S(?:\.%%f)?Z
+EOF
+    sudo tee /etc/fail2ban/jail.d/lucid.conf >/dev/null << EOF
+# LucID: ban an address that keeps guessing passphrases, at the firewall, in
+# Docker's DOCKER-USER chain (the ports Docker publishes go around INPUT and UFW).
+# Written by LucID's install.sh; ./install.sh --purge removes it.
+[lucid]
+enabled           = true
+filter            = lucid
+logpath           = ${INSTALL_DIR}/data/auth-failures.log
+maxretry          = 10
+findtime          = 1h
+bantime           = 1d
+bantime.increment = true
+action            = iptables-allports[name=lucid, chain=DOCKER-USER]
+EOF
+    for f in /etc/fail2ban/filter.d/lucid.conf /etc/fail2ban/jail.d/lucid.conf; do
+      grep -qx "file ${f}" .fail2ban 2>/dev/null || echo "file ${f}" >> .fail2ban
+    done
+    sudo systemctl enable --now fail2ban >/dev/null 2>&1 || true
+    if sudo fail2ban-client reload >/dev/null 2>&1 && sudo fail2ban-client status lucid >/dev/null 2>&1; then
+      echo -e "${GREEN}[OK]${NC}"
+      F2B_STATUS="on: 10 wrong passphrases in an hour ban an address for a day, longer when it comes back"
+    else
+      echo -e "${RED}[FAILED]${NC}"
+      echo "  fail2ban did not start the lucid jail. See: sudo fail2ban-client status lucid, and sudo journalctl -u fail2ban"
+      F2B_STATUS="FAILED: see above"
+    fi
+  else
+    echo -e "${YELLOW}[SKIPPED]${NC}"
+    echo "  fail2ban is not installed and could not be installed here (apt-get). Install it, then run ./install.sh again."
+    F2B_STATUS="not installed"
+  fi
+fi
+
 # 12. Post-Deploy Health Check, TLS Audit & DNS Resolution Audit
 if [ "${DOMAIN_NAME}" != "${DETECTED_IP}" ]; then
   echo ""
@@ -633,6 +725,10 @@ if [ -n "${BACKUP_S3_ENDPOINT:-}" ]; then
 else
   echo -e "  [BACKUP] Off-site backup:      ${YELLOW}off${NC} (run ./install.sh again to add a bucket)"
 fi
+if [ -n "${F2B_STATUS}" ]; then
+  echo -e "  [F2B]  Firewall bans:          ${GREEN}${F2B_STATUS}${NC}"
+fi
+echo -e "  [LOCK] Wrong passphrases:      5 free, then each doubles the wait. See and clear: docker exec lucid-app node server.js access"
 echo -e "  [DIR]  Installed directory:    ${GREEN}${INSTALL_DIR}${NC}"
 echo -e "  [IP]   Server public IP:       ${GREEN}${DETECTED_IP}${NC}"
 echo -e "  [APP]  App API, host-only:     http://127.0.0.1:${PORT}   (loopback bind; reach via the host or an SSH tunnel)"

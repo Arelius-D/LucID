@@ -127,6 +127,239 @@ app.use('/api', (req, res, next) => {
   next();
 });
 
+// ─── WHO MAY ASK: passphrase attempts, lockouts, allow and deny lists ───
+// Once a vault is set up, everything that carries or reveals it (the vault, its
+// change stream, the request log, the backup status, every save and every backup
+// change) needs the token the browser derives from the passphrase, checked against
+// the hash the vault keeps (writeAuth). Only the key settings are public (GET
+// /api/kdf): the browser needs them to derive the token, and they are no secret.
+// So nobody can take the vault away and guess its passphrase on their own machine:
+// every guess is a request to this server.
+//
+// A wrong token is a wrong passphrase, counted against the address it came from.
+// After FREE_ATTEMPTS of them, each further failure sets a wait before that address
+// may try again: FIRST_WAIT_S, multiplied by WAIT_MULTIPLIER for every failure
+// after that (the 30th failure waits about half a year, the 31st about a year).
+// While an address waits, its requests are refused unchecked, so it cannot guess at
+// all. A right token clears its count.
+//
+// The owner's way back, and the lists, are host commands (OPERATOR COMMANDS,
+// below): node server.js access | unlock <ip|all> | allow <ip|range> |
+// deny <ip|range> | forget <ip|range>. Everything lives in data/access.json, so a
+// restart never resets a wait, and a command run beside the running server (docker
+// exec) and the server itself read and write the same file.
+//
+// An allowed address is never locked out and never denied. A denied address is
+// refused everything, the page included. This host itself (loopback) is never
+// refused: Docker's health check comes from it. Every failure counted is also one
+// line in data/auth-failures.log, for fail2ban or anything else that bans at the
+// firewall.
+//
+// Behind a reverse proxy every request arrives from the proxy, so the visitor's own
+// address is read from X-Forwarded-For, trusted only when the request comes from a
+// loopback or private address (Caddy beside the app, on Docker's network); anything
+// else could set that header to whatever it likes. TRUST_PROXY overrides it for
+// other setups (Express's "trust proxy" setting).
+const net = require('net');
+app.set('trust proxy', process.env.TRUST_PROXY || 'loopback, linklocal, uniquelocal');
+const ACCESS_FILE = path.join(DATA_DIR, 'access.json');
+const AUTH_LOG_FILE = path.join(DATA_DIR, 'auth-failures.log');
+const AUTH_LOG_MAX_BYTES = 1024 * 1024; // then it moves to .1 and a new one starts
+const FREE_ATTEMPTS = 5;
+const FIRST_WAIT_S = 1;
+const WAIT_MULTIPLIER = 2;
+// A count nobody has added to for this long, whose wait is over, is dropped, so the
+// file does not keep every address that ever mistyped.
+const FORGET_AFTER_MS = 30 * 24 * 3600 * 1000;
+
+// The wait after `failures` failures, in milliseconds: none until FREE_ATTEMPTS,
+// then FIRST_WAIT_S, multiplied by WAIT_MULTIPLIER for every failure after that.
+function lockoutMs(failures) {
+  if (failures <= FREE_ATTEMPTS) return 0;
+  return FIRST_WAIT_S * 1000 * Math.pow(WAIT_MULTIPLIER, failures - FREE_ATTEMPTS - 1);
+}
+
+// An address or a range in CIDR form: 203.0.113.7, 203.0.113.0/24, 2001:db8::/32.
+function parseRange(s) {
+  if (typeof s !== 'string') return null;
+  const parts = s.trim().split('/');
+  if (parts.length > 2) return null;
+  const family = net.isIP(parts[0]);
+  if (!family) return null;
+  const max = family === 4 ? 32 : 128;
+  if (parts.length === 2 && !/^\d{1,3}$/.test(parts[1])) return null;
+  const prefix = parts.length === 2 ? Number(parts[1]) : max;
+  if (prefix > max) return null;
+  return { addr: parts[0], prefix, type: family === 4 ? 'ipv4' : 'ipv6' };
+}
+
+function inRanges(list, ip) {
+  const family = net.isIP(ip);
+  if (!list.length || !family) return false;
+  const block = new net.BlockList();
+  for (const s of list) {
+    const r = parseRange(s);
+    if (r) block.addSubnet(r.addr, r.prefix, r.type);
+  }
+  return block.check(ip, family === 4 ? 'ipv4' : 'ipv6');
+}
+
+// The visitor's address, an IPv4 address in IPv6 form (::ffff:203.0.113.7) as
+// plain IPv4, so one visitor is one address in the counts and the lists.
+function clientIp(req) {
+  const ip = String(req.ip || (req.socket && req.socket.remoteAddress) || '');
+  return ip.startsWith('::ffff:') && net.isIPv4(ip.slice(7)) ? ip.slice(7) : ip;
+}
+
+function isLoopback(ip) {
+  return ip === '::1' || ip.startsWith('127.');
+}
+
+// data/access.json, read again whenever it changed on disk (a command may have
+// changed it). An unreadable file closes the server to everyone but this host
+// until it is fixed or removed: lists nobody can read cannot be trusted to let the
+// right people through.
+let accessCache = null;
+let accessStamp = null;
+function readAccess() {
+  let st = null;
+  try {
+    st = fs.statSync(ACCESS_FILE);
+  } catch (err) {
+    if (accessStamp !== 'none') accessCache = { allow: [], deny: [], lockouts: {} };
+    accessStamp = 'none';
+    return accessCache;
+  }
+  const stamp = `${st.mtimeMs}:${st.size}`;
+  if (accessCache && accessStamp === stamp) return accessCache;
+  try {
+    const a = JSON.parse(fs.readFileSync(ACCESS_FILE, 'utf8'));
+    accessCache = {
+      allow: Array.isArray(a.allow) ? a.allow.filter(s => parseRange(s)) : [],
+      deny: Array.isArray(a.deny) ? a.deny.filter(s => parseRange(s)) : [],
+      lockouts: a.lockouts && typeof a.lockouts === 'object' && !Array.isArray(a.lockouts) ? a.lockouts : {}
+    };
+  } catch (err) {
+    console.error(`${ACCESS_FILE} is not valid JSON: everyone but this host is refused until it is fixed or removed.`);
+    accessCache = { allow: [], deny: [], lockouts: {}, broken: true };
+  }
+  accessStamp = stamp;
+  return accessCache;
+}
+
+function writeAccess(a) {
+  const { broken, ...clean } = a;
+  writeFileAtomic(ACCESS_FILE, JSON.stringify(clean, null, 2) + '\n', 0o600);
+  accessCache = clean;
+  try {
+    const st = fs.statSync(ACCESS_FILE);
+    accessStamp = `${st.mtimeMs}:${st.size}`;
+  } catch (err) {
+    accessStamp = null;
+  }
+}
+
+// One line per failure, for fail2ban: "<time> LucID wrong passphrase from <ip>".
+function logAuthFailure(ip, failures, waitMs) {
+  const wait = waitMs ? `, next try in ${Math.ceil(waitMs / 1000)} s` : '';
+  recordLogLine(`${new Date().toISOString()} wrong passphrase from ${ip} (failure ${failures}${wait})`);
+  try {
+    if (fs.existsSync(AUTH_LOG_FILE) && fs.statSync(AUTH_LOG_FILE).size > AUTH_LOG_MAX_BYTES) {
+      fs.renameSync(AUTH_LOG_FILE, AUTH_LOG_FILE + '.1');
+    }
+    fs.appendFileSync(AUTH_LOG_FILE, `${new Date().toISOString()} LucID wrong passphrase from ${ip}\n`, { mode: 0o600 });
+  } catch (err) {
+    console.error('auth-failures.log could not be written:', err.message);
+  }
+}
+
+// Counts a failure from ip; returns when that address may try again (0: now).
+function countFailure(ip) {
+  const a = readAccess();
+  const now = Date.now();
+  for (const [k, v] of Object.entries(a.lockouts)) {
+    if (!v || ((v.until || 0) <= now && now - (v.last || 0) > FORGET_AFTER_MS)) delete a.lockouts[k];
+  }
+  const failures = ((a.lockouts[ip] && a.lockouts[ip].failures) || 0) + 1;
+  const wait = lockoutMs(failures);
+  a.lockouts[ip] = { failures, last: now, until: wait ? now + wait : 0 };
+  try {
+    writeAccess(a);
+  } catch (err) {
+    console.error('access.json could not be written:', err.message);
+  }
+  logAuthFailure(ip, failures, wait);
+  return wait ? now + wait : 0;
+}
+
+function clearFailures(ip) {
+  const a = readAccess();
+  if (!a.lockouts[ip]) return;
+  delete a.lockouts[ip];
+  try {
+    writeAccess(a);
+  } catch (err) {
+    console.error('access.json could not be written:', err.message);
+  }
+}
+
+function refuseLockedOut(res, untilMs) {
+  const seconds = Math.max(1, Math.ceil((untilMs - Date.now()) / 1000));
+  res.set('Retry-After', String(seconds));
+  res.status(429).json({
+    error: 'LOCKED_OUT',
+    retryAfter: seconds,
+    message: 'Too many wrong passphrases from this address'
+  });
+}
+
+// The passphrase check every request about a set-up vault goes through. Answers
+// the request itself (401 or 429) and returns false when it may not go on. `code`
+// is the error a refusal carries (saves keep their own, WRITE_UNAUTHORIZED).
+function passphraseGate(req, res, vault, code = 'UNAUTHORIZED') {
+  if (!vault.authVerifier && !vault.writeAuth) return true; // no owner yet
+  const ip = clientIp(req);
+  const access = readAccess();
+  const allowed = inRanges(access.allow, ip);
+  const held = access.lockouts[ip];
+  if (!allowed && held && (held.until || 0) > Date.now()) {
+    refuseLockedOut(res, held.until);
+    return false;
+  }
+  const token = bearerToken(req);
+  if (!token) {
+    res.status(401).json({ error: code, message: 'Locked: unlock the vault with its passphrase' });
+    return false;
+  }
+  if (!vault.writeAuth || writeAuthMatches(vault.writeAuth, tokenHash(token))) {
+    if (held) clearFailures(ip);
+    return true;
+  }
+  // The failure itself is always answered as one, with the wait it starts, if any;
+  // only the requests during that wait are refused as locked out (429).
+  const until = allowed ? 0 : countFailure(ip);
+  const body = { error: code, message: 'Wrong passphrase' };
+  if (until) {
+    body.retryAfter = Math.max(1, Math.ceil((until - Date.now()) / 1000));
+    res.set('Retry-After', String(body.retryAfter));
+  }
+  res.status(401).json(body);
+  return false;
+}
+
+// A denied address gets nothing, the page included; an allowed one is never
+// denied; this host never is.
+app.use((req, res, next) => {
+  const ip = clientIp(req);
+  if (isLoopback(ip)) return next();
+  const access = readAccess();
+  if (inRanges(access.allow, ip)) return next();
+  if (access.broken || inRanges(access.deny, ip)) {
+    return res.status(403).type('text/plain').send('Refused.');
+  }
+  next();
+});
+
 app.use(express.json({ limit: '10mb' }));
 app.use(express.static(path.join(__dirname, 'public')));
 
@@ -688,8 +921,8 @@ function applyListDelta(list, d) {
 // carries no data and causes no work in the browser.
 //
 // What a stream carries is what GET /api/store serves: ciphertext, ids and
-// timestamps. It is unauthenticated for the same reason that is (and because a
-// browser's EventSource cannot send an Authorization header).
+// timestamps. So it asks for the same token that does (WHO MAY ASK), which the
+// browser sends because it reads the stream with fetch rather than EventSource.
 const liveStreams = new Set();
 const KEEPALIVE_MS = 25000;
 const STATE_RE = /^[0-9a-f]{64}$/;
@@ -1306,22 +1539,43 @@ app.get('/api/version', (req, res) => {
   res.json({ version: APP_VERSION });
 });
 
+// What a browser needs before it has a passphrase: whether a vault is set up here,
+// and its key settings, to derive the key and the token from what is typed. The
+// salt and the iteration count are no secret (SECURITY.md); nothing a guess could
+// be checked against leaves the server without the token (WHO MAY ASK, above).
+app.get('/api/kdf', (req, res) => {
+  let vault;
+  try {
+    vault = readData();
+  } catch (err) {
+    return res.status(500).json({
+      error: 'STORE_CORRUPT',
+      message: 'Vault file is unreadable. A copy has been preserved on the server; it was not overwritten.'
+    });
+  }
+  const setUp = !!(vault.authVerifier || vault.writeAuth);
+  res.json({ setUp, kdf: setUp ? vault.kdf || null : null });
+});
+
 // The in-memory tail of the request log, for the in-app server window.
-// Metadata only by construction — see the logging middleware above.
+// Metadata only by construction — see the logging middleware above. It names the
+// off-site bucket and every address that asked, so it is the vault owner's.
 app.get('/api/log', (req, res) => {
+  if (!vaultOwner(req, res)) return;
   res.json({ lines: recentLog });
 });
 
 // Where off-site copies go and whether they are reaching it, for the cloud panel:
-// bucket, endpoint host and folder, never a key.
+// bucket, endpoint host and folder, never a key. The vault owner's, as the log is.
 app.get('/api/backup', (req, res) => {
+  if (!vaultOwner(req, res)) return;
   res.json({ offsite: offsiteStatus() });
 });
 
-// Managing backups belongs to the vault's owner: whoever holds the write key every
-// save carries, checked exactly as a save checks it. A vault that has not been set
-// up has no owner yet, so on a new install anyone who can reach it may connect
-// storage and restore, exactly as anyone may set it up.
+// The vault, its saved states and backups belong to the vault's owner: whoever
+// holds the token every save carries, checked by passphraseGate (WHO MAY ASK). A
+// vault that has not been set up has no owner yet, so on a new install anyone who
+// can reach it may connect storage and restore, exactly as anyone may set it up.
 function vaultOwner(req, res) {
   let existing;
   try {
@@ -1333,11 +1587,7 @@ function vaultOwner(req, res) {
     });
     return false;
   }
-  if (!existing.authVerifier && !existing.writeAuth) return true;
-  const token = bearerToken(req);
-  if (token && (!existing.writeAuth || writeAuthMatches(existing.writeAuth, tokenHash(token)))) return true;
-  res.status(401).json({ error: 'WRITE_UNAUTHORIZED', message: 'Locked: unlock the vault to manage backups' });
-  return false;
+  return passphraseGate(req, res, existing, 'WRITE_UNAUTHORIZED');
 }
 
 const SET_BY_INSTALLER = {
@@ -1621,6 +1871,9 @@ app.post('/api/backup/import', sameOriginOnly, oneBackupChange(async (req, res) 
 app.get('/api/store', (req, res) => {
   try {
     const vault = readData();
+    // A set-up vault goes only to its owner (WHO MAY ASK). Before that it is the
+    // starter vault, which holds nothing of anyone's.
+    if (!passphraseGate(req, res, vault)) return;
     const hash = vaultHash(vault);
     // writeAuth is the server's own check value for writes; no client needs it.
     const { writeAuth, ...store } = vault;
@@ -1717,12 +1970,8 @@ function writeVault(req, res, { checkBody, build, allowAnyState }) {
   }
 
   const presented = tokenHash(token);
-  if (existing.writeAuth && !writeAuthMatches(existing.writeAuth, presented)) {
-    return res.status(401).json({
-      error: 'WRITE_UNAUTHORIZED',
-      message: 'The write token does not match this vault.'
-    });
-  }
+  // Counted and locked out like every other wrong passphrase (WHO MAY ASK).
+  if (!passphraseGate(req, res, existing, 'WRITE_UNAUTHORIZED')) return;
 
   // Revision guard. A save names the state it was built on: If-Match carrying the
   // ETag its GET returned. If the vault has changed since (another tab, another
@@ -1876,6 +2125,10 @@ app.patch('/api/store', sameOriginOnly, (req, res) => writeVault(req, res, {
 // with ?since=<ETag without quotes>; a browser reconnecting on its own names it
 // with Last-Event-ID, the id of the last change it received, which wins.
 app.get('/api/events', (req, res) => {
+  // The same records as the vault, so the same owner (WHO MAY ASK). The browser
+  // reads this stream with fetch, which can send the token, not EventSource, which
+  // cannot.
+  if (!vaultOwner(req, res)) return;
   res.status(200).set({
     'Content-Type': 'text/event-stream; charset=utf-8',
     'Cache-Control': 'no-cache, no-transform',
@@ -1938,7 +2191,89 @@ app.get('/health', (req, res) => {
 // app node server.js history): a running server keeps its own view of the history
 // in memory. Close the browser tabs first as well: a tab left open merges its own
 // unsaved changes into the restored vault on its next save.
-const USAGE = 'Usage: node server.js history | restore <rev> | remote-check | remote-history | restore-remote [rev]';
+//
+// Who may ask (WHO MAY ASK, near the top), with the app running, beside it:
+// docker exec <app container> node server.js <command> (lucid-app in the bundled
+// docker-compose.yml). They change data/access.json, which the running server reads
+// again the moment it changes.
+//
+//   node server.js access                  the allow and deny lists, and every
+//                                          address with wrong passphrases counted
+//   node server.js unlock <ip|all>         clears an address's count and its wait
+//                                          (yours, when you locked yourself out)
+//   node server.js allow <ip|range>        never locked out, never refused: your
+//                                          own address, or your ISP's range
+//   node server.js deny <ip|range>         refused everything, the page included
+//                                          (deny 0.0.0.0/0 and ::/0, then allow your
+//                                          own, and only you get in)
+//   node server.js forget <ip|range>       takes it off both lists
+const USAGE = 'Usage: node server.js history | restore <rev> | remote-check | remote-history | restore-remote [rev] | access | unlock <ip|all> | allow <ip|range> | deny <ip|range> | forget <ip|range>';
+const ACCESS_COMMANDS = ['access', 'unlock', 'allow', 'deny', 'forget'];
+
+// The access commands. Exit codes: 0 done, 1 refused, 2 wrong use.
+function accessCommand(command, argument) {
+  const a = readAccess();
+  if (a.broken) {
+    console.error(`${ACCESS_FILE} is not valid JSON, so nothing was read or changed, and the server refuses everyone but this host until it is fixed. Fix it, or remove it to start with empty lists and no counts.`);
+    return 1;
+  }
+  const now = Date.now();
+  if (command === 'access') {
+    console.log(`Allowed (never locked out, never refused): ${a.allow.length ? a.allow.join(', ') : 'none'}`);
+    console.log(`Denied (refused everything): ${a.deny.length ? a.deny.join(', ') : 'none'}`);
+    const counted = Object.entries(a.lockouts).sort((x, y) => (y[1].last || 0) - (x[1].last || 0));
+    if (!counted.length) {
+      console.log('Wrong passphrases: none counted.');
+      return 0;
+    }
+    console.log(`Wrong passphrases (free: ${FREE_ATTEMPTS}, then a wait of ${FIRST_WAIT_S} s, times ${WAIT_MULTIPLIER} for each failure after it):`);
+    for (const [ip, v] of counted) {
+      const wait = (v.until || 0) > now
+        ? `locked out until ${new Date(v.until).toISOString().replace('T', ' ').replace(/\.\d+Z$/, ' UTC')}`
+        : 'may try now';
+      console.log(`  ${ip.padEnd(39)}  ${String(v.failures || 0).padStart(4)} failures, last ${new Date(v.last || 0).toISOString().replace('T', ' ').replace(/\.\d+Z$/, ' UTC')}, ${wait}`);
+    }
+    return 0;
+  }
+  if (command === 'unlock') {
+    if (!argument) { console.error(USAGE); return 2; }
+    if (argument === 'all') {
+      const n = Object.keys(a.lockouts).length;
+      a.lockouts = {};
+      writeAccess(a);
+      console.log(n ? `Cleared the count and the wait of ${n} address(es).` : 'Nothing was counted.');
+      return 0;
+    }
+    if (!net.isIP(argument)) { console.error(`Not an address: ${argument}. Use one address, or all.`); return 2; }
+    if (!a.lockouts[argument]) { console.log(`Nothing counted for ${argument}.`); return 0; }
+    delete a.lockouts[argument];
+    writeAccess(a);
+    console.log(`Cleared ${argument}: it may try again now, with ${FREE_ATTEMPTS} free attempts.`);
+    return 0;
+  }
+  const range = parseRange(argument);
+  if (!range) { console.error(`Not an address or a range: ${argument || '(none)'}. For example 203.0.113.7, 203.0.113.0/24 or 2001:db8::/32.`); return 2; }
+  const entry = argument.trim();
+  const without = list => list.filter(s => s !== entry);
+  if (command === 'allow') {
+    a.allow = [...without(a.allow), entry];
+    a.deny = without(a.deny);
+    writeAccess(a);
+    console.log(`Allowed ${entry}: never locked out and never refused.`);
+  } else if (command === 'deny') {
+    a.deny = [...without(a.deny), entry];
+    a.allow = without(a.allow);
+    writeAccess(a);
+    console.log(`Denied ${entry}: refused everything, unless an allowed entry covers it. This host is never refused.`);
+  } else {
+    const was = a.allow.includes(entry) || a.deny.includes(entry);
+    a.allow = without(a.allow);
+    a.deny = without(a.deny);
+    writeAccess(a);
+    console.log(was ? `${entry} is on neither list now.` : `${entry} was on neither list.`);
+  }
+  return 0;
+}
 
 // One line of a state listing, shared by the local and the off-site listing.
 function stateLine(rev, t, m, mark = '') {
@@ -2065,6 +2400,7 @@ async function restoreRemote(argument) {
 }
 
 async function runCommand(command, argument) {
+  if (ACCESS_COMMANDS.includes(command)) return accessCommand(command, argument);
   if (command === 'remote-check') return remoteCheck();
   if (command === 'remote-history') return remoteHistory();
   if (command === 'restore-remote') return restoreRemote(argument);

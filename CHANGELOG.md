@@ -8,7 +8,13 @@ The format is based on Keep a Changelog, and this project adheres to Semantic Ve
 
 ## [3.9.0-dev] - unreleased
 
+### Security
+
+- **The vault goes only to its passphrase, and wrong ones are counted**: anyone who could reach a LucID server could download the encrypted vault and guess its passphrase on their own machine, as fast as they liked. The vault, its live updates, saved states, request log and backup status now need the passphrase, and the server counts wrong ones per address: 5 free, then a wait that doubles with each one.
+
 ### Added
+
+- **Who may ask, from the host**: `node server.js access` lists the addresses with wrong passphrases; `unlock` clears a wait, yours too if you lock yourself out; `allow` always lets an address or range in, `deny` keeps one out. The installer can also set up fail2ban, which bans addresses that keep guessing at the firewall.
 
 ### Fixed
 
