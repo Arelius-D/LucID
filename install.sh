@@ -716,8 +716,9 @@ if [ "${DOMAIN_NAME}" != "${DETECTED_IP}" ]; then
   echo -e "         ${CYAN}${BOLD}https://${DOMAIN_NAME}${NC}"
   echo ""
 else
-  echo -e "  ${BOLD}${YELLOW}[URL]  Direct IP Access (No HTTPS/E2EE - Domain required for remote E2EE):${NC}"
-  echo -e "         ${YELLOW}http://${DETECTED_IP}:${PORT}${NC}"
+  echo -e "  ${BOLD}${YELLOW}[URL]  No domain: LucID answers on this host only. From your computer, tunnel in:${NC}"
+  echo -e "         ${YELLOW}ssh -L ${PORT}:127.0.0.1:${PORT} ${REAL_USER}@${DETECTED_IP}${NC}   then open ${CYAN}http://localhost:${PORT}${NC}"
+  echo -e "         For access from anywhere, run ./install.sh again with a DuckDNS domain."
   echo ""
 fi
 if [ -n "${BACKUP_S3_ENDPOINT:-}" ]; then

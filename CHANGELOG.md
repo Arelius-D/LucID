@@ -18,6 +18,8 @@ The format is based on Keep a Changelog, and this project adheres to Semantic Ve
 
 ### Fixed
 
+- **The installer's summary without a domain points somewhere that works**: it offered `http://<IP>:58243`, a port only the host itself answers on. It now gives the SSH tunnel to `http://localhost:58243`, where the encryption works, and says a DuckDNS domain gives access from anywhere.
+
 ---
 
 ## [3.8.0] - 2026-12-20
