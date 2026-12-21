@@ -483,7 +483,7 @@ var docx = (function(exports) {
 		return e;
 	}
 	// src/util/xml/parse.ts
-	var _excluded$5 = ["elements"];
+	var _excluded$6 = ["elements"];
 	var PREDEFINED_ENTITIES = /* @__PURE__ */ new Map([
 		["amp", "&"],
 		["lt", "<"],
@@ -619,7 +619,7 @@ var docx = (function(exports) {
 			});
 		}
 		if (open.length > 0) throw new Error(`Invalid XML: <${open[open.length - 1].name}> isn't closed`);
-		const { elements } = document, rest = _objectWithoutProperties(document, _excluded$5);
+		const { elements } = document, rest = _objectWithoutProperties(document, _excluded$6);
 		return elements === void 0 ? rest : _objectSpread2(_objectSpread2({}, rest), {}, { elements });
 	};
 	/**
@@ -1114,6 +1114,18 @@ var docx = (function(exports) {
 	* ```
 	*/
 	var uCharHexNumber = (val) => hexBinary(val, 1);
+	var UNIVERSAL_MEASURE_PATTERN = /^\s*([-+]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][-+]?\d+)?)\s*(mm|cm|in|pt|pc|pi)$/;
+	var PERCENTAGE_PATTERN = /^\s*([-+]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][-+]?\d+)?)\s*%$/;
+	var parseUniversalMeasure = (val) => {
+		const match = typeof val === "string" ? UNIVERSAL_MEASURE_PATTERN.exec(val) : null;
+		if (!match) throw new Error(`Invalid universal measure '${val}'. Expected a number followed by mm, cm, in, pt, pc or pi.`);
+		const amount = Number(match[1]);
+		if (!Number.isFinite(amount)) throw new Error(`Invalid universal measure '${val}'. Expected a finite number followed by mm, cm, in, pt, pc or pi.`);
+		return {
+			amount,
+			unit: match[2]
+		};
+	};
 	/**
 	* Normalizes a universal measure value by parsing and reformatting.
 	*
@@ -1130,9 +1142,8 @@ var docx = (function(exports) {
 	* ```
 	*/
 	var universalMeasureValue = (val) => {
-		const unit = val.slice(-2);
-		const amount = val.substring(0, val.length - 2);
-		return `${Number(amount)}${unit}`;
+		const { amount, unit } = parseUniversalMeasure(val);
+		return `${amount}${unit}`;
 	};
 	/**
 	* Twips per unit for each universal measure suffix.
@@ -1165,11 +1176,10 @@ var docx = (function(exports) {
 	*/
 	var universalMeasureToTwips = (val) => {
 		if (typeof val === "number") return val;
-		const unit = val.slice(-2);
-		const amount = Number(val.substring(0, val.length - 2));
-		const twipsPerUnit = TWIPS_PER_UNIT[unit];
-		if (twipsPerUnit === void 0 || Number.isNaN(amount)) throw new Error(`Invalid universal measure '${val}'. Expected a number followed by mm, cm, in, pt, pc or pi.`);
-		return amount * twipsPerUnit;
+		const { amount, unit } = parseUniversalMeasure(val);
+		const twips = amount * TWIPS_PER_UNIT[unit];
+		if (!Number.isFinite(twips)) throw new Error(`Invalid universal measure '${val}'. Expected an amount small enough to be written in twips.`);
+		return twips;
 	};
 	/**
 	* Validates and normalizes a positive universal measure value.
@@ -1298,8 +1308,11 @@ var docx = (function(exports) {
 	* ```
 	*/
 	var percentageValue = (val) => {
-		const percent = val.substring(0, val.length - 1);
-		return `${Number(percent)}%`;
+		const match = typeof val === "string" ? PERCENTAGE_PATTERN.exec(val) : null;
+		if (!match) throw new Error(`Invalid percentage value '${val}'. Expected a number followed by %.`);
+		const amount = Number(match[1]);
+		if (!Number.isFinite(amount)) throw new Error(`Invalid percentage value '${val}'. Expected a finite number followed by %.`);
+		return `${amount}%`;
 	};
 	/**
 	* Validates a measurement value that can be expressed as a number, percentage, or universal measure.
@@ -4249,6 +4262,7 @@ DOT: "dot" };
 	*/
 	var RunProperties = class extends IgnoreIfEmptyXmlComponent {
 		constructor(options) {
+			var _options$boldComplexS, _options$italicsCompl;
 			super("w:rPr");
 			if (!options) return;
 			if (options.style) this.push(new StringValueElement("w:rStyle", options.style));
@@ -4258,15 +4272,11 @@ DOT: "dot" };
 				else this.push(createRunFonts(options.font));
 			}
 			if (options.bold !== void 0) this.push(new OnOffElement("w:b", options.bold));
-			if (options.boldComplexScript === void 0 && options.bold !== void 0 || options.boldComplexScript) {
-				var _options$boldComplexS;
-				this.push(new OnOffElement("w:bCs", (_options$boldComplexS = options.boldComplexScript) !== null && _options$boldComplexS !== void 0 ? _options$boldComplexS : options.bold));
-			}
+			const boldComplexScript = (_options$boldComplexS = options.boldComplexScript) !== null && _options$boldComplexS !== void 0 ? _options$boldComplexS : options.bold;
+			if (boldComplexScript !== void 0) this.push(new OnOffElement("w:bCs", boldComplexScript));
 			if (options.italics !== void 0) this.push(new OnOffElement("w:i", options.italics));
-			if (options.italicsComplexScript === void 0 && options.italics !== void 0 || options.italicsComplexScript) {
-				var _options$italicsCompl;
-				this.push(new OnOffElement("w:iCs", (_options$italicsCompl = options.italicsComplexScript) !== null && _options$italicsCompl !== void 0 ? _options$italicsCompl : options.italics));
-			}
+			const italicsComplexScript = (_options$italicsCompl = options.italicsComplexScript) !== null && _options$italicsCompl !== void 0 ? _options$italicsCompl : options.italics;
+			if (italicsComplexScript !== void 0) this.push(new OnOffElement("w:iCs", italicsComplexScript));
 			if (options.smallCaps !== void 0) this.push(new OnOffElement("w:smallCaps", options.smallCaps));
 			else if (options.allCaps !== void 0) this.push(new OnOffElement("w:caps", options.allCaps));
 			if (options.strike !== void 0) this.push(new OnOffElement("w:strike", options.strike));
@@ -4383,6 +4393,22 @@ DOT: "dot" };
 			}
 		}
 	};
+	var LINE_ENDING = /\r\n?|[\n\v]/;
+	/**
+	* Writes a string as text with a `<w:br/>` at each line ending in it, \r\n, \r, \n or \v.
+	*
+	* Word shows a line ending written in `<w:t>` as a space, so a string of several lines would be written on one. Each
+	* line is written with `write`, and a line that is empty, such as between two line endings, writes no text, only its
+	* break. A string with no line ending in it is written as one text, even when empty.
+	*
+	* @param text - The string to write
+	* @param write - Writes a line of the string, such as in a `<w:t>` or a `<w:delText>`
+	* @returns The text and breaks, in order
+	*/
+	var textWithBreaks = (text, write) => {
+		const lines = text.split(LINE_ENDING);
+		return lines.length === 1 ? [write(text)] : lines.flatMap((line, index) => [...index > 0 ? [createBreak()] : [], ...line === "" ? [] : [write(line)]]);
+	};
 	// src/file/paragraph/run/run.ts
 	/**
 	* Constants for page number field types.
@@ -4497,12 +4523,15 @@ DOT: "dot" };
 						this.following = [...parts.map((part) => runOf([part])), ...rest.length > 0 ? [runOf(rest)] : []];
 						break;
 					}
-					this.root.push(new Text(child));
+					this.pushText(child);
 					continue;
 				}
 				this.root.push(child);
 			}
-			else if (options.text !== void 0) this.root.push(new Text(options.text));
+			else if (options.text !== void 0) this.pushText(options.text);
+		}
+		pushText(text) {
+			for (const component of textWithBreaks(text, (line) => new Text(line))) this.root.push(component);
 		}
 		get writtenAs() {
 			return this.following.length > 0 ? [this, ...this.following.flatMap((run) => {
@@ -7962,6 +7991,9 @@ EXTERNAL: "External" };
 	* // Simple field with cached value
 	* new SimpleField("DATE", "2024-01-01");
 	*
+	* // Cached value with the formatting of its run, such as a character style
+	* new SimpleField("NOTEREF _Ref1 \\h", { text: "1", style: "FootnoteReference" });
+	*
 	* // Locked field, Word keeps the cached value when fields are updated
 	* new SimpleField("DATE", "2024-01-01", { locked: true });
 	*
@@ -8520,7 +8552,7 @@ EXTERNAL: "External" };
 	/** The text an element in a run stands for, such as `\t` for a tab. A page or column break isn't text */
 	var textOfRunContent = (element) => {
 		switch (nameOf$4(element)) {
-			case "w:t": return childrenOf$1(element).filter((child) => typeof child === "string").join("");
+			case "w:t": return childrenOf$1(element).filter((child) => typeof child === "string").join("").replace(/\r\n?/g, "\n");
 			case "w:tab": return "	";
 			case "w:br": return [void 0, "textWrapping"].includes(attributeOf(element, "w:type")) ? "\n" : "";
 			case "w:cr": return "\n";
@@ -8668,7 +8700,7 @@ EXTERNAL: "External" };
 		const text = properties.preserveTabInEntries ? title : title.replace(/\t/g, " ");
 		return (properties.preserveNewLineInEntries ? text.split("\n") : [text.replace(/\n/g, " ")]).map((line, index) => new TextRun({
 			break: index > 0 ? 1 : void 0,
-			children: line.split("	").flatMap((part, partIndex) => [...partIndex > 0 ? [new Tab()] : [], ...part === "" ? [] : [part]])
+			children: line.split("	").flatMap((part, partIndex) => [...partIndex > 0 ? [new Tab()] : [], ...part === "" ? [] : [new Text(part)]])
 		}));
 	};
 	/**
@@ -8992,7 +9024,12 @@ EXTERNAL: "External" };
 		},
 		setSimpleFieldResult: (element, text) => {
 			const content = element["w:fldSimple"];
-			element["w:fldSimple"] = [...(Array.isArray(content) ? content : [content]).filter((child) => typeof child === "object" && child !== null && "_attr" in child), { "w:r": [textElement(text)] }];
+			const children = Array.isArray(content) ? content : [content];
+			const attributes = children.filter((child) => typeof child === "object" && child !== null && "_attr" in child);
+			const run = children.find((child) => nameOf$3(child) === "w:r");
+			const runContent = run === null || run === void 0 ? void 0 : run["w:r"];
+			const properties = Array.isArray(runContent) ? runContent.filter((child) => nameOf$3(child) === "w:rPr") : [];
+			element["w:fldSimple"] = [...attributes, { "w:r": [...properties, textElement(text)] }];
 		}
 	};
 	/** The estimate of each document's pages, and the numbers of pages its headers and footers show, once its body is written */
@@ -11611,16 +11648,19 @@ MAX: 9026 };
 	/**
 	* Creates word wrap settings element for a WordprocessingML document.
 	*
-	* The wordWrap element specifies whether word wrap should be disabled
-	* for the paragraph.
+	* The wordWrap element specifies whether lines break only between words. Off, they may also break inside the words of
+	* East Asian runs.
+	*
+	* @param breakInsideWords - Whether lines may break inside words: `true` writes w:wordWrap off, as Word does, with
+	* `w:val="0"`, and `false` writes it on, which keeps words whole where a style lets them break
 	*/
-	var createWordWrap = () => new BuilderElement({
+	var createWordWrap = (breakInsideWords) => breakInsideWords ? new BuilderElement({
 		name: "w:wordWrap",
 		attributes: { val: {
 			key: "w:val",
 			value: 0
 		} }
-	});
+	}) : new OnOffElement("w:wordWrap");
 	// src/file/paragraph/frame/frame-properties.ts
 	/**
 	* Drop cap types for paragraph frames.
@@ -11950,7 +11990,7 @@ MAX: 9026 };
 			else if (implicitListParagraphStyle && (options.bullet || options.numbering && !options.numbering.custom)) this.push(createParagraphStyle("ListParagraph"));
 			if (options.keepNext !== void 0) this.push(new OnOffElement("w:keepNext", options.keepNext));
 			if (options.keepLines !== void 0) this.push(new OnOffElement("w:keepLines", options.keepLines));
-			if (options.pageBreakBefore) this.push(new PageBreakBefore());
+			if (options.pageBreakBefore !== void 0) this.push(new OnOffElement("w:pageBreakBefore", options.pageBreakBefore));
 			if (options.frame) this.push(createFrameProperties(options.frame));
 			if (options.widowControl !== void 0) this.push(new OnOffElement("w:widowControl", options.widowControl));
 			if (options.bullet) this.push(new NumberProperties(listKey(BULLET_LIST_REFERENCE, 0), options.bullet.level));
@@ -11991,8 +12031,8 @@ MAX: 9026 };
 			/**
 			*  FIX - END
 			*/
-			if (options.wordWrap) this.push(createWordWrap());
-			if (options.overflowPunctuation) this.push(new OnOffElement("w:overflowPunct", options.overflowPunctuation));
+			if (options.wordWrap !== void 0) this.push(createWordWrap(options.wordWrap));
+			if (options.overflowPunctuation !== void 0) this.push(new OnOffElement("w:overflowPunct", options.overflowPunctuation));
 			if (options.autoSpaceLatinAndEastAsianText !== void 0) this.push(new OnOffElement("w:autoSpaceDE", options.autoSpaceLatinAndEastAsianText));
 			if (options.autoSpaceEastAsianText !== void 0) this.push(new OnOffElement("w:autoSpaceDN", options.autoSpaceEastAsianText));
 			if (options.bidirectional !== void 0) this.push(new OnOffElement("w:bidi", options.bidirectional));
@@ -12347,7 +12387,7 @@ MAX: 9026 };
 	*
 	* @module
 	*/
-	var _excluded$4 = [
+	var _excluded$5 = [
 		"text",
 		"normalText",
 		"script",
@@ -12411,7 +12451,7 @@ MAX: 9026 };
 			var _rest$style;
 			super("m:r");
 			const _ref = typeof options === "string" ? { text: options } : options, { text, normalText, script, literal } = _ref;
-			const style = (_rest$style = _objectWithoutProperties(_ref, _excluded$4).style) !== null && _rest$style !== void 0 ? _rest$style : script === void 0 || script === "roman" ? void 0 : "plain";
+			const style = (_rest$style = _objectWithoutProperties(_ref, _excluded$5).style) !== null && _rest$style !== void 0 ? _rest$style : script === void 0 || script === "roman" ? void 0 : "plain";
 			if (normalText && (style !== void 0 || script !== void 0)) throw new Error("MathRun: normalText can't be given with style or script, which are for math. Give one or the other");
 			if (style !== void 0 && !Object.keys(STYLES).includes(style)) throw new Error(`MathRun: style is "${style}", which isn't one of ${Object.keys(STYLES).join(", ")}`);
 			if (script !== void 0 && !Object.keys(SCRIPTS).includes(script)) throw new Error(`MathRun: script is "${script}", which isn't one of ${Object.keys(SCRIPTS).join(", ")}`);
@@ -15876,13 +15916,16 @@ MAX: 9026 };
 						this.following = [...parts.map((part) => runOf([part])), ...rest.length > 0 ? [runOf(rest)] : []];
 						break;
 					}
-					this.root.push(new DeletedText(child));
+					this.pushText(child);
 					continue;
 				}
 				this.root.push(child);
 			}
-			else if (options.text) this.root.push(new DeletedText(options.text));
+			else if (options.text) this.pushText(options.text);
 			if (options.break) for (let i = 0; i < options.break; i++) this.root.splice(1, 0, createBreak());
+		}
+		pushText(text) {
+			for (const component of textWithBreaks(text, (line) => new DeletedText(line))) this.root.push(component);
 		}
 		get writtenAs() {
 			return this.following.length > 0 ? [this, ...this.following.flatMap((run) => {
@@ -21887,6 +21930,91 @@ MAX: 9026 };
 			this.root.push(this.runProperties);
 		}
 	};
+	// src/file/styles/style/table-style.ts
+	/**
+	* Table style module for WordprocessingML documents.
+	*
+	* Table styles define the formatting of whole tables, such as their borders and cell margins, and of the text in them.
+	*
+	* Reference: ISO/IEC 29500-1, §17.7.6 (Table Styles)
+	*
+	* @module
+	*/
+	var _excluded$4 = [
+		"paragraph",
+		"run",
+		"table"
+	];
+	/**
+	* The table properties of a table style (`w:tblPr`), in the order of `CT_TblPrBase`, with only the elements Word allows
+	* in a style.
+	*/
+	var TableStyleProperties = class extends IgnoreIfEmptyXmlComponent {
+		constructor({ alignment, cellSpacing, indent, borders, shading, margins }) {
+			super("w:tblPr");
+			if (alignment) this.root.push(createAlignment(alignment));
+			if (cellSpacing) this.root.push(createTableCellSpacing(cellSpacing));
+			if (indent) this.root.push(createTableWidthElement("w:tblInd", indent));
+			if (borders) this.root.push(new TableBorders(borders, { fillMissingSides: false }));
+			if (shading) this.root.push(createShading(shading));
+			if (margins) {
+				const cellMargin = createTableCellMargin(margins);
+				if (cellMargin) this.root.push(cellMargin);
+			}
+		}
+	};
+	/**
+	* Represents a table style in a WordprocessingML document.
+	*
+	* Table styles format whole tables: their borders, shading, cell margins and the text in them. A `Table` takes one by
+	* giving its id as `style`, so the look of every table can be changed in one place, as Word's Table Design gallery does.
+	* Base one on `TableNormal` to keep the cell margins Word gives the tables it makes: without it, Word gives cells none.
+	*
+	* Reference: ISO/IEC 29500-1, §17.7.6 (Table Styles)
+	*
+	* ## XSD Schema
+	* ```xml
+	* <xsd:complexType name="CT_Style">
+	*   <xsd:sequence>
+	*     <!-- Style elements including pPr, rPr and tblPr -->
+	*     <xsd:element name="pPr" type="CT_PPrGeneral" minOccurs="0" maxOccurs="1"/>
+	*     <xsd:element name="rPr" type="CT_RPr" minOccurs="0" maxOccurs="1"/>
+	*     <xsd:element name="tblPr" type="CT_TblPrBase" minOccurs="0" maxOccurs="1"/>
+	*   </xsd:sequence>
+	*   <xsd:attribute name="type" type="ST_StyleType" use="optional"/>
+	*   <xsd:attribute name="styleId" type="s:ST_String" use="optional"/>
+	* </xsd:complexType>
+	* ```
+	*
+	* @example
+	* ```typescript
+	* // Word's Table Grid: thin single borders all round and between the cells
+	* const border = { style: BorderStyle.SINGLE, size: 4, color: "auto" };
+	* new StyleForTable({
+	*   id: "TableGrid",
+	*   name: "Table Grid",
+	*   basedOn: "TableNormal",
+	*   table: {
+	*     borders: { top: border, left: border, bottom: border, right: border, insideHorizontal: border, insideVertical: border },
+	*   },
+	* });
+	* ```
+	*/
+	var StyleForTable = class extends Style {
+		constructor(_ref) {
+			let { paragraph, run, table } = _ref, options = _objectWithoutProperties(_ref, _excluded$4);
+			super({
+				type: "table",
+				styleId: options.id
+			}, options);
+			this.root.push(new ParagraphProperties(paragraph, {
+				implicitListParagraphStyle: false,
+				inListOrder: false
+			}));
+			this.root.push(new RunProperties(run));
+			this.root.push(new TableStyleProperties(table !== null && table !== void 0 ? table : {}));
+		}
+	};
 	// src/file/styles/style/default-styles.ts
 	/**
 	* Default styles module for WordprocessingML documents.
@@ -22338,19 +22466,29 @@ MAX: 9026 };
 		const name = (_flat$find2 = [style["w:style"]].flat().find((part) => nameOf$1(part) === "w:name")) === null || _flat$find2 === void 0 || (_flat$find2 = _flat$find2["w:name"]) === null || _flat$find2 === void 0 || (_flat$find2 = _flat$find2._attr) === null || _flat$find2 === void 0 ? void 0 : _flat$find2["w:val"];
 		return name === void 0 ? void 0 : String(name).toLowerCase();
 	};
-	/** Whether a formatted element is a paragraph style, as a `w:style` is when its type isn't given */
-	var isParagraphStyle = (child) => {
+	/** Whether a formatted element is a style of a type, as a `w:style` is a paragraph style when its type isn't given */
+	var isStyleOfType = (child, type) => {
 		var _attributesOf$wType, _attributesOf2;
-		return nameOf$1(child) === "w:style" && ((_attributesOf$wType = (_attributesOf2 = attributesOf(child)) === null || _attributesOf2 === void 0 ? void 0 : _attributesOf2["w:type"]) !== null && _attributesOf$wType !== void 0 ? _attributesOf$wType : "paragraph") === "paragraph";
+		return nameOf$1(child) === "w:style" && ((_attributesOf$wType = (_attributesOf2 = attributesOf(child)) === null || _attributesOf2 === void 0 ? void 0 : _attributesOf2["w:type"]) !== null && _attributesOf$wType !== void 0 ? _attributesOf$wType : "paragraph") === type;
 	};
-	/** Whether a formatted element is a paragraph style marked as the default for paragraphs */
-	var isDefaultParagraphStyle = (child) => {
-		const attributes = isParagraphStyle(child) ? attributesOf(child) : void 0;
+	/** Whether a formatted element is a paragraph style, as a `w:style` is when its type isn't given */
+	var isParagraphStyle = (child) => isStyleOfType(child, "paragraph");
+	/** Whether a formatted element is a style marked as the default for its type */
+	var isDefaultStyleOfType = (child, type) => {
+		const attributes = isStyleOfType(child, type) ? attributesOf(child) : void 0;
 		return (attributes === null || attributes === void 0 ? void 0 : attributes["w:default"]) !== void 0 && ![
 			"0",
 			"false",
 			"off"
 		].includes(String(attributes["w:default"]));
+	};
+	/**
+	* The id of the style marked as the default for each type when no style of the type is: Normal for paragraphs, and
+	* Normal Table for tables
+	*/
+	var DEFAULT_STYLE_IDS = {
+		paragraph: "Normal",
+		table: "TableNormal"
 	};
 	/** A formatted `w:style`, marked as the default for its type */
 	var markedAsDefault = (style) => ({ "w:style": [style["w:style"]].flat().map((part) => part._attr ? { _attr: _objectSpread2(_objectSpread2({}, part._attr), {}, { "w:default": "1" }) } : part) });
@@ -22358,7 +22496,7 @@ MAX: 9026 };
 	* Represents the styles definitions in a WordprocessingML document.
 	*
 	* The styles element contains document defaults, latent styles, and
-	* individual style definitions for paragraphs and characters. Styles provide
+	* individual style definitions for paragraphs, characters and tables. Styles provide
 	* a way to define consistent formatting across a document.
 	*
 	* Reference: http://officeopenxml.com/WPstyles.php
@@ -22399,14 +22537,16 @@ MAX: 9026 };
 			if (options.importedStyles) for (const style of options.importedStyles) this.root.push(style);
 			if (options.paragraphStyles) for (const style of options.paragraphStyles) this.root.push(new StyleForParagraph(style));
 			if (options.characterStyles) for (const style of options.characterStyles) this.root.push(new StyleForCharacter(style));
+			if (options.tableStyles) for (const style of options.tableStyles) this.root.push(new StyleForTable(style));
 		}
 		/**
 		* Writes the styles in the schema's order: the document defaults, the latent styles, then the styles. A style id
 		* can only be used once, so a style replaces an earlier one with its id. That way external styles replace docx's
-		* default styles, and paragraph and character styles replace the default and imported ones. docx's TOC 1 to TOC 9
-		* styles are also replaced by a paragraph style with their name, such as a template's in another language, with an id
-		* of its own. Of several document defaults, or several latent styles, the last is kept. Normal is marked as the
-		* default paragraph style when no style is.
+		* default styles, and paragraph, character and table styles replace the default and imported ones. docx's TOC 1 to
+		* TOC 9 styles are also replaced by a paragraph style with their name, such as a template's in another language, with
+		* an id of its own. Of several document defaults, or several latent styles, the last is kept. Normal is marked as the
+		* default paragraph style when no paragraph style is, and Normal Table as the default table style when no table style
+		* is.
 		*/
 		prepForXml(context) {
 			const xml = super.prepForXml(context);
@@ -22421,7 +22561,8 @@ MAX: 9026 };
 			].includes(nameOf$1(child)) && (ids[index] === void 0 || ids.lastIndexOf(ids[index]) === index));
 			const otherNames = new Set(unique.filter((child) => isParagraphStyle(child) && !isDefaultTableOfContentsStyle(child)).map(styleNameOf));
 			const kept = unique.filter((child) => !isDefaultTableOfContentsStyle(child) || !otherNames.has(styleNameOf(child)));
-			const styles = kept.some(isDefaultParagraphStyle) ? kept : kept.map((child) => isParagraphStyle(child) && styleIdOf(child) === "Normal" ? markedAsDefault(child) : child);
+			const unmarked = Object.entries(DEFAULT_STYLE_IDS).filter(([type]) => !kept.some((child) => isDefaultStyleOfType(child, type)));
+			const styles = kept.map((child) => unmarked.some(([type, id]) => isStyleOfType(child, type) && styleIdOf(child) === id) ? markedAsDefault(child) : child);
 			return { "w:styles": [
 				...named("_attr"),
 				...named("w:docDefaults").slice(-1),
@@ -24688,7 +24829,7 @@ MAX: 9026 };
 			});
 			this.media = new Media((extension) => this.packageParts.takePath("media", "image", extension));
 			if (options.externalStyles !== void 0) {
-				var _options$styles$defau, _options$styles, _options$styles2, _options$styles3;
+				var _options$styles$defau, _options$styles, _options$styles2, _options$styles3, _options$styles4;
 				const given = (_options$styles$defau = (_options$styles = options.styles) === null || _options$styles === void 0 ? void 0 : _options$styles.default) !== null && _options$styles$defau !== void 0 ? _options$styles$defau : {};
 				const defaultStyles = Object.entries(createDefaultStyles(given));
 				const isGiven = ([key]) => given[key] !== void 0;
@@ -24696,6 +24837,7 @@ MAX: 9026 };
 				this.styles = new Styles(_objectSpread2(_objectSpread2({}, externalStyles), {}, {
 					paragraphStyles: (_options$styles2 = options.styles) === null || _options$styles2 === void 0 ? void 0 : _options$styles2.paragraphStyles,
 					characterStyles: (_options$styles3 = options.styles) === null || _options$styles3 === void 0 ? void 0 : _options$styles3.characterStyles,
+					tableStyles: (_options$styles4 = options.styles) === null || _options$styles4 === void 0 ? void 0 : _options$styles4.tableStyles,
 					importedStyles: [
 						...defaultStyles.filter((entry) => !isGiven(entry)).map(([, style]) => style),
 						...externalStyles.importedStyles,
@@ -31296,6 +31438,7 @@ MAX: 9026 };
 	exports.StringValueElement = StringValueElement;
 	exports.StyleForCharacter = StyleForCharacter;
 	exports.StyleForParagraph = StyleForParagraph;
+	exports.StyleForTable = StyleForTable;
 	exports.StyleLevel = StyleLevel;
 	exports.Styles = Styles;
 	exports.SymbolRun = SymbolRun;

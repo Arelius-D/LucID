@@ -1,4 +1,4 @@
-/* @joplin/turndown-plugin-gfm/lib/turndown-plugin-gfm.cjs.js v1.0.72, unchanged, wrapped by scripts/vendor.js: its exports become window.turndownPluginGfm. */
+/* @joplin/turndown-plugin-gfm/lib/turndown-plugin-gfm.cjs.js v1.0.73, unchanged, wrapped by scripts/vendor.js: its exports become window.turndownPluginGfm. */
 (function (exports) {
 'use strict';
 
