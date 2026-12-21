@@ -21,7 +21,7 @@ Your server, any backup, your ISP: all of them are left in the dark.
 
 ## 1-Line Instant Installation
 
-Run this single command on your Linux host, server, or VPS to audit ports, configure UFW rules, integrate your DuckDNS domain, optionally connect [off-site backup](#off-site-backup), and launch LucID inside a clean `~/lucid` directory:
+Run this single command on your Linux host, server, or VPS to audit ports, configure UFW rules, integrate your DuckDNS domain, optionally connect [off-site backup](#off-site-backup) and set up fail2ban, and launch LucID inside a clean `~/lucid` directory:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/Arelius-D/LucID/main/install.sh | bash
@@ -51,7 +51,7 @@ This matters because `docker-compose.yml` and `Caddyfile` are fetched from the s
 
 ### Uninstalling
 
-To completely remove all containers, images, volumes, firewall rules, and saved data:
+To completely remove all containers, images, volumes, firewall rules, the fail2ban jail it set up, and saved data:
 
 ```bash
 ./install.sh --purge
@@ -95,7 +95,7 @@ curl -fsSL https://raw.githubusercontent.com/Arelius-D/LucID/main/install.sh | b
 
 For the development channel, fetch the installer from the `dev` branch instead and append `-s -- --dev`.
 
-Enter `y` when prompted for DuckDNS, then supply your domain and token. The installer detects your public IP and configures `ddns-updater` to keep DuckDNS synced automatically. It then offers [off-site backup](#off-site-backup) to a bucket you already have; skip it if you have none, and connect one later in the app.
+Enter `y` when prompted for DuckDNS, then supply your domain and token. The installer detects your public IP and configures `ddns-updater` to keep DuckDNS synced automatically. It then offers [off-site backup](#off-site-backup) to a bucket you already have; skip it if you have none, and connect one later in the app. Last, it offers fail2ban, which bans an address at the firewall after 10 wrong passphrases in an hour (see [Who may ask](#who-may-ask)).
 
 ### Step 3: Open LucID in your browser
 
@@ -129,6 +129,7 @@ LucID combines zero-trust client cryptography with transport-layer security:
 
 - **100% free and open source.** No paid tiers, no locked features, no tracking, no telemetry.
 - **Client-side E2EE.** Native Web Crypto API (`crypto.subtle`) encrypts your data locally before anything is transmitted.
+- **Passphrase guessing is counted.** The server gives the encrypted vault only to its passphrase and counts wrong ones per address: 5 free, then a wait that doubles each time. Allow, deny or unlock addresses from the host, and let the installer add fail2ban bans. See [Who may ask](#who-may-ask).
 - **Live sync between tabs and devices.** A change saved anywhere shows in every other open tab and device the moment it lands, with no reload and no polling. A note changed in two places at once is merged line by line; only when both changed the same lines are you asked which version to keep, and nothing is lost meanwhile. See [Live sync](#live-sync).
 - **Phone and tablet.** On a touch screen LucID lays itself out for a finger: the note tree and the inspector become drawers, menus and dialogs rise from the bottom as sheets, every control is finger-sized, and the on-screen keyboard never covers the field you type in or its button. A desktop looks and works exactly as before.
 - **Installs as an app.** Chrome and Edge install LucID as an app with its own icon and window, on a desktop and on Android, and on an iPhone or iPad Safari's Add to Home Screen puts it on the Home Screen. It always loads from your server, so it runs the version your server serves, and closing it locks the vault like closing a tab.
@@ -237,10 +238,14 @@ sequenceDiagram
     Note over User,Bucket: Unlock
     User->>Caddy: Open LucID over HTTPS
     Caddy->>Server: Proxy to app:3000
-    Server->>Storage: Read the vault
-    Server-->>User: Ciphertext, salt,<br/>passphrase check
+    Server-->>User: Salt and iterations only
     User->>Crypto: Passphrase<br/>(never sent, never stored)
     Crypto->>Crypto: PBKDF2, two keys,<br/>held in memory only
+    Crypto->>Caddy: Vault request, token
+    Caddy->>Server: Proxy to app:3000
+    Server->>Server: Wrong token: 401, counted,<br/>waits double after 5
+    Server->>Storage: Read the vault
+    Server-->>User: Ciphertext
     Crypto-->>User: Vault decrypted
 
     Note over User,Bucket: Save
@@ -271,7 +276,7 @@ sequenceDiagram
 | Master passphrase | Never transmitted and never stored, anywhere |
 | Record IDs and timestamps | Plaintext. IDs are random and describe nothing; timestamps say when a record was created and changed |
 | KDF parameters (salt, iterations) | Plaintext by design. A salt is not a secret and must be readable to derive your key |
-| Write-token hash | Plaintext SHA-256 of a passphrase-derived token. It authorises writes and cannot decrypt anything |
+| Passphrase-token hash | Plaintext SHA-256 of a passphrase-derived token. It lets the browser read and write the vault, and cannot decrypt anything |
 | Off-site copies, in your bucket | The same ciphertext as the vault, plus a `vault.json` naming which vault they belong to |
 | Off-site storage keys (`.env`, `data/offsite.json`, `data/offsite.env`) | Plaintext on the host, the files LucID writes readable only by their owner. Never sent to a browser |
 
@@ -279,11 +284,11 @@ sequenceDiagram
 
 Your key is derived with PBKDF2-HMAC-SHA256 at 600,000 iterations, using a random 16-byte salt generated uniquely for your vault and stored inside it. Because the salt is per-vault, the same passphrase produces a different key on every installation, so one precomputed table cannot be reused against multiple vaults. The derived key is non-extractable: the browser will not surrender its raw bytes to any script, including LucID's own.
 
-A second key is derived the same way from the same passphrase, with a fixed label added to the salt. It never encrypts anything; it only produces the token that authorises vault writes.
+A second key is derived the same way from the same passphrase, with a fixed label added to the salt. It never encrypts anything; it only produces the token the server checks before it lets the browser read or write the vault.
 
 ### Session handling
 
-While unlocked, the two keys, one for encryption and one for write authorization, exist only in the page's memory. Nothing derived from the passphrase is written to the browser's storage, so reloading the page, closing the tab, or a phone discarding a tab in the background asks for the passphrase again. Locking the vault, or the idle auto-lock firing, drops both keys. The passphrase itself is never persisted in any form.
+While unlocked, the two keys, one for encryption and one for the server's passphrase check, exist only in the page's memory. Nothing derived from the passphrase is written to the browser's storage, so reloading the page, closing the tab, or a phone discarding a tab in the background asks for the passphrase again. Locking the vault, or the idle auto-lock firing, drops both keys. The passphrase itself is never persisted in any form.
 
 Up to 3.4.0 both keys were kept in the browser's IndexedDB, so a reload stayed unlocked. Being non-extractable, they could not be read by any script, but the browser stored their raw bytes in its profile on disk, where any program that copies the profile could read them, and they stayed there after the tab closed, Lock included. Since then every page load deletes that database, but the browser keeps deleted data on disk until it rewrites its storage. To remove it at once, delete the site's data for your LucID address in each browser where you unlocked a version up to 3.4.0 (in the browser's site settings for that address). That also resets LucID's display settings there, such as theme and fonts, and if LucID shares its address with other apps (served under a path), their data in that browser goes too.
 
@@ -318,7 +323,7 @@ To let in only yourself, deny everyone and allow your own: `deny 0.0.0.0/0`, `de
 
 Every counted failure is also one line in `data/auth-failures.log` (`<time> LucID wrong passphrase from <address>`). The installer offers to set up fail2ban on it (`LUCID_FAIL2BAN=yes` for an unattended install): 10 wrong passphrases in an hour ban an address at the firewall for a day, longer each time it comes back. The ban goes in Docker's `DOCKER-USER` chain, because the ports Docker publishes pass around the host's own firewall rules and UFW. `./install.sh --purge` removes the jail again.
 
-Behind a reverse proxy every request arrives from the proxy, so the visitor's address is read from the `X-Forwarded-For` header, and trusted only from loopback and private addresses (`TRUST_PROXY`). People behind one address (an office, a carrier's shared address, a VPN exit) share a count: allow your own address so nobody else's guessing can make you wait.
+Behind a reverse proxy every request arrives from the proxy, so the visitor's address is read from the `X-Forwarded-For` header, and trusted only from loopback and private addresses (`TRUST_PROXY`). If the app's port is reachable from your LAN (its own LAN address, as with macvlan, or a port published on one), set `TRUST_PROXY` to your reverse proxy's address. People behind one address (an office, a carrier's shared address, a VPN exit) share a count: allow your own address so nobody else's guessing can make you wait.
 
 ### What the server logs
 
@@ -468,7 +473,7 @@ docker run -d \
   assarelius/lucid:latest
 ```
 
-Create `data` first and run the app as your own user, as the compose file does: a folder Docker creates for you is owned by root, and the app could not write its vault there. Bound to loopback so the API is reachable only through the TLS reverse proxy you put in front of it. Vault writes require the passphrase-derived write token; reading the encrypted vault does not. Remember that Web Crypto requires HTTPS.
+Create `data` first and run the app as your own user, as the compose file does: a folder Docker creates for you is owned by root, and the app could not write its vault there. Bound to loopback so the API is reachable only through the TLS reverse proxy you put in front of it. Reading and writing the vault both need the passphrase-derived token. Remember that Web Crypto requires HTTPS.
 
 ---
 
