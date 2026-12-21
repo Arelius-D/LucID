@@ -18,6 +18,7 @@ The format is based on Keep a Changelog, and this project adheres to Semantic Ve
 
 ### Fixed
 
+- **Dependencies updated**: @joplin/turndown-plugin-gfm 1.0.72 → 1.0.73, docx 9.18.0 → 9.19.0.
 - **The installer's summary without a domain points somewhere that works**: it offered `http://<IP>:58243`, a port only the host itself answers on. It now gives the SSH tunnel to `http://localhost:58243`, where the encryption works, and says a DuckDNS domain gives access from anywhere.
 
 ---
