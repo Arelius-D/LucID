@@ -10,7 +10,15 @@ The format is based on Keep a Changelog, and this project adheres to Semantic Ve
 
 ### Added
 
+- **Motion that shows what happened**: a folder or tag opens from its header, its notes arriving one after another, and folds back up. Another note comes in from the side of the tree you moved to: further down the list, from below. Folders, Tags and Pinned slide in the order their buttons stand, and the chosen button's mark slides with them. Editor, Split and Preview reshape into each other, as does the split when it turns. On a desktop a side pane slides whole to its edge, with no rewrapping text on the way. A new note drops in while the notes below make room, the trash panel rises from its row, the conflict bar drops into place, and a theme fades into the next. Whatever leaves goes quicker than it came. With the device set to reduce motion, nothing moves.
+
+### Changed
+
+- **The motion that was already there follows the same rules**: hovers and presses answer in 120 ms everywhere; search, menus, sheets, dialogs, drawers and their dimming leave quicker than they come; a phone's drawers open at the pace of a desktop pane.
+
 ### Fixed
+
+- **A folder opening or closing no longer jumps**: its animation was in the stylesheet but never played, because every click rebuilt the whole tree.
 
 ---
 

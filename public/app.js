@@ -3197,6 +3197,7 @@ function renderConflictBar() {
     button("Keep mine", keepMyVersion),
   );
   bar.classList.remove("hidden");
+  sizeToContent(bar, "--bar-h");
 }
 
 // Each action first saves what this tab typed, so the editor never shows
@@ -3624,9 +3625,22 @@ function renderSearchResults() {
   updateTreeRoving(container);
 }
 
+// What the explorer drew last ("search" while a query is live), for its motion: the
+// same view drawn again settles its rows, another view slides its list in.
+let explorerShown = null;
 function renderExplorer() {
   if (!EXPLORER_MODES[state.explorerMode]) state.explorerMode = "folders";
   const active = state.explorerMode;
+  const searching = !!state.searchQuery.trim();
+  const shown = searching ? "search" : active;
+  const tree = document.getElementById(EXPLORER_MODES[active].tree);
+  const order = Object.keys(EXPLORER_MODES);
+  const before =
+    tree && !searching && explorerShown === shown ? rowPlaces(tree) : null;
+  const dir =
+    !searching && EXPLORER_MODES[explorerShown] && explorerShown !== active
+      ? Math.sign(order.indexOf(active) - order.indexOf(explorerShown))
+      : 0;
   Object.entries(EXPLORER_MODES).forEach(([name, m]) => {
     const btn = document.getElementById(m.btn);
     const tree = document.getElementById(m.tree);
@@ -3636,8 +3650,16 @@ function renderExplorer() {
     }
     if (tree) tree.classList.toggle("hidden", name !== active);
   });
-  if (state.searchQuery.trim()) renderSearchResults();
+  if (searching) renderSearchResults();
   else EXPLORER_MODES[active].render();
+  if (tree && before) settleRows(tree, before);
+  else if (tree && dir) slideListIn(tree, dir);
+  placeThumb(
+    document.querySelector(".explorer-toolbar-pill"),
+    ".explorer-pill-btn",
+    dir !== 0,
+  );
+  explorerShown = shown;
 }
 
 function renderAll() {
@@ -3690,6 +3712,305 @@ function sizeTreeGroups(container) {
   });
 }
 
+// ─── MOTION ───────────────────────────────────────
+// The motions started here take their times and curves from styles.css's tokens,
+// so CSS and script stay one system (planning/MOTION.md). Reduced motion keeps
+// what is shown and drops every movement.
+function reducedMotion() {
+  return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+}
+function motionToken(name) {
+  return getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+}
+function motionMs(name) {
+  const v = motionToken(name);
+  return v.endsWith("ms") ? parseFloat(v) : parseFloat(v) * 1000;
+}
+
+// Rows revealed under what was touched drop in from above, one after another, in
+// the order they are read: the first DROP_ROWS of them, the rest with the group.
+// `after` holds them back (ms), as when the rows around must first make room.
+const DROP_ROWS = 8;
+function dropRowsIn(rows, after = 0) {
+  if (reducedMotion()) return;
+  const duration = motionMs("--motion-base");
+  const step = motionMs("--motion-step");
+  const easing = motionToken("--ease-standard");
+  [...rows].slice(0, DROP_ROWS).forEach((el, i) =>
+    el.animate(
+      [
+        { opacity: 0, transform: "translateY(-0.375rem)" },
+        { opacity: 1, transform: "none" },
+      ],
+      { duration, delay: after + i * step, easing, fill: "backwards" },
+    ),
+  );
+}
+
+// A panel that opens to its content's height (styles.css: the trash panel, the
+// conflict bar): the height its children take, kept in a custom property that its
+// max-height, and so its opening, moves to. The children are measured, not the
+// panel, whose own padding may still be on its way in; CSS adds the padding.
+function sizeToContent(el, prop) {
+  if (!el || el.hidden || el.classList.contains("hidden")) return;
+  const boxes = [...el.children]
+    .filter((k) => !k.hidden)
+    .map((k) => k.getBoundingClientRect());
+  if (!boxes.length) return;
+  const top = Math.min(...boxes.map((b) => b.top));
+  const bottom = Math.max(...boxes.map((b) => b.bottom));
+  el.style.setProperty(prop, (bottom - top) / 16 + "rem");
+}
+
+// A folder or tag opened or closed where it is, not by building the tree again:
+// the group's height moves between 0 and its measured height (styles.css,
+// .tree-notes), the chevron turns, and the first rows drop in. A rebuild would
+// draw the group already at its end, leaving nothing to move. A second click
+// mid-motion takes over from wherever the height is.
+function setGroupOpen(header, group, open) {
+  header.classList.toggle("open", open);
+  header.setAttribute("aria-expanded", String(open));
+  group.getAnimations({ subtree: true }).forEach((a) => {
+    if (!(a instanceof CSSTransition)) a.cancel();
+  });
+  if (open) {
+    group.classList.remove("collapsed");
+    group.style.maxHeight = group.scrollHeight / 16 + "rem";
+    dropRowsIn(group.querySelectorAll(":scope > .tree-note"));
+  } else {
+    group.style.maxHeight = "0";
+    group.classList.add("collapsed");
+  }
+  const tree = header.closest('[role="tree"]');
+  if (tree) updateTreeRoving(tree);
+}
+
+// The rows a tree shows, by id, with where each one sits and where its folder (or
+// tag) sits: read before the tree is built again, so what moved can slide from
+// where it was (settleRows).
+function rowPlaces(tree) {
+  const places = new Map();
+  tree.querySelectorAll("[data-tree-id]").forEach((row) => {
+    if (!isTreeItemVisible(row)) return;
+    const wrap = row.closest(".tree-folder");
+    places.set(row.dataset.treeId, {
+      top: row.getBoundingClientRect().top,
+      wrapTop: wrap ? wrap.getBoundingClientRect().top : 0,
+    });
+  });
+  return places;
+}
+
+// After a rebuild of the same view (a note added, moved, deleted or renamed, or a
+// change from another device): what moved slides from its old place to its new
+// one, and a new row drops in where it landed once the rows around have made room.
+// A folder that moved slides whole, its header and its notes together: its notes
+// alone would start outside their group, which clips them (overflow, for folding),
+// and blink in. Inside a folder, a row slides only by how it moved within it. Many
+// new rows at once are a different list, not an edit, and simply appear.
+function settleRows(tree, before) {
+  if (reducedMotion() || !before.size) return;
+  const duration = motionMs("--motion-base");
+  const easing = motionToken("--ease-standard");
+  const slide = (el, dy) => {
+    if (Math.abs(dy) < 1) return;
+    el.animate([{ transform: `translateY(${dy}px)` }, { transform: "none" }], {
+      duration,
+      easing,
+    });
+  };
+  const fresh = [];
+  tree.querySelectorAll("[data-tree-id]").forEach((row) => {
+    if (!isTreeItemVisible(row)) return;
+    const was = before.get(row.dataset.treeId);
+    if (!was) {
+      fresh.push(row);
+      return;
+    }
+    const top = row.getBoundingClientRect().top;
+    const wrap = row.closest(".tree-folder");
+    if (!wrap) {
+      slide(row, was.top - top);
+      return;
+    }
+    const head = wrap.querySelector(":scope > [data-tree-id]");
+    const headWas = head && before.get(head.dataset.treeId);
+    const wrapDy = headWas ? headWas.wrapTop - wrap.getBoundingClientRect().top : 0;
+    if (row === head) slide(wrap, wrapDy);
+    else slide(row, was.top - top - wrapDy);
+  });
+  if (fresh.length && fresh.length <= 3)
+    dropRowsIn(fresh, motionMs("--motion-fast"));
+}
+
+// Folders, Tags, Pinned: the new view's list comes in from the side of the button
+// that was chosen, in the order the buttons stand.
+function slideListIn(tree, dir) {
+  if (reducedMotion()) return;
+  tree.getAnimations().forEach((a) => a.cancel());
+  tree.animate(
+    [
+      { opacity: 0, transform: `translateX(${dir * 0.75}rem)` },
+      { opacity: 1, transform: "none" },
+    ],
+    { duration: motionMs("--motion-base"), easing: motionToken("--ease-standard") },
+  );
+}
+
+// The pressed-in mark of a row of choices (the explorer's views, the view tabs):
+// one element under the buttons (styles.css, .choice-thumb) that slides to the
+// chosen one, so the choice is seen moving rather than one button going out and
+// another lighting up. Its first placing, and every resize, put it in place at once.
+function placeThumb(group, buttonSelector, animate) {
+  if (!group) return;
+  const thumb = group.querySelector(":scope > .choice-thumb");
+  if (!thumb) return;
+  const on = group.querySelector(`:scope > ${buttonSelector}.active`);
+  thumb.classList.toggle("is-off", !on);
+  if (!on) return;
+  thumb.classList.toggle("no-motion", !animate || !thumb.dataset.placed);
+  thumb.style.setProperty("--thumb-x", on.offsetLeft / 16 + "rem");
+  thumb.style.setProperty("--thumb-w", on.offsetWidth / 16 + "rem");
+  thumb.dataset.placed = "y";
+}
+function watchThumb(group, buttonSelector) {
+  if (!group || !window.ResizeObserver) return;
+  new ResizeObserver(() => placeThumb(group, buttonSelector, false)).observe(group);
+}
+
+// A whole area changing its layout: Editor / Split / Preview, a side pane, the
+// theme. One view transition: data-morph and its details on <html> name the panes
+// for its length (styles.css, MORPHS), the page is laid out once, and what moves
+// is a picture of each pane, clipped by its box, never stretched. Without view
+// transitions, or with reduced motion, the change happens at once. A second morph
+// mid-way takes over; only the last one clears the names.
+let morphCount = 0;
+function morph(kind, details, update) {
+  if (!document.startViewTransition || reducedMotion()) {
+    update();
+    return;
+  }
+  // A menu, panel or scrim on its way out as the morph starts (a theme picked
+  // from its menu closes the menu first) finishes going now, or it would be in
+  // the picture of the page before and leave a second time on the page after.
+  document
+    .querySelectorAll(".context-menu, .server-panel, .menu-scrim, .pane-scrim")
+    .forEach((el) => el.getAnimations().forEach((a) => a.finish()));
+  const root = document.documentElement;
+  const mine = ++morphCount;
+  const clear = () => {
+    if (mine !== morphCount) return;
+    Object.keys(root.dataset)
+      .filter((k) => k.startsWith("morph"))
+      .forEach((k) => delete root.dataset[k]);
+  };
+  clear();
+  root.dataset.morph = kind;
+  Object.entries(details).forEach(([k, v]) => {
+    root.dataset["morph" + k[0].toUpperCase() + k.slice(1)] = v;
+  });
+  document.startViewTransition(update).finished.then(clear, clear);
+}
+
+// Which panes a view shows, for its morph: a pane in both views stays and reshapes,
+// one only in the new view comes in, one only in the old leaves.
+const VIEW_PANES = {
+  editor: ["editor"],
+  preview: ["preview"],
+  "split-horizontal": ["editor", "preview"],
+  "split-vertical": ["editor", "preview"],
+};
+function morphView(from, to, update) {
+  const was = VIEW_PANES[from] || [];
+  const now = VIEW_PANES[to] || [];
+  const role = (p) =>
+    was.includes(p) && now.includes(p)
+      ? "stay"
+      : now.includes(p)
+        ? "in"
+        : was.includes(p)
+          ? "out"
+          : "none";
+  const axis = from === "split-vertical" || to === "split-vertical" ? "y" : "x";
+  morph("view", { editor: role("editor"), preview: role("preview"), axis }, update);
+}
+
+// The note on screen changes with the tree's direction (morph "note"): further
+// down the list, the old note leaves upward and the new one comes from below;
+// further up, the other way; with no order between them (a note from elsewhere),
+// one fades into the other. The new note is in place at once, the old one only a
+// picture on its way out, and clicks pass through to the page meanwhile.
+function noteSwapDir(fromId, toId) {
+  const tree = document.getElementById(
+    (EXPLORER_MODES[state.explorerMode] || EXPLORER_MODES.folders).tree,
+  );
+  if (!tree || !fromId || !toId) return "none";
+  const ids = [...tree.querySelectorAll(".tree-note")].map((r) => r.dataset.treeId);
+  const a = ids.indexOf("note:" + fromId);
+  const b = ids.indexOf("note:" + toId);
+  if (a < 0 || b < 0 || a === b) return "none";
+  return b > a ? "down" : "up";
+}
+
+// Another note opened from a tree: the highlight moves between rows where they
+// are, and everything but the explorer renders as renderAll does (renderSelection),
+// through the note morph when it can run. Rebuilding the trees for a change of one
+// class would cut short a folder still opening. While a search is live its list is
+// rebuilt as before.
+function renderAfterSelect() {
+  if (state.searchQuery.trim()) {
+    renderAll();
+    return;
+  }
+  // On a phone the note is picked in the drawer, which lies over the editor; the
+  // morph's pictures would be drawn over the drawer as it slides away. There the
+  // drawer itself uncovers the note, which settles in with its own entrance.
+  const from = shownNoteKey;
+  if (
+    from &&
+    from !== state.activeNoteId &&
+    document.startViewTransition &&
+    !reducedMotion() &&
+    !isCompactLayout()
+  ) {
+    const dir = noteSwapDir(from, state.activeNoteId);
+    // The morph carries the change, so the note's own entrance must not play
+    // inside it as well (renderActiveNote plays it for a change it sees).
+    shownNoteKey = state.activeNoteId;
+    morph("note", { dir }, renderSelection);
+    return;
+  }
+  renderSelection();
+}
+
+function renderSelection() {
+  Object.values(EXPLORER_MODES).forEach((m) => {
+    const tree = document.getElementById(m.tree);
+    if (!tree) return;
+    tree.querySelectorAll(".tree-note").forEach((row) => {
+      const on = row.dataset.treeId === "note:" + state.activeNoteId;
+      row.classList.toggle("active", on);
+      row.setAttribute("aria-selected", String(on));
+    });
+    tree
+      .querySelectorAll('.tree-folder-header[data-tree-id^="folder:"]')
+      .forEach((h) =>
+        h.classList.toggle(
+          "active",
+          h.dataset.treeId === "folder:" + state.activeFolderId,
+        ),
+      );
+    updateTreeRoving(tree);
+  });
+  renderActiveNote();
+  renderTOC();
+  renderMetrics();
+  renderTags();
+  renderTrashPanel();
+  renderConflictBar();
+  updateVaultShield();
+}
+
 function renderTree() {
   const container = document.getElementById("folder-tree");
   if (!container) return;
@@ -3724,11 +4045,10 @@ function renderTree() {
       header.tabIndex = -1;
       header.dataset.treeId = "folder:" + folder.id;
 
+      // One chevron, turned by CSS while the folder is open (.open .tree-caret).
       const caretHtml = isEmpty
         ? '<span class="tree-caret-blank" aria-hidden="true"></span>'
-        : isOpen
-          ? ICONS.chevronOpen
-          : ICONS.chevron;
+        : ICONS.chevron;
       const folderIconHtml =
         isOpen && !isEmpty ? ICONS.folderOpen : ICONS.folderClosed;
       const countHtml = isEmpty
@@ -3737,13 +4057,23 @@ function renderTree() {
       header.innerHTML = `${caretHtml}${folderIconHtml} <span>${escapeHtml(folder.name)}</span>${countHtml}`;
       addRowMoreButton(header, "Folder actions");
 
+      // Opened and closed in place (setGroupOpen), so the group can move.
       header.addEventListener("click", () => {
         state.activeFolderId = folder.id;
-        if (state.openFolderIds.has(folder.id))
-          state.openFolderIds.delete(folder.id);
-        else state.openFolderIds.add(folder.id);
+        const open = !state.openFolderIds.has(folder.id);
+        if (open) state.openFolderIds.add(folder.id);
+        else state.openFolderIds.delete(folder.id);
         saveTreeState();
-        renderTree();
+        container
+          .querySelectorAll(".tree-folder-header.active")
+          .forEach((h) => h.classList.remove("active"));
+        header.classList.add("active");
+        header.classList.toggle("open", open);
+        // An empty folder has nothing to open: only its remembered state changes.
+        if (isEmpty) return;
+        const glyph = header.children[1];
+        if (glyph) glyph.outerHTML = open ? ICONS.folderOpen : ICONS.folderClosed;
+        setGroupOpen(header, notesContainer, open);
       });
 
       // Drop target: a note dragged onto this folder header moves into it.
@@ -3868,7 +4198,7 @@ function renderTree() {
           state.trashPreviewId = null; // any live selection leaves the trash preview
           state.activeNoteId = note.id;
           state.activeFolderId = note.folderId;
-          renderAll();
+          renderAfterSelect();
         });
 
         // Right-click context menu for Note
@@ -3933,7 +4263,7 @@ function renderPinnedTree() {
       state.trashPreviewId = null; // any live selection leaves the trash preview
       state.activeNoteId = note.id;
       state.activeFolderId = note.folderId;
-      renderAll();
+      renderAfterSelect();
     });
 
     noteEl.addEventListener("contextmenu", (e) => {
@@ -3984,14 +4314,16 @@ function renderTagTree() {
       header.setAttribute("aria-expanded", String(isOpen));
       header.tabIndex = -1;
       header.dataset.treeId = "tag:" + tag;
-      header.innerHTML = `${isOpen ? ICONS.chevronOpen : ICONS.chevron}${ICONS.tag} <span>#${escapeHtml(tag)}</span><span class="count-badge">${tagNotes.length}</span>`;
+      header.innerHTML = `${ICONS.chevron}${ICONS.tag} <span>#${escapeHtml(tag)}</span><span class="count-badge">${tagNotes.length}</span>`;
       addRowMoreButton(header, "Tag actions");
 
+      // Opened and closed in place, as a folder is (setGroupOpen).
       header.addEventListener("click", () => {
-        if (state.openTagNames.has(tag)) state.openTagNames.delete(tag);
-        else state.openTagNames.add(tag);
+        const open = !state.openTagNames.has(tag);
+        if (open) state.openTagNames.add(tag);
+        else state.openTagNames.delete(tag);
         saveTreeState();
-        renderTagTree();
+        setGroupOpen(header, notesContainer, open);
       });
 
       header.addEventListener("contextmenu", (e) => {
@@ -4047,7 +4379,7 @@ function renderTagTree() {
           state.trashPreviewId = null; // any live selection leaves the trash preview
           state.activeNoteId = note.id;
           state.activeFolderId = note.folderId;
-          renderAll();
+          renderAfterSelect();
         });
 
         noteEl.addEventListener("contextmenu", (e) => {
@@ -5424,8 +5756,10 @@ function renderTrashPanel() {
   const emptyBtn = document.getElementById("btn-trash-empty");
   if (emptyBtn) emptyBtn.hidden = !tf.length && !tn.length;
   list.innerHTML = "";
+  const panel = document.getElementById("trash-panel");
   if (!tf.length && !tn.length) {
     list.innerHTML = '<div class="empty-state">Trash is empty</div>';
+    sizeToContent(panel, "--panel-h");
     return;
   }
   tf.forEach((folder) => {
@@ -5506,6 +5840,7 @@ function renderTrashPanel() {
     list.appendChild(el);
   });
   updateTreeRoving(list);
+  sizeToContent(panel, "--panel-h");
 }
 
 async function renameTagGlobal(oldTag) {
@@ -5633,6 +5968,7 @@ function renderActiveNote() {
       .forEach((t) => t.classList.remove("active"));
     const tabPreview = document.getElementById("tab-mode-preview");
     if (tabPreview) tabPreview.classList.add("active");
+    placeThumb(document.querySelector(".view-tabs"), ".view-tab", true);
     renderPreview(tp.content || "");
     return;
   }
@@ -6043,54 +6379,65 @@ function initSplitHandle() {
 // persisted mode when leaving the trash preview. Choosing a view tab is itself
 // an explicit exit from the trash preview - the pane then belongs to the LIVE
 // active note again, in the mode the user just chose.
-function setViewMode(mode) {
+// The state changes at once; the screen follows, through a morph when the view
+// was chosen by hand (animate), at once when it is restored at start.
+function setViewMode(mode, { animate = false } = {}) {
   const tabEditor = document.getElementById("tab-mode-editor");
   const tabSplit = document.getElementById("tab-mode-split");
   const tabPreview = document.getElementById("tab-mode-preview");
   const splitContainer = document.getElementById("editor-split");
   const wasTrashPreview = state.trashPreviewId !== null;
+  const from = state.viewMode;
   state.trashPreviewId = null;
-
   state.viewMode = mode;
-  [tabEditor, tabSplit, tabPreview].forEach(
-    (t) => t && t.classList.remove("active"),
-  );
-  splitContainer.className = "editor-split mode-" + mode;
-
-  const iconSpan = tabSplit ? tabSplit.querySelector(".split-tab-icon") : null;
-
-  if (mode === "editor") {
-    tabEditor && tabEditor.classList.add("active");
-    if (iconSpan) iconSpan.innerHTML = ICONS.gridMixed;
-  } else if (mode.startsWith("split")) {
-    tabSplit && tabSplit.classList.add("active");
-    if (iconSpan) {
-      // One glyph, turned: lin-grid-9's centre line is vertical for two columns and
-      // horizontal (rotated) for two rows, so the icon IS the layout it produces.
-      iconSpan.innerHTML =
-        mode === "split-horizontal"
-          ? ICONS.gridSplit
-          : ICONS.gridSplit.replace(
-              'class="icon-svg"',
-              'class="icon-svg turn-90"',
-            );
-    }
-    tabSplit.title =
-      mode === "split-horizontal"
-        ? "Split View (Side-by-Side Left/Right — Click to switch to Top/Bottom)"
-        : "Split View (Top/Bottom — Click to switch to Left/Right)";
-  } else if (mode === "preview") {
-    tabPreview && tabPreview.classList.add("active");
-    if (iconSpan) iconSpan.innerHTML = ICONS.gridMixed;
-  }
-
   localStorage.setItem("lucid-view-mode", mode);
-  if (wasTrashPreview) {
-    renderActiveNote();
-    renderTOC();
-    renderTags();
-    renderMetrics();
-  }
+
+  const apply = () => {
+    [tabEditor, tabSplit, tabPreview].forEach(
+      (t) => t && t.classList.remove("active"),
+    );
+    splitContainer.className = "editor-split mode-" + mode;
+
+    const iconSpan = tabSplit
+      ? tabSplit.querySelector(".split-tab-icon")
+      : null;
+
+    if (mode === "editor") {
+      tabEditor && tabEditor.classList.add("active");
+      if (iconSpan) iconSpan.innerHTML = ICONS.gridMixed;
+    } else if (mode.startsWith("split")) {
+      tabSplit && tabSplit.classList.add("active");
+      if (iconSpan) {
+        // One glyph, turned: lin-grid-9's centre line is vertical for two columns and
+        // horizontal (rotated) for two rows, so the icon IS the layout it produces.
+        iconSpan.innerHTML =
+          mode === "split-horizontal"
+            ? ICONS.gridSplit
+            : ICONS.gridSplit.replace(
+                'class="icon-svg"',
+                'class="icon-svg turn-90"',
+              );
+      }
+      tabSplit.title =
+        mode === "split-horizontal"
+          ? "Split View (Side-by-Side Left/Right — Click to switch to Top/Bottom)"
+          : "Split View (Top/Bottom — Click to switch to Left/Right)";
+    } else if (mode === "preview") {
+      tabPreview && tabPreview.classList.add("active");
+      if (iconSpan) iconSpan.innerHTML = ICONS.gridMixed;
+    }
+
+    if (wasTrashPreview) {
+      renderActiveNote();
+      renderTOC();
+      renderTags();
+      renderMetrics();
+    }
+    placeThumb(document.querySelector(".view-tabs"), ".view-tab", animate);
+  };
+
+  if (animate && from && from !== mode) morphView(from, mode, apply);
+  else apply();
 }
 
 function initViewModeTabs() {
@@ -6098,21 +6445,27 @@ function initViewModeTabs() {
   const tabSplit = document.getElementById("tab-mode-split");
   const tabPreview = document.getElementById("tab-mode-preview");
 
+  const byHand = { animate: true };
   if (tabEditor)
-    tabEditor.addEventListener("click", () => setViewMode("editor"));
+    tabEditor.addEventListener("click", () => setViewMode("editor", byHand));
 
   if (tabSplit) {
     tabSplit.addEventListener("click", () => {
       if (state.viewMode === "split-horizontal") {
-        setViewMode("split-vertical");
+        setViewMode("split-vertical", byHand);
       } else {
-        setViewMode("split-horizontal");
+        setViewMode("split-horizontal", byHand);
       }
     });
   }
 
   if (tabPreview)
-    tabPreview.addEventListener("click", () => setViewMode("preview"));
+    tabPreview.addEventListener("click", () => setViewMode("preview", byHand));
+  watchThumb(document.querySelector(".view-tabs"), ".view-tab");
+  watchThumb(
+    document.querySelector(".explorer-toolbar-pill"),
+    ".explorer-pill-btn",
+  );
 
   // First-run default: split with preview ON, stacked top/bottom (works on any screen width).
   const savedMode =
@@ -6166,6 +6519,14 @@ function applyTheme(themeId) {
     const t = THEMES.find((x) => x.id === themeId);
     hljsTheme.href = `vendor/hljs-styles/${(t && t.hljs) || "github-dark"}.min.css`;
   }
+}
+
+// A theme picked from the menu: the new colours cross-fade over the old (morph
+// "look"). Only colours change, so the two pictures line up. A font or a text
+// size changes at once: every line moves, and a cross-fade would show each line
+// twice. The theme restored at start is applied at once (applyTheme).
+function pickTheme(themeId) {
+  morph("look", {}, () => applyTheme(themeId));
 }
 
 // Three themes, one mechanism — mirrors the font-set picker exactly: a table,
@@ -6236,25 +6597,25 @@ function initThemePicker() {
         label: "Warm Linen",
         active: current === "warm-linen",
         icon: ICONS.sun,
-        action: () => applyTheme("warm-linen"),
+        action: () => pickTheme("warm-linen"),
       },
       {
         label: "Amber Hour",
         active: current === "amber-hour",
         icon: ICONS.sunFog,
-        action: () => applyTheme("amber-hour"),
+        action: () => pickTheme("amber-hour"),
       },
       {
         label: "Dusk Ember",
         active: current === "dusk-ember",
         icon: ICONS.moon,
-        action: () => applyTheme("dusk-ember"),
+        action: () => pickTheme("dusk-ember"),
       },
       {
         label: "Dracula",
         active: current === "dracula-official",
         icon: ICONS.ghost,
-        action: () => applyTheme("dracula-official"),
+        action: () => pickTheme("dracula-official"),
       },
       { divider: true },
       {
@@ -6264,7 +6625,7 @@ function initThemePicker() {
         submenuItems: catppuccinFlavors.map((f) => ({
           label: f.label,
           active: f.id === current,
-          action: () => applyTheme(f.id),
+          action: () => pickTheme(f.id),
         })),
       },
     ];
@@ -7621,15 +7982,26 @@ document.addEventListener("DOMContentLoaded", async () => {
   const btnExpandLeft = document.getElementById("btn-expand-left");
   const btnToggleLeft = document.getElementById("btn-toggle-left");
 
+  // On a desktop a pane slides whole to its edge and the editor takes the room
+  // (morph); a drawer on a touch screen has its own motion (PHONE AND TABLET).
+  const morphPane = (side, open, drawerMq, update) => {
+    if (window.matchMedia(drawerMq).matches) update();
+    else morph("panes", { [side]: open ? "in" : "out" }, update);
+  };
+
   if (btnToggleLeft && sidebarLeft && btnExpandLeft) {
-    btnToggleLeft.addEventListener("click", () => {
-      sidebarLeft.classList.add("collapsed");
-      btnExpandLeft.classList.remove("hidden");
-    });
-    btnExpandLeft.addEventListener("click", () => {
-      sidebarLeft.classList.remove("collapsed");
-      btnExpandLeft.classList.add("hidden");
-    });
+    btnToggleLeft.addEventListener("click", () =>
+      morphPane("left", false, COMPACT_MQ, () => {
+        sidebarLeft.classList.add("collapsed");
+        btnExpandLeft.classList.remove("hidden");
+      }),
+    );
+    btnExpandLeft.addEventListener("click", () =>
+      morphPane("left", true, COMPACT_MQ, () => {
+        sidebarLeft.classList.remove("collapsed");
+        btnExpandLeft.classList.add("hidden");
+      }),
+    );
   }
 
   // Inspector toggle mirrors the left sidebar: an in-panel collapse button, and
@@ -7643,14 +8015,18 @@ document.addEventListener("DOMContentLoaded", async () => {
         "hidden",
         !sidebarRight.classList.contains("collapsed"),
       );
-    btnToggleRight.addEventListener("click", () => {
-      sidebarRight.classList.add("collapsed");
-      syncRight();
-    });
-    btnExpandRight.addEventListener("click", () => {
-      sidebarRight.classList.remove("collapsed");
-      syncRight();
-    });
+    btnToggleRight.addEventListener("click", () =>
+      morphPane("right", false, INSPECTOR_DRAWER_MQ, () => {
+        sidebarRight.classList.add("collapsed");
+        syncRight();
+      }),
+    );
+    btnExpandRight.addEventListener("click", () =>
+      morphPane("right", true, INSPECTOR_DRAWER_MQ, () => {
+        sidebarRight.classList.remove("collapsed");
+        syncRight();
+      }),
+    );
     syncRight(); // collapsed by default → expand button visible on load
   }
 

@@ -546,6 +546,11 @@
   --motion-base: 0.2s;
   --motion-slow: 0.35s;
   --ease-standard: cubic-bezier(0.16, 1, 0.3, 1);
+  /* What leaves: starts gently and gets out fast, in 60 to 70 % of the time its
+     entrance takes (MOTION in planning). */
+  --ease-exit: cubic-bezier(0.55, 0, 1, 0.45);
+  /* Whole areas changing size: a side pane, Editor / Split / Preview. */
+  --motion-layout: 0.28s;
   --motion-step: 0.02s; /* the gap between rows arriving one after another */
   /* How far things move as they come and go: 1, or 0 with reduced motion,
      which leaves the fades and drops every movement (ENTRANCES AND EXITS). */
@@ -1105,9 +1110,8 @@ body {
   background: var(--bg-base);
   color: var(--text-primary);
   line-height: 1.5;
-  transition:
-    background var(--motion-base) var(--ease-standard),
-    color var(--motion-base) var(--ease-standard);
+  /* No transition: a theme picked from the menu cross-fades as a whole (MORPHS,
+     "look"); a colour fade here as well would run under it, twice. */
 }
 
 /* Controls take the interface font like the rest of the page. A browser draws
@@ -1182,7 +1186,7 @@ textarea {
   cursor: col-resize;
   flex-shrink: 0;
   z-index: var(--z-raised);
-  transition: background var(--motion-fast);
+  transition: background var(--motion-fast) var(--ease-standard);
 }
 .sidebar-resizer.resizing {
   background: var(--accent);
@@ -1304,10 +1308,11 @@ textarea {
   display: inline-flex;
   align-items: center;
   gap: var(--space-sm);
+  /* Hover and press feedback: --motion-fast, as every control's. */
   transition:
-    color var(--motion-base) var(--ease-standard),
-    background var(--motion-base) var(--ease-standard),
-    box-shadow var(--motion-base) var(--ease-standard);
+    color var(--motion-fast) var(--ease-standard),
+    background var(--motion-fast) var(--ease-standard),
+    box-shadow var(--motion-fast) var(--ease-standard);
   white-space: nowrap;
 }
 @media (hover: hover) {
@@ -1335,10 +1340,10 @@ textarea {
   font-size: var(--text-base);
   opacity: 0.75;
   transition:
-    transform var(--motion-base) var(--ease-standard),
-    opacity var(--motion-base) var(--ease-standard),
-    filter var(--motion-base) var(--ease-standard),
-    color var(--motion-base) var(--ease-standard);
+    transform var(--motion-fast) var(--ease-standard),
+    opacity var(--motion-fast) var(--ease-standard),
+    filter var(--motion-fast) var(--ease-standard),
+    color var(--motion-fast) var(--ease-standard);
   color: inherit;
   display: inline-flex;
   align-items: center;
@@ -1359,9 +1364,10 @@ textarea {
   flex-direction: column;
   overflow: hidden;
   user-select: none;
-  transition:
-    width var(--motion-fast) var(--ease-standard),
-    opacity var(--motion-base) var(--ease-standard);
+  /* No transition of its own on a desktop: a pane closing or opening is one
+     morph (MORPHS), laid out once, so its text never rewraps on the way. A
+     width that animated squeezed the text line by line and laid the editor out
+     again on every frame. The drawers on touch screens slide (PHONE AND TABLET). */
   background: var(--bg-surface);
 }
 
@@ -1464,11 +1470,12 @@ textarea {
      shown the moment it opens (no wait, below): openSearch puts the cursor in
      it in the same click, and a field still hidden cannot take it. Waiting on
      the opening as well left the cursor on the search button, so typing went
-     nowhere until the field was clicked again. */
+     nowhere until the field was clicked again. Closing is quicker than
+     opening, on the exit curve. */
   transition:
-    opacity var(--motion-base) var(--ease-standard),
-    transform var(--motion-base) var(--ease-standard),
-    visibility 0s var(--motion-base);
+    opacity var(--motion-fast) var(--ease-exit),
+    transform var(--motion-fast) var(--ease-exit),
+    visibility 0s var(--motion-fast);
 }
 .explorer-search .search-lead {
   flex-shrink: 0;
@@ -1510,19 +1517,25 @@ textarea {
   }
 }
 
-/* Morph: the toolbar gives way to the search field */
+/* Morph: the toolbar gives way to the search field. What arrives takes
+   --motion-base on the standard curve; what gives way goes quicker, on the exit
+   curve. */
 .explorer-toolbar-pill {
   transition: opacity var(--motion-base) var(--ease-standard);
 }
 .tree-header-row.searching .explorer-toolbar-pill {
   opacity: 0;
   pointer-events: none;
+  transition: opacity var(--motion-fast) var(--ease-exit);
 }
 .tree-header-row.searching .explorer-search {
   opacity: 1;
   visibility: visible;
   transform: scale(1);
-  transition-delay: 0s;
+  transition:
+    opacity var(--motion-base) var(--ease-standard),
+    transform var(--motion-base) var(--ease-standard),
+    visibility 0s;
 }
 
 /* EXPLORER STREAMLINED TOOLBAR ROW (ANCHORED SIDE-BY-SIDE WITH FIXED GAP) */
@@ -1597,10 +1610,10 @@ textarea {
   justify-content: center;
   gap: var(--space-xs);
   transition:
-    color var(--motion-base) var(--ease-standard),
-    background var(--motion-base) var(--ease-standard),
-    border-color var(--motion-base) var(--ease-standard),
-    box-shadow var(--motion-base) var(--ease-standard);
+    color var(--motion-fast) var(--ease-standard),
+    background var(--motion-fast) var(--ease-standard),
+    border-color var(--motion-fast) var(--ease-standard),
+    box-shadow var(--motion-fast) var(--ease-standard);
 }
 @media (hover: hover) {
   .explorer-pill-btn:hover {
@@ -1618,6 +1631,53 @@ textarea {
   border-color: transparent;
   box-shadow: var(--pressed);
   font-weight: 600;
+}
+
+/* THE SLIDING PRESSED MARK. In the explorer's pill and the view tabs the chosen
+   button's bevel is one element under the buttons, which slides to the button
+   chosen (app.js placeThumb) instead of one button going out and another lighting
+   up. The buttons sit above it; the chosen one keeps its colour, the mark carries
+   the bevel. Placed at once on its first showing and on every resize. */
+.explorer-toolbar-pill,
+.view-tabs {
+  position: relative;
+}
+.choice-thumb {
+  position: absolute;
+  top: var(--space-2xs);
+  bottom: var(--space-2xs);
+  left: 0;
+  width: var(--thumb-w, 0);
+  translate: var(--thumb-x, 0) 0;
+  border-radius: calc(var(--radius-lg) - var(--space-2xs));
+  background: var(--bg-surface);
+  box-shadow: var(--pressed);
+  pointer-events: none;
+  transition:
+    translate var(--motion-base) var(--ease-standard),
+    width var(--motion-base) var(--ease-standard);
+}
+.choice-thumb.no-motion,
+.choice-thumb.is-off {
+  transition: none;
+}
+.choice-thumb.is-off {
+  opacity: 0;
+}
+.explorer-toolbar-pill > .explorer-pill-btn,
+.view-tabs > .view-tab {
+  position: relative;
+  z-index: 1;
+}
+.explorer-toolbar-pill > .explorer-pill-btn.active,
+.view-tabs > .view-tab.active {
+  background: transparent;
+  box-shadow: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .choice-thumb {
+    transition: none;
+  }
 }
 
 /* FIXED CONFINEMENT & ALIGNMENT FOR ACTION PILL BUTTONS */
@@ -1671,8 +1731,8 @@ textarea {
   font-weight: 600;
   color: var(--text-secondary);
   transition:
-    background var(--motion-fast),
-    color var(--motion-fast);
+    background var(--motion-fast) var(--ease-standard),
+    color var(--motion-fast) var(--ease-standard);
   position: relative;
 }
 @media (hover: hover) {
@@ -1699,6 +1759,20 @@ textarea {
   height: 0.875rem;
   color: var(--text-muted);
   flex-shrink: 0;
+}
+/* In the trees the caret is one glyph that turns: lin-arrow-right-1 turned a
+   quarter is lin-arrow-down, path for path, so at rest it reads exactly as the
+   two glyphs did, and between the two it can move. */
+.tree-folder-header .tree-caret {
+  transition: rotate var(--motion-base) var(--ease-standard);
+}
+.tree-folder-header.open .tree-caret {
+  rotate: 90deg;
+}
+@media (prefers-reduced-motion: reduce) {
+  .tree-folder-header .tree-caret {
+    transition: none;
+  }
 }
 /* The caret follows its row's state: muted at rest like the count badge, the
    row's own colour once the row is hovered, active or a drop target. */
@@ -1731,12 +1805,25 @@ textarea {
   flex-direction: column;
   gap: var(--space-xs);
   overflow: hidden;
-  transition: max-height var(--motion-slow) var(--ease-standard);
+  /* A folder or tag opening moves its group's height from 0 to the measured
+     height (setGroupOpen); closing folds it back up, faster. The tree is not
+     rebuilt for either, so the height has a start to move from. */
+  transition:
+    max-height var(--motion-base) var(--ease-standard),
+    margin-top var(--motion-base) var(--ease-standard),
+    padding-top var(--motion-base) var(--ease-standard);
 }
 .tree-notes.collapsed {
   max-height: 0;
   margin-top: 0;
   padding-top: 0;
+  transition-duration: var(--motion-fast);
+  transition-timing-function: var(--ease-exit);
+}
+@media (prefers-reduced-motion: reduce) {
+  .tree-notes {
+    transition: none;
+  }
 }
 
 .tree-note {
@@ -1749,8 +1836,8 @@ textarea {
   font-size: var(--text-sm);
   color: var(--text-secondary);
   transition:
-    background var(--motion-fast),
-    color var(--motion-fast);
+    background var(--motion-fast) var(--ease-standard),
+    color var(--motion-fast) var(--ease-standard);
 }
 @media (hover: hover) {
   .tree-note:hover {
@@ -1836,7 +1923,7 @@ select:focus-visible,
   background: transparent;
   width: 100%;
   text-align: left;
-  transition: background var(--motion-fast);
+  transition: background var(--motion-fast) var(--ease-standard);
 }
 @media (hover: hover) {
   .context-menu-item:hover {
@@ -2125,13 +2212,43 @@ select:focus-visible,
 .trash-panel {
   background: var(--bg-surface);
   border-top: var(--hairline) solid var(--border);
-  max-height: 14rem;
+  /* Its content's measured height (app.js sizeToContent, --panel-h) with its own
+     padding and edge, at most 14rem: it rises from the Trash row to it as it
+     opens, the tree above giving room, and folds back down, quicker, as it
+     closes. */
+  max-height: min(
+    calc(var(--panel-h, 14rem) + 2 * var(--space-sm) + var(--hairline)),
+    14rem
+  );
   overflow-y: auto;
   overflow-x: hidden; /* clip long names like .sidebar-body does; never a horizontal bar */
   padding: var(--space-sm) var(--space-md);
+  transition:
+    max-height var(--motion-base) var(--ease-standard),
+    padding-block var(--motion-base) var(--ease-standard),
+    opacity var(--motion-base) var(--ease-standard),
+    display var(--motion-base);
+  transition-behavior: allow-discrete;
 }
 .trash-panel[hidden] {
   display: none;
+  max-height: 0;
+  padding-block: 0;
+  opacity: 0;
+  transition-duration: var(--motion-fast);
+  transition-timing-function: var(--ease-exit);
+}
+@starting-style {
+  .trash-panel:not([hidden]) {
+    max-height: 0;
+    padding-block: 0;
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .trash-panel {
+    transition: none;
+  }
 }
 .trash-list {
   display: flex;
@@ -2532,6 +2649,37 @@ select:focus-visible,
   color: var(--text-primary);
   font-size: var(--text-sm);
   flex-shrink: 0;
+  /* It drops into place over the editor, opening to its content's measured
+     height (app.js sizeToContent, --bar-h) with its own padding, so the editor
+     moves down with it instead of jumping, and folds back up, quicker, once the
+     choice is made. */
+  overflow: hidden;
+  max-height: calc(var(--bar-h, 16rem) + 2 * var(--space-xs));
+  transition:
+    max-height var(--motion-base) var(--ease-standard),
+    padding-block var(--motion-base) var(--ease-standard),
+    opacity var(--motion-base) var(--ease-standard),
+    display var(--motion-base);
+  transition-behavior: allow-discrete;
+}
+.conflict-bar.hidden {
+  max-height: 0;
+  padding-block: 0;
+  opacity: 0;
+  transition-duration: var(--motion-fast);
+  transition-timing-function: var(--ease-exit);
+}
+@starting-style {
+  .conflict-bar:not(.hidden) {
+    max-height: 0;
+    padding-block: 0;
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .conflict-bar {
+    transition: none;
+  }
 }
 .conflict-bar-text {
   flex: 1 1 16rem;
@@ -2778,7 +2926,7 @@ select:focus-visible,
   display: flex;
   align-items: center;
   justify-content: center;
-  transition: background var(--motion-fast);
+  transition: background var(--motion-fast) var(--ease-standard);
 }
 @media (hover: hover) {
   .btn-tag-add:hover {
@@ -2799,9 +2947,9 @@ select:focus-visible,
   cursor: pointer;
   color: var(--text-secondary);
   transition:
-    color var(--motion-fast),
-    background var(--motion-fast),
-    border-color var(--motion-fast);
+    color var(--motion-fast) var(--ease-standard),
+    background var(--motion-fast) var(--ease-standard),
+    border-color var(--motion-fast) var(--ease-standard);
 }
 @media (hover: hover) {
   .toc-item:hover {
@@ -2977,7 +3125,7 @@ select:focus-visible,
   font-weight: 600;
   border-radius: var(--radius-sm);
   cursor: pointer;
-  transition: opacity var(--motion-fast);
+  transition: opacity var(--motion-fast) var(--ease-standard);
 }
 
 .btn-modal-secondary {
@@ -3734,8 +3882,10 @@ select:focus-visible,
       env(safe-area-inset-bottom) 0;
     opacity: 1;
     box-shadow: var(--shadow-lg);
+    /* A drawer opens as a desktop pane does (MORPHS): over --motion-layout, and
+       closes quicker, on the exit curve. */
     transition:
-      transform var(--motion-base) var(--ease-standard),
+      transform var(--motion-layout) var(--ease-standard),
       visibility 0s;
   }
   .right-pane.collapsed {
@@ -3743,7 +3893,7 @@ select:focus-visible,
     visibility: hidden;
     pointer-events: none;
     transition:
-      transform var(--motion-base) var(--ease-standard),
+      transform var(--motion-base) var(--ease-exit),
       visibility 0s var(--motion-base);
   }
   .right-pane:not(.collapsed) ~ .pane-scrim {
@@ -3776,7 +3926,7 @@ select:focus-visible,
     opacity: 1;
     box-shadow: var(--shadow-lg);
     transition:
-      transform var(--motion-base) var(--ease-standard),
+      transform var(--motion-layout) var(--ease-standard),
       visibility 0s;
   }
   /* Closed: slid out and invisible, but still laid out, so the tree's measured
@@ -3786,7 +3936,7 @@ select:focus-visible,
     visibility: hidden;
     pointer-events: none;
     transition:
-      transform var(--motion-base) var(--ease-standard),
+      transform var(--motion-base) var(--ease-exit),
       visibility 0s var(--motion-base);
   }
   .left-pane:not(.collapsed) ~ .pane-scrim {
@@ -3879,6 +4029,7 @@ select:focus-visible,
     opacity: 0;
     transform: translateY(calc(100% * var(--motion-shift)));
     transition-duration: var(--motion-fast);
+    transition-timing-function: var(--ease-exit);
   }
   @starting-style {
     .left-pane.footer-open .sidebar-footer {
@@ -4848,6 +4999,7 @@ select:focus-visible,
 .context-menu.hidden {
   opacity: 0;
   pointer-events: none;
+  transition-timing-function: var(--ease-exit);
 }
 @starting-style {
   .context-menu:not(.hidden) {
@@ -4866,6 +5018,7 @@ select:focus-visible,
 .server-panel.as-sheet.hidden {
   transform: translateY(calc(100% * var(--motion-shift)));
   transition-duration: var(--motion-fast);
+  transition-timing-function: var(--ease-exit);
 }
 @starting-style {
   .context-menu.as-sheet:not(.hidden),
@@ -4892,9 +5045,10 @@ select:focus-visible,
 .menu-scrim {
   opacity: 0;
   pointer-events: none;
+  /* Going: quicker, on the exit curve, as the drawer or sheet it sits under. */
   transition:
-    opacity var(--motion-base) var(--ease-standard),
-    display var(--motion-base);
+    opacity var(--motion-fast) var(--ease-exit),
+    display var(--motion-fast);
   transition-behavior: allow-discrete;
 }
 .right-pane:not(.collapsed) ~ .pane-scrim,
@@ -4903,6 +5057,10 @@ select:focus-visible,
 .server-panel.as-sheet:not(.hidden) ~ .menu-scrim {
   opacity: 1;
   pointer-events: auto;
+  transition:
+    opacity var(--motion-base) var(--ease-standard),
+    display var(--motion-base);
+  transition-behavior: allow-discrete;
 }
 @starting-style {
   .right-pane:not(.collapsed) ~ .pane-scrim,
@@ -4925,6 +5083,7 @@ select:focus-visible,
   opacity: 0;
   pointer-events: none;
   transition-duration: var(--motion-fast);
+  transition-timing-function: var(--ease-exit);
 }
 .modal-card {
   transition: transform var(--motion-base) var(--ease-standard);
@@ -5015,6 +5174,256 @@ select:focus-visible,
 #markdown-textarea.note-enter,
 #markdown-preview.note-enter {
   animation: enter-from-above var(--motion-base) var(--ease-standard);
+}
+
+/* ─── MORPHS ─────────────────────────────────────────
+   A whole area changing its layout, as one view transition (app.js morph):
+   Editor / Split / Preview and the split's turn ("view"), a side pane closing or
+   opening on a desktop ("panes"), another note opened from a tree ("note"), the
+   theme ("look"; a font or text size changes at once, see app.js pickTheme).
+   data-morph and its details
+   sit on <html> for its length, and the panes carry names only then. The page is
+   laid out once, at the end. What moves is a picture of each pane at its final
+   layout, clipped by its moving box (object-fit: none), never stretched, so no
+   text squeezes or rewraps on the way. A pane in both layouts stays and reshapes;
+   one coming in slides from its side, one leaving goes to its side, in the order
+   the tabs stand (editor left or above, preview right or below). Everything not
+   named changes at once. Reduced motion, or a browser without view transitions,
+   changes at once throughout. */
+html[data-morph="view"] .editor-pane,
+html[data-morph="note"] .editor-pane {
+  view-transition-name: lucid-editor;
+}
+html[data-morph="view"] .preview-pane,
+html[data-morph="note"] .preview-pane {
+  view-transition-name: lucid-preview;
+}
+html[data-morph="panes"] .left-pane {
+  view-transition-name: lucid-left;
+}
+html[data-morph="panes"] .right-pane {
+  view-transition-name: lucid-right;
+}
+html[data-morph="panes"] .center-pane {
+  view-transition-name: lucid-center;
+}
+html[data-morph="view"]::view-transition-old(root),
+html[data-morph="panes"]::view-transition-old(root),
+html[data-morph="note"]::view-transition-old(root) {
+  display: none;
+}
+html[data-morph="view"]::view-transition-new(root),
+html[data-morph="panes"]::view-transition-new(root),
+html[data-morph="note"]::view-transition-new(root) {
+  animation: none;
+}
+/* The pictures in a morph take no clicks: a click lands on the page beneath,
+   already in its new state, so clicking from note to note never loses one. */
+::view-transition {
+  pointer-events: none;
+}
+html[data-morph="look"]::view-transition-old(root),
+html[data-morph="look"]::view-transition-new(root) {
+  animation-duration: var(--motion-base);
+}
+
+::view-transition-group(lucid-editor),
+::view-transition-group(lucid-preview),
+::view-transition-group(lucid-left),
+::view-transition-group(lucid-right),
+::view-transition-group(lucid-center) {
+  animation-duration: var(--motion-layout);
+  animation-timing-function: var(--ease-standard);
+  overflow: clip;
+}
+/* The editor and the preview draw no background of their own (the split behind
+   them does), so one that stays and reshapes is given it: passing over the other
+   it then covers it, instead of both texts showing through each other. One coming
+   in keeps none, or it would cover the one leaving before that one has gone. */
+html[data-morph-editor="stay"]::view-transition-group(lucid-editor),
+html[data-morph-preview="stay"]::view-transition-group(lucid-preview) {
+  background: var(--bg-base);
+}
+::view-transition-old(lucid-editor),
+::view-transition-new(lucid-editor),
+::view-transition-old(lucid-preview),
+::view-transition-new(lucid-preview),
+::view-transition-old(lucid-left),
+::view-transition-new(lucid-left),
+::view-transition-old(lucid-right),
+::view-transition-new(lucid-right),
+::view-transition-old(lucid-center),
+::view-transition-new(lucid-center) {
+  width: 100%;
+  height: 100%;
+  object-fit: none;
+  object-position: left top;
+  animation: none;
+}
+
+/* A pane that stays shows its new layout from the first frame. */
+html[data-morph-editor="stay"]::view-transition-old(lucid-editor),
+html[data-morph-preview="stay"]::view-transition-old(lucid-preview),
+html[data-morph="panes"]::view-transition-old(lucid-center),
+html[data-morph="panes"]:not([data-morph-left])::view-transition-old(lucid-left),
+html[data-morph="panes"]:not([data-morph-right])::view-transition-old(lucid-right) {
+  opacity: 0;
+}
+
+/* Editor and preview coming in and going out, beside each other (x) or above
+   and below (y, a top-and-bottom split on either side of the change). What comes
+   in waits until what leaves has gone (the delay), so the two texts are never on
+   screen over each other. */
+html[data-morph-axis="x"][data-morph-editor="in"]::view-transition-new(lucid-editor) {
+  animation: morph-from-left var(--motion-base) var(--ease-standard) var(--motion-fast) both;
+}
+html[data-morph-axis="x"][data-morph-editor="out"]::view-transition-old(lucid-editor) {
+  animation: morph-to-left var(--motion-fast) var(--ease-exit) both;
+}
+html[data-morph-axis="x"][data-morph-preview="in"]::view-transition-new(lucid-preview) {
+  animation: morph-from-right var(--motion-base) var(--ease-standard) var(--motion-fast) both;
+}
+html[data-morph-axis="x"][data-morph-preview="out"]::view-transition-old(lucid-preview) {
+  animation: morph-to-right var(--motion-fast) var(--ease-exit) both;
+}
+html[data-morph-axis="y"][data-morph-editor="in"]::view-transition-new(lucid-editor) {
+  animation: morph-from-above var(--motion-base) var(--ease-standard) var(--motion-fast) both;
+}
+html[data-morph-axis="y"][data-morph-editor="out"]::view-transition-old(lucid-editor) {
+  animation: morph-to-above var(--motion-fast) var(--ease-exit) both;
+}
+html[data-morph-axis="y"][data-morph-preview="in"]::view-transition-new(lucid-preview) {
+  animation: morph-from-below var(--motion-base) var(--ease-standard) var(--motion-fast) both;
+}
+html[data-morph-axis="y"][data-morph-preview="out"]::view-transition-old(lucid-preview) {
+  animation: morph-to-below var(--motion-fast) var(--ease-exit) both;
+}
+
+/* Another note: the old one leaves the way the tree was walked and the new one
+   comes from the other side, once the old has gone (app.js noteSwapDir). Down the
+   list, up and in from below; up the list, the reverse; no order, a fade. */
+html[data-morph="note"][data-morph-dir="down"]::view-transition-old(lucid-editor),
+html[data-morph="note"][data-morph-dir="down"]::view-transition-old(lucid-preview) {
+  animation: morph-to-above var(--motion-fast) var(--ease-exit) both;
+}
+html[data-morph="note"][data-morph-dir="down"]::view-transition-new(lucid-editor),
+html[data-morph="note"][data-morph-dir="down"]::view-transition-new(lucid-preview) {
+  animation: morph-from-below var(--motion-base) var(--ease-standard) var(--motion-fast) both;
+}
+html[data-morph="note"][data-morph-dir="up"]::view-transition-old(lucid-editor),
+html[data-morph="note"][data-morph-dir="up"]::view-transition-old(lucid-preview) {
+  animation: morph-to-below var(--motion-fast) var(--ease-exit) both;
+}
+html[data-morph="note"][data-morph-dir="up"]::view-transition-new(lucid-editor),
+html[data-morph="note"][data-morph-dir="up"]::view-transition-new(lucid-preview) {
+  animation: morph-from-above var(--motion-base) var(--ease-standard) var(--motion-fast) both;
+}
+html[data-morph="note"][data-morph-dir="none"]::view-transition-old(lucid-editor),
+html[data-morph="note"][data-morph-dir="none"]::view-transition-old(lucid-preview) {
+  animation: morph-fade-out var(--motion-fast) var(--ease-exit) both;
+}
+html[data-morph="note"][data-morph-dir="none"]::view-transition-new(lucid-editor),
+html[data-morph="note"][data-morph-dir="none"]::view-transition-new(lucid-preview) {
+  animation: morph-fade-in var(--motion-base) var(--ease-standard) var(--motion-fast) both;
+}
+@keyframes morph-fade-out {
+  to {
+    opacity: 0;
+  }
+}
+@keyframes morph-fade-in {
+  from {
+    opacity: 0;
+  }
+}
+
+/* A side pane slides whole to its edge and back; closing is quicker. */
+html[data-morph-left="in"]::view-transition-new(lucid-left) {
+  animation: pane-from-left var(--motion-layout) var(--ease-standard) both;
+}
+html[data-morph-left="out"]::view-transition-old(lucid-left) {
+  animation: pane-to-left var(--motion-base) var(--ease-exit) both;
+}
+html[data-morph-right="in"]::view-transition-new(lucid-right) {
+  animation: pane-from-right var(--motion-layout) var(--ease-standard) both;
+}
+html[data-morph-right="out"]::view-transition-old(lucid-right) {
+  animation: pane-to-right var(--motion-base) var(--ease-exit) both;
+}
+html[data-morph-left="out"]::view-transition-group(lucid-left),
+html[data-morph-right="out"]::view-transition-group(lucid-right),
+html[data-morph-left="out"]::view-transition-group(lucid-center),
+html[data-morph-right="out"]::view-transition-group(lucid-center) {
+  animation-duration: var(--motion-base);
+}
+
+@keyframes morph-from-left {
+  from {
+    opacity: 0;
+    translate: -2rem 0;
+  }
+}
+@keyframes morph-to-left {
+  to {
+    opacity: 0;
+    translate: -2rem 0;
+  }
+}
+@keyframes morph-from-right {
+  from {
+    opacity: 0;
+    translate: 2rem 0;
+  }
+}
+@keyframes morph-to-right {
+  to {
+    opacity: 0;
+    translate: 2rem 0;
+  }
+}
+@keyframes morph-from-above {
+  from {
+    opacity: 0;
+    translate: 0 -2rem;
+  }
+}
+@keyframes morph-to-above {
+  to {
+    opacity: 0;
+    translate: 0 -2rem;
+  }
+}
+@keyframes morph-from-below {
+  from {
+    opacity: 0;
+    translate: 0 2rem;
+  }
+}
+@keyframes morph-to-below {
+  to {
+    opacity: 0;
+    translate: 0 2rem;
+  }
+}
+@keyframes pane-from-left {
+  from {
+    translate: -100% 0;
+  }
+}
+@keyframes pane-to-left {
+  to {
+    translate: -100% 0;
+  }
+}
+@keyframes pane-from-right {
+  from {
+    translate: 100% 0;
+  }
+}
+@keyframes pane-to-right {
+  to {
+    translate: 100% 0;
+  }
 }
 
 /* ─── VISIBILITY UTILITY ─────────────────────────────── */
