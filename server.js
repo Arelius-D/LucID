@@ -1532,7 +1532,7 @@ async function mapLimit(items, limit, fn) {
 }
 
 const pkg = require('./package.json');
-const APP_VERSION = process.env.VERSION || pkg.version || '3.10.0';
+const APP_VERSION = process.env.VERSION || pkg.version || '3.11.0-dev';
 
 // REST Endpoints
 app.get('/api/version', (req, res) => {
