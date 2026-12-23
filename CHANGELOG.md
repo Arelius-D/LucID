@@ -18,6 +18,7 @@ The format is based on Keep a Changelog, and this project adheres to Semantic Ve
 
 ### Fixed
 
+- **Dependencies updated**: marked 18.4.2 → 18.4.4.
 - **A folder opening or closing no longer jumps**: its animation was in the stylesheet but never played, because every click rebuilt the whole tree.
 
 ---
