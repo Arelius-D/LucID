@@ -12,6 +12,8 @@ The format is based on Keep a Changelog, and this project adheres to Semantic Ve
 
 ### Fixed
 
+- **The README's roadmap crosses off note sharing, which is not getting built**: Download already gives any note as Markdown, PDF or Word to send however you like, and a share link would hand out your server's address. Phase 3 shows as completed. Already on `main` since 3.10.0, as a documentation correction.
+
 ---
 
 ## [3.10.0] - 2026-12-23
