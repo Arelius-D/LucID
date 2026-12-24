@@ -633,7 +633,7 @@ Nothing needs configuring. The bundled Caddy passes the stream through as it is.
 - [x] Bi-directional synchronized scrolling & cursor line auto-tracking between Editor and Preview (`v2.11.0`).
 - [x] Right-click editor formatting context menu, clipboard actions, and cross-platform formatting shortcuts (`v2.12.0`).
 
-### Phase 3: Export and vault backup mechanics (in progress)
+### Phase 3: Export and vault backup mechanics (completed)
 
 - [x] **Server-side vault history.** Every state of the vault is recorded in a content-addressed store with generational retention, at a path of your choice, restorable from the command line (`v2.22.0`) and in the app (`v2.23.0`).
 - [x] **Live sync between tabs and devices.** Changes stream to every open tab as they are saved, saves send only what changed, and a note changed in two places merges line by line (`v2.22.0`).
@@ -641,7 +641,7 @@ Nothing needs configuring. The bundled Caddy passes the stream through as it is.
 - [x] **Encrypted vault export and import (`.lucid`).** The whole encrypted vault as one file, to keep anywhere (a USB stick, Nextcloud, Dropbox, a NAS), and restored from that file in the browser, in the server panel or on a new server's first screen (`v3.1.0`).
 - [x] **Word Document Export (`.docx`).** A real Word file written in the browser by `docx` from the note's Markdown, with headings, lists, checklists, tables, quotes, code and links as Word's own, preserving LucID's zero-trust E2EE boundary (`v3.8.0`).
 - [x] **In-Browser Document & Migration Import Engine (`.doc`, `.docx`, `.pptx`, `.pdf`, `.html`, `.xml`, `.csv`, `.json`).** 100% client-side conversion into Markdown before client-side encryption: Word, PowerPoint, PDF and CSV by anydoc, HTML by turndown, XML and JSON in-house (`v2.15.0`, rebuilt in `v2.21.0`).
-- [ ] **Zero-Trust Ephemeral Note Sharing.** Encrypt individual notes in-browser using temporary fragment keys (`#key`) for secure public sharing without giving the server decryption access.
+- ~~**Zero-Trust Ephemeral Note Sharing.** Encrypt individual notes in-browser using temporary fragment keys (`#key`) for secure public sharing without giving the server decryption access.~~ Not getting built: Download already gives you any note as Markdown, PDF or Word to send however you like, and a share link would hand out your server's address to everyone it reaches.
 
 ---
 
