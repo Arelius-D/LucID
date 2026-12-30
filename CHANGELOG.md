@@ -12,6 +12,7 @@ The format is based on Keep a Changelog, and this project adheres to Semantic Ve
 
 ### Fixed
 
+- **Dependencies updated**: @fontsource/atkinson-hyperlegible-mono 5.3.1 → 6.0.1, @fontsource/atkinson-hyperlegible-next 5.3.1 → 6.0.1, @fontsource/cascadia-code 5.3.1 → 6.0.2, @fontsource/geist 5.3.1 → 6.0.2, @fontsource/geist-mono 5.3.1 → 6.0.2, @fontsource/ibm-plex-mono 5.3.2 → 6.0.2, @fontsource/ibm-plex-sans 5.3.1 → 6.0.2, @fontsource/ibm-plex-serif 5.3.1 → 6.0.2, @fontsource/inconsolata 5.3.1 → 6.0.2, @fontsource/inter 5.3.2 → 6.0.2, @fontsource/jetbrains-mono 5.3.1 → 6.0.2, @fontsource/literata 5.3.1 → 6.0.3, @fontsource/lora 5.3.1 → 6.0.2, @fontsource/nunito 5.3.1 → 6.0.2, @fontsource/roboto-slab 5.3.1 → 6.0.2, @fontsource/source-code-pro 5.3.2 → 6.0.3, @fontsource/source-sans-3 5.3.2 → 6.0.2, @fontsource/source-serif-4 5.3.2 → 6.0.3, docx 9.19.0 → 9.23.0, marked 18.4.4 → 18.4.5.
 - **The README's roadmap crosses off note sharing, which is not getting built**: Download already gives any note as Markdown, PDF or Word to send however you like, and a share link would hand out your server's address. Phase 3 shows as completed. Already on `main` since 3.10.0, as a documentation correction.
 
 ---
