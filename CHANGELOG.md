@@ -12,6 +12,7 @@ The format is based on Keep a Changelog, and this project adheres to Semantic Ve
 
 ### Fixed
 
+- **Dependencies updated**: dompurify 3.5.2 → 3.5.3.
 - **The icons no longer look jagged beside the text**: with a graphics card, Chrome smooths a drawn line in only four steps, which shows on a screen of normal density. LucID now turns each icon into a small picture in your browser, as smooth as the text, and redraws it when you zoom or move to another screen. The drawings, their sizes and their colours are the same.
 
 ---
