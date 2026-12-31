@@ -674,7 +674,7 @@ LucID is built on excellent open-source work:
 - [anydoc](https://github.com/firecrawl/anydoc) by [Firecrawl](https://github.com/firecrawl) for in-browser Word, PowerPoint, PDF and CSV conversion.
 - [docx](https://github.com/dolanmiu/docx) by [@dolanmiu](https://github.com/dolanmiu) for writing Word files in the browser.
 - [highlight.js](https://github.com/highlightjs/highlight.js) for syntax highlighting.
-- [Blade Iconsax](https://github.com/saade/blade-iconsax) by [@saade](https://github.com/saade) for the Iconsax Linear vector UI icons.
+- [Iconsax](https://iconsax.io) for the drawings of the UI icons, its free Linear set, and [Blade Iconsax](https://github.com/saade/blade-iconsax) by [@saade](https://github.com/saade) for the SVG files.
 - [Fontsource](https://fontsource.org/) for the self-hostable packages of every font LucID offers, and the designers of those typefaces.
 - [Caddy](https://github.com/caddyserver/caddy) for zero-touch Let's Encrypt TLS provisioning.
 - [DDNS Updater](https://github.com/qdm12/ddns-updater) by [@qmcgaw](https://github.com/qmcgaw) for automated multi-provider dynamic DNS syncing.
