@@ -12,6 +12,8 @@ The format is based on Keep a Changelog, and this project adheres to Semantic Ve
 
 ### Fixed
 
+- **The README credits Iconsax for the icon drawings**: it named only Blade Iconsax, which packages them. Already on `main` since 3.10.2, as a documentation correction.
+
 ---
 
 ## [3.10.2] - 2026-12-31
