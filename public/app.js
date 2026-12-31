@@ -121,6 +121,86 @@ const ICONS = {
   more: `<svg class="icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M5 10c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2zM19 10c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2zM12 10c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2z"/></svg>`,
 };
 
+// ─── SMOOTH ICONS ───────────────────────────────────
+// With a graphics card, Chrome smooths a drawn line in only four steps (Chromium
+// issue 40827297), so on a screen of normal density the icons look jagged beside
+// the text. A bitmap keeps every step. So each icon is drawn once by the
+// processor and its svg shows that bitmap in its own colour. The element, its
+// size and its colour rules stay as they are; in print, in high contrast and
+// wherever this cannot run, the svg paints itself.
+const SMOOTH_ICON = ".icon-svg, .modal-warning-svg, .modal-prompt-svg";
+const iconBitmaps = new Map();
+const iconBitmapSheet =
+  "adoptedStyleSheets" in document ? new CSSStyleSheet() : null;
+
+// The number of the bitmap for one drawing at one size, made on first use.
+function iconBitmapId(drawing, size, stroke) {
+  // Twice the pixels it covers, so it is still sharp when it grows under the pointer.
+  const px = Math.round(2 * size * devicePixelRatio);
+  const key = `${px} ${stroke} ${drawing}`;
+  const known = iconBitmaps.get(key);
+  if (known) return known;
+  const id = String(iconBitmaps.size + 1);
+  iconBitmaps.set(key, id);
+  const img = new Image();
+  img.onload = () => {
+    const canvas = document.createElement("canvas");
+    canvas.width = canvas.height = px;
+    // willReadFrequently is what keeps this canvas off the graphics card.
+    const ctx = canvas.getContext("2d", { willReadFrequently: true });
+    ctx.drawImage(img, 0, 0, px, px);
+    iconBitmapSheet.insertRule(
+      `@media screen and (forced-colors: none) { svg[data-bitmap="${id}"] { stroke: none; background: currentColor; mask: url(${canvas.toDataURL()}) center / 100% 100% no-repeat; } }`,
+    );
+  };
+  img.src =
+    "data:image/svg+xml," +
+    encodeURIComponent(
+      `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="${px}" height="${px}" fill="none" stroke="#000" ${stroke}>${drawing}</svg>`,
+    );
+  return id;
+}
+
+function smoothIcons(roots) {
+  const icons = new Set();
+  for (const root of roots) {
+    if (root.nodeType !== Node.ELEMENT_NODE) continue;
+    if (root.matches(SMOOTH_ICON)) icons.add(root);
+    for (const svg of root.querySelectorAll(SMOOTH_ICON)) icons.add(svg);
+  }
+  // Every size is read before anything is written: one style pass for them all.
+  const read = Array.from(icons, (svg) => {
+    const s = getComputedStyle(svg);
+    return {
+      svg,
+      size: parseFloat(s.width),
+      stroke: `stroke-width="${s.strokeWidth}" stroke-linecap="${s.strokeLinecap}" stroke-linejoin="${s.strokeLinejoin}" stroke-miterlimit="${s.strokeMiterlimit}"`,
+      // The off-site line is a live layer over the cloud, not part of its drawing.
+      drawing: svg.innerHTML.replace(/<path[^>]*offsite-trace[^>]*><\/path>/, ""),
+    };
+  });
+  for (const { svg, size, stroke, drawing } of read)
+    if (size) svg.dataset.bitmap = iconBitmapId(drawing, size, stroke);
+}
+
+if (iconBitmapSheet) {
+  document.adoptedStyleSheets = [...document.adoptedStyleSheets, iconBitmapSheet];
+  // Runs before the next paint, so a redrawn list never shows its raw icons.
+  new MutationObserver((changes) =>
+    smoothIcons(changes.flatMap((c) => [...c.addedNodes])),
+  ).observe(document.body, { childList: true, subtree: true });
+  // Now, and again whenever zoom or another screen changes the pixel density.
+  const drawForDensity = () => {
+    smoothIcons([document.body]);
+    matchMedia(`(resolution: ${devicePixelRatio}dppx)`).addEventListener(
+      "change",
+      drawForDensity,
+      { once: true },
+    );
+  };
+  drawForDensity();
+}
+
 const AUTH_MAGIC_SENTINEL = "LUCID_VAULT_AUTHENTICATED_V1";
 
 // First-run view: editor + preview stacked top/bottom (works on any screen width).
