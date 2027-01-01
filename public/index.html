@@ -58,6 +58,13 @@
       rel="stylesheet"
       href="vendor/hljs-styles/github-dark.min.css"
     />
+    <!-- On paper code always wears the colours made for a white page, whatever theme
+       is on screen: after the link above, so it wins there -->
+    <link
+      rel="stylesheet"
+      media="print"
+      href="vendor/hljs-styles/github.min.css"
+    />
     <script src="vendor/purify.min.js"></script>
     <script src="vendor/marked.umd.js"></script>
     <script src="vendor/highlight.min.js"></script>
@@ -614,6 +621,13 @@
                 <span>Preview</span>
               </button>
             </div>
+
+            <!-- After a note link was followed: back to the note it was in. A phone
+               has no room for it here and shows the row under the bar instead. -->
+            <button id="btn-note-back" type="button" class="note-back hidden">
+              <span class="note-back-icon" aria-hidden="true"></span>
+              <span class="note-back-name"></span>
+            </button>
           </div>
 
           <div class="top-bar-right">
@@ -748,6 +762,11 @@
           aria-live="polite"
         ></div>
 
+        <button id="btn-note-back-row" type="button" class="note-back-row hidden">
+          <span class="note-back-icon" aria-hidden="true"></span>
+          <span class="note-back-name"></span>
+        </button>
+
         <!-- AUTO-FIT EDITOR/PREVIEW PANE -->
         <div id="editor-split" class="editor-split mode-editor">
           <div class="editor-pane">
@@ -805,6 +824,12 @@
             </div>
           </section>
           <section>
+            <h6>LINKED FROM</h6>
+            <div id="linked-from-container" class="toc-list">
+              <small class="empty-state">No notes link here</small>
+            </div>
+          </section>
+          <section>
             <div class="tags-header">
               <h6>TAGS</h6>
               <button
@@ -846,6 +871,89 @@
     <!-- Phones only: behind a menu or a badge's panel when it rises as a bottom
        sheet. A tap here dismisses it without reaching what lies underneath. -->
     <div id="menu-scrim" class="menu-scrim" aria-hidden="true"></div>
+
+    <!-- THE LIST AT THE CURSOR: the notes to link after typing [[ -->
+    <div
+      id="note-list"
+      class="context-menu note-list hidden"
+      role="listbox"
+      aria-label="Notes to link"
+    ></div>
+
+    <!-- THE COMMAND PALETTE, and on a phone the Link sheet (initPalette) -->
+    <div
+      id="palette"
+      class="palette hidden"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Command palette"
+    >
+      <div class="palette-box">
+        <div class="context-menu-title palette-title">Link</div>
+        <div class="palette-field">
+          <span id="palette-icon" class="palette-icon" aria-hidden="true"></span>
+          <input
+            type="text"
+            id="palette-input"
+            class="palette-input"
+            role="combobox"
+            aria-expanded="true"
+            aria-controls="palette-list"
+            aria-autocomplete="list"
+            aria-label="A note, a command, or a web address"
+            autocomplete="off"
+            autocapitalize="off"
+            spellcheck="false"
+            enterkeyhint="go"
+          />
+        </div>
+        <div
+          id="palette-list"
+          class="palette-list"
+          role="listbox"
+          aria-label="Results"
+        ></div>
+        <div id="palette-foot" class="palette-foot"></div>
+      </div>
+    </div>
+
+    <!-- THE PALETTE'S SHORTCUT (openShortcutDialog) -->
+    <div
+      id="modal-shortcut"
+      class="modal-backdrop hidden"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="modal-shortcut-title"
+    >
+      <div class="modal-card">
+        <div class="modal-icon" id="modal-shortcut-icon"></div>
+        <h3 id="modal-shortcut-title">Palette Shortcut</h3>
+        <div
+          id="shortcut-keys"
+          class="shortcut-keys"
+          role="button"
+          tabindex="0"
+          aria-describedby="shortcut-note"
+          aria-live="polite"
+        ></div>
+        <p id="shortcut-note" class="shortcut-note" aria-live="polite">
+          Press the keys you want.
+        </p>
+        <div class="modal-actions">
+          <button id="shortcut-btn-cancel" class="btn-modal-secondary">
+            Cancel
+          </button>
+          <button id="shortcut-btn-save" class="btn-modal-primary">
+            Use These Keys
+          </button>
+        </div>
+        <button
+          id="shortcut-btn-reset"
+          type="button"
+          class="shortcut-reset"
+        ></button>
+      </div>
+    </div>
 
     <!-- IN-APP PROMPT MODAL -->
     <div

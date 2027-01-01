@@ -2906,8 +2906,13 @@ function refreshAfterMerge(activeBefore, activeBeforeSig) {
     renderTOC();
     renderMetrics();
     renderTags();
+  } else {
+    // The open note is the same, but a note it links to may have been renamed,
+    // trashed or deleted on the other device.
+    redrawNoteLinks();
   }
   renderExplorer();
+  renderLinkedFrom();
   renderTrashPanel();
   renderConflictBar();
 }
@@ -3446,7 +3451,7 @@ function extractTitleFromContent(content) {
   if (!content) return "Untitled";
   const lines = content.trim().split("\n");
   if (!lines.length) return "Untitled";
-  const firstLine = lines[0].replace(/^[#\s*->]+/, "").trim();
+  const firstLine = noteLinksAsText(lines[0]).replace(/^[#\s*->]+/, "").trim();
   return firstLine.substring(0, 50) || "Untitled";
 }
 
@@ -3641,7 +3646,7 @@ function noteMatchesQuery(n, q) {
     (n.tags && n.tags.some((t) => t.toLowerCase().includes(q))) ||
     (typeof n.content === "string" &&
       !n.content.startsWith("ENC:") &&
-      n.content.toLowerCase().includes(q))
+      noteLinksAsText(n.content).toLowerCase().includes(q))
   );
 }
 
@@ -3746,6 +3751,7 @@ function renderAll() {
   renderExplorer();
   renderActiveNote();
   renderTOC();
+  renderLinkedFrom();
   renderMetrics();
   renderTags();
   renderTrashPanel();
@@ -3974,7 +3980,9 @@ function morph(kind, details, update) {
   // from its menu closes the menu first) finishes going now, or it would be in
   // the picture of the page before and leave a second time on the page after.
   document
-    .querySelectorAll(".context-menu, .server-panel, .menu-scrim, .pane-scrim")
+    .querySelectorAll(
+      ".context-menu, .server-panel, .palette, .menu-scrim, .pane-scrim",
+    )
     .forEach((el) => el.getAnimations().forEach((a) => a.finish()));
   const root = document.documentElement;
   const mine = ++morphCount;
@@ -4084,6 +4092,7 @@ function renderSelection() {
   });
   renderActiveNote();
   renderTOC();
+  renderLinkedFrom();
   renderMetrics();
   renderTags();
   renderTrashPanel();
@@ -5188,11 +5197,41 @@ async function renameNote(note) {
   requestSave();
 }
 
-// The name a note's files share: its title, with the characters file systems
-// refuse replaced. The Markdown download, the PDF and the Word file carry the
-// same name.
+// The name of anything that leaves LucID as a file: plain letters, digits, spaces
+// and . _ - only, so it reads the same on every system and in every ZIP program.
+// Accents come off through Unicode's own decomposition (å is a + a ring), so there
+// is no table per language to keep. Quotes and brackets go, other symbols become a
+// dash, and what has no plain form (ø, ß, Cyrillic, emoji) is left out.
+function plainFileName(name, fallback) {
+  const plain = String(name || "")
+    .normalize("NFKD")
+    .replace(/[\u0300-\u036f"'`*()[\]{}]/g, "")
+    .replace(/[!-,/:-@\\^|~\u2010-\u2015\u2044]/g, "-")
+    .replace(/[^A-Za-z0-9 ._-]/g, "")
+    .replace(/-{2,}/g, "-")
+    .replace(/ {2,}/g, " ")
+    .replace(/^[ .-]+|[ .-]+$/g, "");
+  return plain || fallback;
+}
+
+// The Markdown download, the PDF, the Word file and the folder ZIP share it.
 function noteFileName(note) {
-  return ((note && note.title) || "Untitled").replace(/[/\\?%*:|"<>]/g, "-");
+  return plainFileName(note && note.title, "note");
+}
+
+// One name per note for files that end up in the same folder. Compared without
+// case, because Windows and macOS see "Plan.md" and "plan.md" as one file.
+function uniqueNoteFileNames(notes) {
+  const taken = new Set();
+  const names = new Map();
+  for (const note of notes) {
+    const base = noteFileName(note);
+    let name = base;
+    for (let i = 2; taken.has(name.toLowerCase()); i++) name = `${base}-${i}`;
+    taken.add(name.toLowerCase());
+    names.set(note.id, `${name}.md`);
+  }
+  return names;
 }
 
 // Print, and the PDF: the rendered note through the browser's own print dialog,
@@ -5235,7 +5274,7 @@ function downloadMenuItems(note) {
 
 function downloadNote(note) {
   if (!note) return;
-  const content = note.content || "";
+  const content = noteLinksAsWords(note.content || "");
   const filename = `${noteFileName(note)}.md`;
   const blob = new Blob([content], { type: "text/markdown;charset=utf-8" });
   const url = URL.createObjectURL(blob);
@@ -5454,7 +5493,11 @@ async function downloadNoteDocx(note) {
   let blob;
   try {
     const docx = await loadDocxLib();
-    blob = await markdownToDocxBlob(note.content || "", noteFileName(note), docx);
+    blob = await markdownToDocxBlob(
+      noteLinksAsWords(note.content || ""),
+      note.title || "Untitled",
+      docx,
+    );
   } catch (e) {
     showNoticeModal("Word file not made", `The Word file could not be made: ${e.message || e}.`);
     return;
@@ -5564,14 +5607,19 @@ function downloadFolder(folder) {
   );
   if (folderNotes.length === 0) return;
 
+  // A link to a note that is in the ZIP becomes a link to its file, so it works in
+  // any other Markdown app; a link to a note outside it keeps its words only.
+  const names = uniqueNoteFileNames(folderNotes);
   const files = folderNotes.map((note) => ({
-    name: `${(note.title || "Untitled").replace(/[/\\?%*:|"<>]/g, "-")}.md`,
-    content: note.content || "",
+    name: names.get(note.id),
+    content: noteLinksAsWords(
+      note.content || "",
+      (id) => names.has(id) && names.get(id).replace(/ /g, "%20"),
+    ),
   }));
 
   const zipBlob = createZipBlob(files);
-  const rawFolderName = folder.name || "Folder";
-  const filename = `${rawFolderName.replace(/[/\\?%*:|"<>]/g, "-")}.zip`;
+  const filename = `${plainFileName(folder.name, "folder")}.zip`;
 
   const url = URL.createObjectURL(zipBlob);
   const a = document.createElement("a");
@@ -5794,7 +5842,7 @@ async function restoreNote(note) {
 async function permaDeleteNote(note) {
   const ok = await showConfirmModal(
     "Delete Permanently",
-    "Permanently delete this note? This cannot be undone.",
+    `Permanently delete this note? ${linkedFromWarning([note])}This cannot be undone.`,
   );
   if (!ok) return;
   state.notes = state.notes.filter((n) => n.id !== note.id);
@@ -5811,7 +5859,7 @@ async function emptyTrash() {
   if (!nf && !nn) return false;
   const ok = await showConfirmModal(
     "Empty Trash",
-    `Permanently delete ${nn} note(s) and ${nf} folder(s)? This cannot be undone.`,
+    `Permanently delete ${nn} note(s) and ${nf} folder(s)? ${linkedFromWarning(state.notes.filter((n) => n.trashed))}This cannot be undone.`,
   );
   if (!ok) return false;
   state.notes
@@ -6124,6 +6172,7 @@ function renderPreview(md) {
     hljs.highlightElement(block);
   });
   addCodeCopyButtons(preview);
+  drawNoteLinks(preview);
 }
 
 // A copy control per fenced block. Built with createElement and our own icon
@@ -7012,17 +7061,360 @@ function initSynchronizedScrolling() {
   textarea.addEventListener("click", syncCursorToPreview);
 }
 
+// ─── NOTE LINKS ────────────────────────────────────
+// A link to another note is ordinary Markdown inside the note's own text, so it is
+// encrypted with it and the server never learns which notes are connected:
+//   [Weekly Sync](#n-1f0c…)        words chosen by the writer; they stay
+//   [Weekly Sync](#n-1f0c…-a91e)   made from the note's title; follows a rename
+// The target is the note's ID, because a title is a first line: it changes while
+// you type and two notes can share one. The four characters at the end are a mark of
+// the title the link was made with. Edit the words by hand and the mark no longer
+// fits them, so the edited words win.
+const NOTE_LINK_HREF = /^#(n-[0-9a-z]+)(?:-([0-9a-f]{4}))?$/i;
+const NOTE_LINK_MD =
+  /\[((?:\\.|[^[\]\\])*)\]\(#(n-[0-9a-z]+)(?:-([0-9a-f]{4}))?\)/gi;
+
+function noteTitle(note) {
+  return state.decryptedTitleCache.get(note.id) || note.title || "Untitled";
+}
+
+function noteLinkMark(title) {
+  return crc32(title).toString(16).padStart(8, "0").slice(-4);
+}
+
+// The words a link shows: the target's title as it is now when the link was made
+// from it, otherwise the words as written.
+function noteLinkWords(id, mark, words) {
+  const target = state.notes.find((n) => n.id === id);
+  if (target && (!words || (mark && mark === noteLinkMark(words))))
+    return noteTitle(target);
+  return words || "Untitled";
+}
+
+function escapeLinkWords(words) {
+  return words.replace(/[\\`*_[\]<>~&]/g, "\\$&");
+}
+
+// The Markdown for a link to `note`: over `words` when some were selected.
+function noteLinkMarkdown(note, words) {
+  const own = (words || "").replace(/\s*\n\s*/g, " ").trim();
+  if (own) {
+    const safe = own.replace(/(\\.)|([[\]])/g, (m, kept) => kept || `\\${m}`);
+    return `[${safe}](#${note.id})`;
+  }
+  const title = noteTitle(note);
+  return `[${escapeLinkWords(title)}](#${note.id}-${noteLinkMark(title)})`;
+}
+
+// Note links rewritten as `write` says; every other character stays as it is.
+function replaceNoteLinks(md, write) {
+  if (!md.includes("](#n-")) return md;
+  return md.replace(NOTE_LINK_MD, (m, raw, id, mark) => {
+    const plain = raw.replace(/\\([!-/:-@[-`{-~])/g, "$1");
+    return write({ id, raw, plain, words: noteLinkWords(id, mark, plain) });
+  });
+}
+
+// For search and titles: the words only, so an ID can never match a search.
+function noteLinksAsText(md) {
+  return replaceNoteLinks(md, (l) => l.words);
+}
+
+// For anything that leaves LucID, where an ID means nothing: the words, or a link
+// to whatever `hrefFor` gives for that note.
+function noteLinksAsWords(md, hrefFor) {
+  return replaceNoteLinks(md, (l) => {
+    const words = l.words === l.plain ? l.raw : escapeLinkWords(l.words);
+    const href = hrefFor && hrefFor(l.id);
+    return href ? `[${words}](${href})` : words;
+  });
+}
+
+// The live notes that link to any of `ids`.
+function notesLinkingTo(ids) {
+  return state.notes.filter(
+    (n) =>
+      !n.trashed &&
+      !n.tampered &&
+      !ids.includes(n.id) &&
+      ids.some((id) => (n.content || "").includes(`](#${id}`)),
+  );
+}
+
+// What a delete dialog adds when other notes link to what is about to go.
+function linkedFromWarning(notes) {
+  const from = notesLinkingTo(notes.map((n) => n.id));
+  if (!from.length) return "";
+  const names = from.slice(0, 3).map(noteTitle);
+  if (from.length > 3) names.push(`${from.length - 3} more`);
+  const list =
+    names.length > 1
+      ? `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`
+      : names[0];
+  const what =
+    notes.length === 1
+      ? `“${noteTitle(notes[0])}” is linked from`
+      : "Some of them are linked from";
+  const many = from.length > 1;
+  return `${what} ${from.length} note${many ? "s" : ""}: ${list}. The words stay, the links stop working. `;
+}
+
+// Turns the note links of a rendered note into LucID's own. They lose their href:
+// the address must never carry a note's ID into the browser's history or a new tab.
+// What each link was written with is kept here and not in the page, so it can be
+// drawn again when its target is renamed, deleted or restored elsewhere.
+const noteLinkSource = new WeakMap();
+function drawNoteLinks(scope) {
+  scope.querySelectorAll('a[href^="#n-"]').forEach((a) => {
+    const m = NOTE_LINK_HREF.exec(a.getAttribute("href"));
+    if (!m) return;
+    noteLinkSource.set(a, {
+      id: m[1],
+      mark: m[2],
+      words: a.textContent.trim(),
+      html: a.innerHTML,
+    });
+    ["href", "target", "rel"].forEach((name) => a.removeAttribute(name));
+    a.setAttribute("role", "link");
+    a.tabIndex = 0;
+  });
+  scope.querySelectorAll('a[role="link"]').forEach((a) => {
+    const link = noteLinkSource.get(a);
+    if (!link) return;
+    const target = state.notes.find((n) => n.id === link.id);
+    const words = noteLinkWords(link.id, link.mark, link.words);
+    a.className =
+      "note-link" + (!target ? " is-gone" : target.trashed ? " is-trashed" : "");
+    a.title = !target
+      ? "This note was deleted"
+      : target.trashed
+        ? "This note is in the trash"
+        : "";
+    // link.html is this note's own text, already sanitized with the rest of it.
+    a.innerHTML =
+      (target ? ICONS[target.trashed ? "trash" : "note"] : "") +
+      (words === link.words ? link.html : escapeHtml(words));
+  });
+}
+
+function redrawNoteLinks() {
+  const preview = document.getElementById("markdown-preview");
+  if (preview) drawNoteLinks(preview);
+}
+
+// ─── The way back
+// Following a link leaves a trail: where each step was read from, and how far down.
+// The browser's own back and forward (a mouse button, Android's gesture) walk the
+// same trail. The address stays the same for every step, and the trail is only in
+// this tab's memory, so it is gone on lock.
+let noteTrail = { key: "", steps: [], at: 0 };
+
+function trailStep(note) {
+  const top = (id) => document.getElementById(id)?.scrollTop || 0;
+  return {
+    id: note.id,
+    text: top("markdown-textarea"),
+    preview: top("markdown-preview"),
+  };
+}
+
+function clearNoteTrail() {
+  noteTrail = { key: "", steps: [], at: 0 };
+  renderNoteBack();
+}
+
+function openNote(note, step) {
+  if (note.trashed) {
+    state.trashPreviewId = note.id;
+    renderAll();
+  } else {
+    const folderShown = state.openFolderIds.has(note.folderId);
+    state.trashPreviewId = null;
+    state.activeNoteId = note.id;
+    state.activeFolderId = note.folderId;
+    if (folderShown) {
+      renderAfterSelect();
+    } else {
+      state.openFolderIds.add(note.folderId);
+      saveTreeState();
+      renderAll();
+    }
+  }
+  // After the note is drawn, which a morph does a moment later.
+  requestAnimationFrame(() =>
+    requestAnimationFrame(() => {
+      const shown = displayedNote();
+      if (!shown || shown.id !== note.id) return;
+      const scroll = (id, top) => {
+        const el = document.getElementById(id);
+        if (el) el.scrollTop = top;
+      };
+      scroll("markdown-textarea", step ? step.text : 0);
+      scroll("markdown-preview", step ? step.preview : 0);
+    }),
+  );
+}
+
+async function followNoteLink(id) {
+  const from = displayedNote();
+  if (from && from.id === id) return;
+  const step = from && trailStep(from);
+  await flushPendingSave(); // never lose the in-flight edit
+  const target = state.notes.find((n) => n.id === id);
+  if (!target) {
+    showNoticeModal(
+      "Note Not Found",
+      "The note this link points to was deleted. If you restore an earlier state of the vault that still has it, the link works again.",
+      { icon: "note" },
+    );
+    return;
+  }
+  if (step) {
+    if (!noteTrail.key) {
+      noteTrail.key = newId("trail");
+      history.replaceState({ trail: noteTrail.key, at: 0 }, "");
+    }
+    noteTrail.steps.length = noteTrail.at;
+    noteTrail.steps.push(step, { id, text: 0, preview: 0 });
+    noteTrail.at += 1;
+    history.pushState({ trail: noteTrail.key, at: noteTrail.at }, "");
+  }
+  openNote(target);
+}
+
+// The step the back button leads to: only while the note a link led to is still the
+// one on screen, and only if the note it came from still exists.
+function noteBackTarget() {
+  const here = noteTrail.steps[noteTrail.at];
+  const back = noteTrail.steps[noteTrail.at - 1];
+  const shown = displayedNote();
+  if (!here || !back || !shown || shown.id !== here.id) return null;
+  return state.notes.find((n) => n.id === back.id) || null;
+}
+
+function renderNoteBack() {
+  const target = state.encryptionKey ? noteBackTarget() : null;
+  ["btn-note-back", "btn-note-back-row"].forEach((id) => {
+    const btn = document.getElementById(id);
+    if (!btn) return;
+    btn.classList.toggle("hidden", !target);
+    if (!target) return;
+    const title = noteTitle(target);
+    btn.querySelector(".note-back-name").textContent = title;
+    btn.setAttribute("aria-label", `Back to ${title}`);
+  });
+}
+
+// ─── Linked from
+// The live notes that link to the one on screen, each with the text around its link.
+function renderLinkedFrom() {
+  renderNoteBack();
+  const container = document.getElementById("linked-from-container");
+  if (!container) return;
+  const note = displayedNote();
+  const from = note ? notesLinkingTo([note.id]) : [];
+  if (!from.length) {
+    container.innerHTML = '<div class="empty-state">No notes link here</div>';
+    return;
+  }
+  container.innerHTML = "";
+  from.forEach((n) => {
+    const row = document.createElement("button");
+    row.type = "button";
+    row.className = "toc-item linked-from-item";
+    row.innerHTML = `${ICONS.note}<span class="linked-from-text"><span class="linked-from-name"></span><span class="linked-from-line"></span></span>`;
+    row.querySelector(".linked-from-name").textContent = noteTitle(n);
+    row.querySelector(".linked-from-line").textContent = linkContext(n, note.id);
+    row.addEventListener("click", () => followNoteLink(n.id));
+    container.appendChild(row);
+  });
+}
+
+// The line a link sits on, as plain words, cut so the link's own words are in view.
+function linkContext(note, id) {
+  const line = (note.content || "")
+    .split("\n")
+    .find((l) => l.includes(`](#${id}`));
+  if (!line) return "";
+  const plain = (s) =>
+    noteLinksAsText(s)
+      .replace(/^[\s#>*-]+(\[[ x]\]\s*)?/i, "")
+      .replace(/\[([^\]]*)\]\([^)]*\)/g, "$1")
+      .replace(/\*\*|~~|`/g, "");
+  const before = plain(line.slice(0, line.lastIndexOf("[", line.indexOf(`](#${id}`))));
+  const text = plain(line);
+  if (before.length <= 24) return text;
+  return "…" + text.slice(text.indexOf(" ", before.length - 24) + 1);
+}
+
+function initNoteLinks() {
+  const preview = document.getElementById("markdown-preview");
+  const linkAt = (e) => {
+    const a = e.target.closest && e.target.closest('a[role="link"]');
+    return a && noteLinkSource.get(a);
+  };
+  preview.addEventListener("click", (e) => {
+    const link = linkAt(e);
+    if (link) followNoteLink(link.id);
+  });
+  preview.addEventListener("keydown", (e) => {
+    const link = e.key === "Enter" && linkAt(e);
+    if (!link) return;
+    e.preventDefault();
+    followNoteLink(link.id);
+  });
+  ["btn-note-back", "btn-note-back-row"].forEach((id) => {
+    const btn = document.getElementById(id);
+    if (!btn) return;
+    btn.querySelector(".note-back-icon").innerHTML = ICONS.chevron;
+    btn.addEventListener("click", () => history.back());
+  });
+  window.addEventListener("popstate", async (e) => {
+    const s = e.state;
+    if (!s || !noteTrail.key || s.trail !== noteTrail.key) return;
+    const shown = displayedNote();
+    const here = noteTrail.steps[noteTrail.at];
+    if (shown && here && shown.id === here.id)
+      noteTrail.steps[noteTrail.at] = trailStep(shown);
+    noteTrail.at = s.at;
+    const step = noteTrail.steps[s.at];
+    await flushPendingSave();
+    const target = step && state.notes.find((n) => n.id === step.id);
+    if (target) openNote(target, step);
+    else renderNoteBack();
+  });
+}
+
 // ─── EDITOR FORMATTING CONTEXT MENU & SHORTCUTS ───
+// Replaces part of the editor's text the way typing does, so Ctrl+Z takes it back.
+// setRangeText cannot: it empties the browser's undo history. execCommand is marked
+// deprecated, but MDN names exactly this as the use that has no replacement yet; a
+// browser without it falls back. select: "select" the new text, or "end" after it.
+function editText(textarea, text, start, end, select = "end") {
+  if (textarea.readOnly || textarea.disabled) return false;
+  textarea.focus();
+  textarea.setSelectionRange(start, end);
+  const done =
+    start === end && !text
+      ? true
+      : document.activeElement === textarea &&
+        document.execCommand(text ? "insertText" : "delete", false, text);
+  if (!done) {
+    textarea.setRangeText(text, start, end, "end");
+    textarea.dispatchEvent(new Event("input", { bubbles: true }));
+  }
+  if (select === "select")
+    textarea.setSelectionRange(start, start + text.length);
+  return true;
+}
+
+let editorMenuItems = () => []; // set by initEditorFormatting
+
 function initEditorFormatting() {
   const textarea = document.getElementById("markdown-textarea");
   if (!textarea) return;
 
-  function triggerChange() {
-    textarea.dispatchEvent(new Event("input", { bubbles: true }));
-  }
-
   function wrapSelection(before, after, placeholder = "") {
-    textarea.focus();
     const start = textarea.selectionStart;
     const end = textarea.selectionEnd;
     const val = textarea.value;
@@ -7038,33 +7430,22 @@ function initEditorFormatting() {
           before.length,
           selected.length - after.length,
         );
-        textarea.setRangeText(unwrapped, start, end, "select");
+        editText(textarea, unwrapped, start, end, "select");
       } else {
-        textarea.setRangeText(
-          `${before}${selected}${after}`,
-          start,
-          end,
-          "select",
-        );
+        editText(textarea, `${before}${selected}${after}`, start, end, "select");
       }
     } else {
       const textToInsert = placeholder || "text";
-      textarea.setRangeText(
-        `${before}${textToInsert}${after}`,
-        start,
-        end,
-        "select",
-      );
+      if (!editText(textarea, `${before}${textToInsert}${after}`, start, end))
+        return;
       textarea.setSelectionRange(
         start + before.length,
         start + before.length + textToInsert.length,
       );
     }
-    triggerChange();
   }
 
   function toggleHeading() {
-    textarea.focus();
     const val = textarea.value;
     const start = textarea.selectionStart;
 
@@ -7085,12 +7466,10 @@ function initEditorFormatting() {
       newLine = "# " + line;
     }
 
-    textarea.setRangeText(newLine, lineStart, lineEnd, "select");
-    triggerChange();
+    editText(textarea, newLine, lineStart, lineEnd, "select");
   }
 
   function prefixLines(prefix) {
-    textarea.focus();
     const val = textarea.value;
     const start = textarea.selectionStart;
     const end = textarea.selectionEnd;
@@ -7108,20 +7487,20 @@ function initEditorFormatting() {
     );
     const replacement = newLines.join("\n");
 
-    textarea.setRangeText(replacement, lineStart, lineEnd, "select");
-    triggerChange();
+    editText(textarea, replacement, lineStart, lineEnd, "select");
+  }
+
+  function insertText(text) {
+    editText(textarea, text, textarea.selectionStart, textarea.selectionEnd);
   }
 
   function insertTable() {
-    textarea.focus();
-    const start = textarea.selectionStart;
-    const tableTemplate = `\n| Header 1 | Header 2 |\n| :--- | :--- |\n| Cell 1 | Cell 2 |\n| Cell 3 | Cell 4 |\n`;
-    textarea.setRangeText(tableTemplate, start, textarea.selectionEnd, "end");
-    triggerChange();
+    insertText(
+      `\n| Header 1 | Header 2 |\n| :--- | :--- |\n| Cell 1 | Cell 2 |\n| Cell 3 | Cell 4 |\n`,
+    );
   }
 
   function removeFormatting() {
-    textarea.focus();
     const start = textarea.selectionStart;
     const end = textarea.selectionEnd;
     const val = textarea.value;
@@ -7138,7 +7517,7 @@ function initEditorFormatting() {
         .replace(/^#+\s*/gm, "")
         .replace(/^>\s*/gm, "")
         .replace(/^-\s*(\[\s*\]\s*)?/gm, "");
-      textarea.setRangeText(selected, start, end, "select");
+      editText(textarea, selected, start, end, "select");
     } else {
       const lineStart = val.lastIndexOf("\n", start - 1) + 1;
       let lineEnd = val.indexOf("\n", start);
@@ -7153,9 +7532,8 @@ function initEditorFormatting() {
         .replace(/^#+\s*/, "")
         .replace(/^>\s*/, "")
         .replace(/^-\s*(\[\s*\]\s*)?/, "");
-      textarea.setRangeText(cleaned, lineStart, lineEnd, "select");
+      editText(textarea, cleaned, lineStart, lineEnd, "select");
     }
-    triggerChange();
   }
 
   textarea.addEventListener("keydown", (e) => {
@@ -7173,15 +7551,12 @@ function initEditorFormatting() {
     } else if (key === "u") {
       e.preventDefault();
       wrapSelection("<u>", "</u>", "underlined text");
-    } else if (key === "k") {
-      e.preventDefault();
-      wrapSelection("[", "](https://)", "link text");
     }
   });
 
-  textarea.addEventListener("contextmenu", (e) => {
-    e.preventDefault();
-    const items = [
+  // The editor's own menu, and the palette's "At the cursor": one table for both.
+  editorMenuItems = () => {
+    return [
       {
         label: "Cut",
         icon: ICONS.scissor2,
@@ -7205,11 +7580,7 @@ function initEditorFormatting() {
           textarea.focus();
           try {
             const text = await navigator.clipboard.readText();
-            if (text) {
-              const start = textarea.selectionStart;
-              textarea.setRangeText(text, start, textarea.selectionEnd, "end");
-              triggerChange();
-            }
+            if (text) insertText(text);
           } catch (err) {
             document.execCommand("paste");
           }
@@ -7218,16 +7589,19 @@ function initEditorFormatting() {
       { divider: true },
       {
         label: "Bold",
+        keys: "b",
         icon: ICONS.textBold,
         action: () => wrapSelection("**", "**", "bold text"),
       },
       {
         label: "Italic",
+        keys: "i",
         icon: ICONS.textItalic,
         action: () => wrapSelection("*", "*", "italic text"),
       },
       {
         label: "Underline",
+        keys: "u",
         icon: ICONS.textUnderline,
         action: () => wrapSelection("<u>", "</u>", "underlined text"),
       },
@@ -7245,7 +7619,7 @@ function initEditorFormatting() {
       {
         label: "Link",
         icon: ICONS.link,
-        action: () => wrapSelection("[", "](https://)", "link text"),
+        action: () => openPalette({ linkOnly: true }),
       },
       {
         label: "Inline Code",
@@ -7270,12 +7644,7 @@ function initEditorFormatting() {
       {
         label: "Horizontal Rule",
         icon: ICONS.minus,
-        action: () => {
-          textarea.focus();
-          const start = textarea.selectionStart;
-          textarea.setRangeText("\n---\n", start, textarea.selectionEnd, "end");
-          triggerChange();
-        },
+        action: () => insertText("\n---\n"),
       },
       { divider: true },
       {
@@ -7295,14 +7664,705 @@ function initEditorFormatting() {
         action: () => removeFormatting(),
       },
     ];
+  };
 
+  textarea.addEventListener("contextmenu", (e) => {
+    e.preventDefault();
     // On a touch screen: two columns, and a cue where those still run past
     // the room (showTreeContextMenu). A right-click on a desktop is unchanged.
-    showTreeContextMenu(e.clientX, e.clientY, items, {
+    showTreeContextMenu(e.clientX, e.clientY, editorMenuItems(), {
       twoColumns: true,
       moreCue: true,
     });
   });
+}
+
+// ─── PICKING A NOTE TO LINK ────────────────────────
+// Shared by the list at the cursor ([[) and the command palette.
+
+// The editor can take text right now: a live note is open and its editor is on screen.
+function editorWritable() {
+  const textarea = document.getElementById("markdown-textarea");
+  const note = displayedNote();
+  return !!(
+    note &&
+    !note.trashed &&
+    !textarea.readOnly &&
+    textarea.offsetParent !== null
+  );
+}
+
+// Lower case without accents, so "kop" finds "Köplista".
+function foldText(s) {
+  return s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+}
+
+function matchRank(label, query) {
+  const at = foldText(label).indexOf(foldText(query));
+  if (at < 0) return -1;
+  return at === 0 ? 0 : /[^\p{L}\p{N}]/u.test(label[at - 1] || "") ? 1 : 2;
+}
+
+// Live notes for a query: titles that begin with it first, then words that do, then
+// the rest; the last changed first within each. No query: the last changed.
+function findNotes(query, limit) {
+  const here = displayedNote();
+  return state.notes
+    .filter((n) => !n.trashed && !n.tampered && !(here && n.id === here.id))
+    .map((note) => ({ note, rank: matchRank(noteTitle(note), query) }))
+    .filter((hit) => hit.rank >= 0)
+    .sort(
+      (a, b) =>
+        a.rank - b.rank ||
+        String(b.note.updatedAt).localeCompare(String(a.note.updatedAt)),
+    )
+    .slice(0, limit)
+    .map((hit) => hit.note);
+}
+
+function folderName(folderId) {
+  const folder = state.folders.find((f) => f.id === folderId && !f.trashed);
+  return folder ? folder.name : "";
+}
+
+// A row of either list. The label is a note's title, so it goes in as text, with the
+// part that matches the query in bold.
+function pickRow(item, query, id) {
+  const row = document.createElement("div");
+  row.className = "pick-row";
+  row.id = id;
+  row.setAttribute("role", "option");
+  row.innerHTML = `${item.icon}<span class="pick-name"></span><span class="pick-side"></span>`;
+  const name = row.querySelector(".pick-name");
+  const at = query ? foldText(item.label).indexOf(foldText(query)) : -1;
+  if (at < 0 || foldText(item.label).length !== item.label.length) {
+    name.textContent = item.label;
+  } else {
+    const hit = document.createElement("b");
+    hit.textContent = item.label.slice(at, at + query.length);
+    name.append(item.label.slice(0, at), hit, item.label.slice(at + query.length));
+  }
+  row.querySelector(".pick-side").textContent = item.side || "";
+  return row;
+}
+
+function noteRow(note, run) {
+  return {
+    label: noteTitle(note),
+    side: folderName(note.folderId),
+    icon: ICONS.note,
+    note,
+    run: () => run(note),
+  };
+}
+
+// "New note" at the end of a list: made in the folder of the open note and not
+// opened, so the writing goes on where it was.
+function newNoteRow(title, run) {
+  const here = displayedNote();
+  const folder =
+    here && folderName(here.folderId) ? here.folderId : liveFolderId();
+  return {
+    label: `New note “${title}”`,
+    side: folderName(folder),
+    icon: ICONS.noteAdd,
+    divider: true,
+    run: () => {
+      const folderId = folder || ensureLiveFolderId();
+      const now = new Date().toISOString();
+      const content = `# ${title}\n\n`;
+      const note = {
+        id: newId("n"),
+        folderId,
+        title: extractTitleFromContent(content),
+        content,
+        isEncrypted: !!state.encryptionKey,
+        tags: [],
+        pinned: false,
+        createdAt: now,
+        updatedAt: now,
+      };
+      state.notes.unshift(note);
+      state.decryptedTitleCache.set(note.id, note.title);
+      renderExplorer();
+      requestSave();
+      run(note);
+    },
+  };
+}
+
+// Puts a link to `note` where the cursor is, over the selected words if there are any.
+function linkNoteHere(note) {
+  const textarea = document.getElementById("markdown-textarea");
+  const { selectionStart: start, selectionEnd: end, value } = textarea;
+  editText(textarea, noteLinkMarkdown(note, value.slice(start, end)), start, end);
+}
+
+// ─── The list at the cursor
+// Typing [[ and a few letters. Nothing is picked before a letter is typed, so Enter
+// after a bare [[ is still a new line, and code never opens it.
+let closeNoteList = () => {};
+
+// Where a position in the textarea is on the screen: a hidden copy of the textarea
+// with the same text and type, measured at that character.
+function caretPoint(textarea, position) {
+  const style = getComputedStyle(textarea);
+  const copy = document.createElement("div");
+  [
+    "fontFamily", "fontSize", "fontWeight", "lineHeight", "letterSpacing",
+    "paddingTop", "paddingRight", "paddingBottom", "paddingLeft",
+    "borderTopWidth", "borderRightWidth", "borderBottomWidth", "borderLeftWidth",
+    "tabSize", "textIndent", "overflowWrap", "wordBreak",
+  ].forEach((name) => (copy.style[name] = style[name]));
+  copy.className = "caret-copy";
+  copy.style.width = textarea.clientWidth + "px";
+  copy.textContent = textarea.value.slice(0, position);
+  const mark = document.createElement("span");
+  mark.textContent = "\u200b";
+  copy.appendChild(mark);
+  document.body.appendChild(copy);
+  const box = textarea.getBoundingClientRect();
+  const point = {
+    x: box.left + mark.offsetLeft - textarea.scrollLeft,
+    y: box.top + mark.offsetTop - textarea.scrollTop,
+    height: mark.offsetHeight,
+  };
+  copy.remove();
+  return point;
+}
+
+function initNoteList() {
+  const textarea = document.getElementById("markdown-textarea");
+  const list = document.getElementById("note-list");
+  if (!textarea || !list) return;
+  let from = -1; // where the [[ starts, while the list is open
+  let dismissed = -1; // the [[ whose list was closed with Escape
+  let items = [];
+  let picked = -1;
+
+  const isOpen = () => from >= 0;
+  closeNoteList = () => {
+    from = -1;
+    items = [];
+    list.classList.add("hidden");
+    textarea.removeAttribute("aria-activedescendant");
+  };
+
+  function select(i) {
+    picked = i;
+    [...list.children].forEach((row, n) => {
+      row.classList.toggle("selected", n === i);
+      row.setAttribute("aria-selected", String(n === i));
+      if (n === i) row.scrollIntoView({ block: "nearest" });
+    });
+    if (i < 0) textarea.removeAttribute("aria-activedescendant");
+    else textarea.setAttribute("aria-activedescendant", `note-list-${i}`);
+  }
+
+  function choose(i) {
+    const item = items[i];
+    if (!item) return;
+    // The link replaces the [[ and what was typed after it.
+    textarea.setSelectionRange(from, textarea.selectionEnd);
+    closeNoteList();
+    item.run();
+  }
+
+  // The link must not take "[[road" for words to keep, so it is made without them.
+  const put = (note) =>
+    editText(
+      textarea,
+      noteLinkMarkdown(note),
+      textarea.selectionStart,
+      textarea.selectionEnd,
+    );
+
+  function place() {
+    const point = caretPoint(textarea, from);
+    const vv = window.visualViewport;
+    const top = vv ? vv.offsetTop : 0;
+    const bottom = top + (vv ? vv.height : window.innerHeight);
+    const gap = 6;
+    const height = list.offsetHeight;
+    const below = point.y + point.height + gap;
+    const y =
+      below + height <= bottom - gap
+        ? below
+        : Math.max(top + gap, point.y - height - gap);
+    const x = Math.min(point.x, window.innerWidth - list.offsetWidth - gap);
+    list.style.left = Math.max(gap, x) / 16 + "rem";
+    list.style.top = y / 16 + "rem";
+  }
+
+  function update() {
+    const end = textarea.selectionEnd;
+    const before = textarea.value.slice(0, end);
+    const typed =
+      textarea.selectionStart === end &&
+      /\[\[([^\s[\]\n][^[\]\n]{0,59})?$/.exec(before);
+    const start = typed ? typed.index : -1;
+    if (start !== dismissed) dismissed = -1;
+    const inCode =
+      typed && (before.match(/^\s*(```|~~~)/gm) || []).length % 2 === 1;
+    if (!typed || inCode || dismissed === start) {
+      if (isOpen()) closeNoteList();
+      return;
+    }
+    const query = (typed[1] || "").trim();
+    from = start;
+    items = findNotes(query, 6).map((n) => noteRow(n, put));
+    if (query) items.push(newNoteRow(query, put));
+    if (!items.length) {
+      closeNoteList();
+      return;
+    }
+    list.innerHTML = "";
+    items.forEach((item, i) => {
+      const row = pickRow(item, query, `note-list-${i}`);
+      if (item.divider && i) row.classList.add("divided");
+      row.addEventListener("click", (e) => {
+        e.stopPropagation();
+        choose(i);
+      });
+      list.appendChild(row);
+    });
+    list.classList.remove("hidden");
+    select(query ? 0 : -1);
+    place();
+  }
+
+  textarea.addEventListener("input", update);
+  textarea.addEventListener("scroll", () => isOpen() && place());
+  textarea.addEventListener("blur", closeNoteList);
+  // A click on a row must not take the focus, and with it the keyboard, away.
+  list.addEventListener("pointerdown", (e) => e.preventDefault());
+  list.addEventListener("mousedown", (e) => e.preventDefault());
+  document.addEventListener("click", () => isOpen() && closeNoteList());
+  textarea.addEventListener("keydown", (e) => {
+    if (!isOpen() || e.isComposing) return;
+    const step = { ArrowDown: 1, ArrowUp: -1 }[e.key];
+    if (step) {
+      e.preventDefault();
+      const next = picked < 0 && step < 0 ? items.length - 1 : picked + step;
+      select((next + items.length) % items.length);
+    } else if ((e.key === "Enter" || e.key === "Tab") && picked >= 0) {
+      e.preventDefault();
+      choose(picked);
+    } else if (e.key === "Escape") {
+      e.preventDefault();
+      e.stopPropagation();
+      dismissed = from;
+      closeNoteList();
+    } else if (/^(ArrowLeft|ArrowRight|Home|End|PageUp|PageDown)$/.test(e.key)) {
+      closeNoteList();
+    }
+  });
+}
+
+// ─── THE COMMAND PALETTE ───────────────────────────
+// Ctrl+K (⌘K on a Mac): one field for a note, a command or a web address. The Link
+// entry of the editor's menu opens the same field for links only, on a phone as a
+// sheet from the bottom.
+const IS_MAC = /mac|iphone|ipad/i.test(navigator.platform);
+const PALETTE_KEY_STORE = "lucid-palette-key";
+const PALETTE_KEY_DEFAULT = {
+  ctrl: !IS_MAC,
+  meta: IS_MAC,
+  alt: false,
+  shift: false,
+  key: "k",
+};
+let paletteKey = PALETTE_KEY_DEFAULT;
+
+// { ctrl, meta, alt, shift, key } as the keys are written on this kind of computer.
+function keyLabel(k) {
+  const name = k.key.length === 1 ? k.key.toUpperCase() : k.key;
+  if (IS_MAC)
+    return (
+      (k.ctrl ? "⌃" : "") +
+      (k.alt ? "⌥" : "") +
+      (k.shift ? "⇧" : "") +
+      (k.meta ? "⌘" : "") +
+      name
+    );
+  return [k.ctrl && "Ctrl", k.meta && "Win", k.alt && "Alt", k.shift && "Shift", name]
+    .filter(Boolean)
+    .join("+");
+}
+
+const appKeyLabel = (key) => keyLabel({ ctrl: !IS_MAC, meta: IS_MAC, key });
+
+function pressedKey(e) {
+  // With Alt held a Mac reports the character it would type (˚ for K), so the name
+  // is taken from the key itself.
+  const plain = /^(Key|Digit)(.)$/.exec(e.code || "");
+  const key = e.altKey && plain ? plain[2].toLowerCase() : e.key;
+  return {
+    ctrl: e.ctrlKey,
+    meta: e.metaKey,
+    alt: e.altKey,
+    shift: e.shiftKey,
+    key: key.length === 1 ? key.toLowerCase() : key,
+  };
+}
+
+function isPaletteKey(e) {
+  if (!e.key) return false;
+  const k = pressedKey(e);
+  return ["ctrl", "meta", "alt", "shift", "key"].every(
+    (part) => k[part] === paletteKey[part],
+  );
+}
+
+// Why a key cannot be the palette's, or "" when it can.
+const TAKEN_KEYS = {
+  b: "Bold", i: "Italic", u: "Underline", s: "Save",
+  c: "Copy", v: "Paste", x: "Cut", a: "Select All", z: "Undo", y: "Redo",
+};
+function keyRefusal(k) {
+  const functionKey = /^F([1-9]|1[0-9]|2[0-4])$/.test(k.key);
+  if (!functionKey && k.key.length !== 1)
+    return "Use a letter, a digit or an F key.";
+  if (!functionKey && !k.ctrl && !k.meta)
+    return `Add ${IS_MAC ? "⌘ or ⌃" : "Ctrl"}, or the key could not be used for writing.`;
+  if (!IS_MAC && k.ctrl && k.alt)
+    return "Ctrl+Alt is AltGr on many keyboards, which types characters.";
+  const taken = !k.alt && (IS_MAC ? k.meta : k.ctrl) && TAKEN_KEYS[k.key];
+  if (taken && (!k.shift || k.key === "z"))
+    return `${keyLabel(k)} is already ${k.shift ? "Redo" : taken}.`;
+  return "";
+}
+
+function loadPaletteKey() {
+  try {
+    const k = JSON.parse(localStorage.getItem(PALETTE_KEY_STORE));
+    if (k && typeof k.key === "string" && !keyRefusal(k)) paletteKey = k;
+  } catch (e) {
+    // Unreadable: the default stays.
+  }
+}
+
+// "lucid.app/x" as well as "https://…"; anything else is not a web address.
+function webAddress(text) {
+  if (/^(https?:\/\/|mailto:)\S+$/i.test(text)) return text;
+  if (/^[\w-]+(\.[\w-]+)*\.[a-z]{2,}(:\d+)?([/?#]\S*)?$/i.test(text))
+    return `https://${text}`;
+  return "";
+}
+
+function linkAddressHere(address, shown) {
+  const textarea = document.getElementById("markdown-textarea");
+  const { selectionStart: start, selectionEnd: end, value } = textarea;
+  const words = value.slice(start, end) || shown;
+  const href = address.replace(/[()\s<>]/g, encodeURIComponent)
+    .replace(/\(/g, "%28")
+    .replace(/\)/g, "%29");
+  if (!editText(textarea, `[${words}](${href})`, start, end)) return;
+  // Without selected words the address stands in for them, selected, so the next
+  // letter typed replaces it.
+  if (start === end)
+    textarea.setSelectionRange(start + 1, start + 1 + words.length);
+}
+
+function pressButton(id) {
+  const btn = document.getElementById(id);
+  if (btn) btn.click();
+}
+
+function lucidCommands() {
+  const note = displayedNote();
+  const live = note && !note.trashed && !note.tampered ? note : null;
+  const svg = (id) => {
+    const icon = document.querySelector(`#${id} svg`);
+    return icon ? icon.outerHTML : ICONS.command;
+  };
+  const button = (label, id) => ({
+    label,
+    icon: svg(id),
+    run: () => pressButton(id),
+  });
+  return [
+    { ...button("New Note", "btn-new-note"), icon: ICONS.noteAdd },
+    button("New Folder", "btn-new-folder"),
+    button("Search Notes", "btn-toggle-search"),
+    button("Show the Editor", "tab-mode-editor"),
+    button("Show the Split View", "tab-mode-split"),
+    button("Show the Preview", "tab-mode-preview"),
+    ...(live
+      ? downloadMenuItems(live).map((d) => ({
+          label: `Download as ${d.label}`,
+          icon: d.icon,
+          run: d.action,
+        }))
+      : []),
+    button("Lock the Vault", "btn-lock-vault"),
+    {
+      label: "Change This Shortcut",
+      side: keyLabel(paletteKey),
+      icon: ICONS.command,
+      run: openShortcutDialog,
+    },
+  ];
+}
+
+let closePalette = () => {};
+let openPalette = () => {};
+
+function initPalette() {
+  const palette = document.getElementById("palette");
+  const input = document.getElementById("palette-input");
+  const list = document.getElementById("palette-list");
+  const foot = document.getElementById("palette-foot");
+  if (!palette || !input || !list || !foot) return;
+  loadPaletteKey();
+
+  let linkOnly = false;
+  let rows = []; // the items on screen, in order, without their group names
+  let picked = 0;
+  let releaseFocus = null;
+  const isOpen = () => !palette.classList.contains("hidden");
+
+  function groups(query) {
+    const writable = editorWritable();
+    const address = writable && webAddress(query);
+    // "https://…" can only be an address. "plan.md" may be one too, but is more
+    // likely a note's name, so the notes come first.
+    const surely = address && /^(https?:|mailto:|www\.)/i.test(query);
+    const webLink = address
+      ? [
+          {
+            label: query,
+            side: "Web link",
+            icon: ICONS.link,
+            run: () => linkAddressHere(address, query),
+          },
+        ]
+      : [];
+    const out = [];
+    const add = (name, items) => items.length && out.push({ name, items });
+    if (surely) add("At the cursor", webLink);
+
+    if (linkOnly) {
+      add(
+        query ? "Notes" : "Last changed",
+        findNotes(query, 8).map((n) => noteRow(n, linkNoteHere)),
+      );
+      if (!surely) add("At the cursor", webLink);
+      if (query && !surely) add("", [newNoteRow(query, linkNoteHere)]);
+      return out;
+    }
+
+    const formatting = writable
+      ? editorMenuItems()
+          .filter((i) => i.label && !/^(Cut|Copy|Paste)$/.test(i.label))
+          .map((i) => ({
+            label: i.label === "Link" ? "Link…" : i.label,
+            icon: i.icon,
+            side: i.keys ? appKeyLabel(i.keys) : "",
+            run: i.action,
+          }))
+      : [];
+    const open = (n) => followNoteLink(n.id);
+    if (!query) {
+      add("Last changed", findNotes("", 3).map((n) => noteRow(n, open)));
+      add(
+        "At the cursor",
+        formatting.filter((i) => /^(Bold|Italic|Table)$/.test(i.label)),
+      );
+      add(
+        "LucID",
+        lucidCommands().filter((i) =>
+          /^(New Note|Change This Shortcut)$/.test(i.label),
+        ),
+      );
+      return out;
+    }
+    const matching = (items) =>
+      items
+        .map((item) => ({ item, rank: matchRank(item.label, query) }))
+        .filter((hit) => hit.rank >= 0)
+        .sort((a, b) => a.rank - b.rank)
+        .map((hit) => hit.item);
+    add("At the cursor", matching(formatting));
+    add("LucID", matching(lucidCommands()));
+    add("Notes", findNotes(query, 8).map((n) => noteRow(n, open)));
+    if (!surely) add("At the cursor", webLink);
+    return out;
+  }
+
+  function select(i) {
+    picked = i;
+    list.querySelectorAll(".pick-row").forEach((row, n) => {
+      row.classList.toggle("selected", n === i);
+      row.setAttribute("aria-selected", String(n === i));
+      if (n === i) row.scrollIntoView({ block: "nearest" });
+    });
+    if (rows[i]) input.setAttribute("aria-activedescendant", `palette-row-${i}`);
+    else input.removeAttribute("aria-activedescendant");
+  }
+
+  function render() {
+    const query = input.value.trim();
+    list.innerHTML = "";
+    rows = [];
+    groups(query).forEach((group) => {
+      if (group.name) {
+        const name = document.createElement("div");
+        name.className = "pick-group";
+        name.textContent = group.name;
+        list.appendChild(name);
+      }
+      group.items.forEach((item) => {
+        const i = rows.push(item) - 1;
+        const row = pickRow(item, query, `palette-row-${i}`);
+        if (item.divider && i) row.classList.add("divided");
+        row.addEventListener("click", () => run(i, false));
+        row.addEventListener("pointermove", () => i !== picked && select(i));
+        list.appendChild(row);
+      });
+    });
+    if (!rows.length)
+      list.innerHTML = '<div class="empty-state">Nothing matches</div>';
+    select(0);
+  }
+
+  function run(i, linkIt) {
+    const item = rows[i];
+    if (!item) return;
+    if (linkIt && !(item.note && editorWritable())) return;
+    closePalette();
+    if (linkIt) linkNoteHere(item.note);
+    else item.run();
+  }
+
+  openPalette = (opts = {}) => {
+    if (isOpen() || !state.encryptionKey) return;
+    closeContextMenu();
+    closeNoteList();
+    if (closeServerPanelHook) closeServerPanelHook();
+    linkOnly = !!opts.linkOnly;
+    palette.classList.toggle("link-only", linkOnly);
+    document.getElementById("palette-icon").innerHTML =
+      ICONS[linkOnly ? "link" : "command"];
+    const what = linkOnly
+      ? "A note’s name, or a web address"
+      : "A note, a command, or a web address";
+    palette.setAttribute("aria-label", linkOnly ? "Link" : "Command palette");
+    input.placeholder = what;
+    input.setAttribute("aria-label", what);
+    foot.textContent = linkOnly
+      ? "Enter: link it here · Esc: close"
+      : `Enter: run or open${editorWritable() ? ` · ${IS_MAC ? "⌘" : "Ctrl+"}Enter: link the note here` : ""} · Esc: close`;
+    input.value = "";
+    releaseFocus = trapFocus(palette);
+    render();
+    palette.classList.remove("hidden");
+    input.focus();
+  };
+
+  closePalette = () => {
+    if (!isOpen()) return;
+    palette.classList.add("hidden");
+    if (releaseFocus) releaseFocus();
+    releaseFocus = null;
+    // Opened from the editor's menu, whose row is gone by now: back to the writing.
+    if (linkOnly && !isTouchPointer())
+      document.getElementById("markdown-textarea").focus();
+  };
+
+  input.addEventListener("input", render);
+  palette.addEventListener("click", (e) => {
+    if (e.target === palette) closePalette();
+  });
+  palette.addEventListener("keydown", (e) => {
+    if (e.isComposing) return;
+    const step = { ArrowDown: 1, ArrowUp: -1 }[e.key];
+    if (step && rows.length) {
+      e.preventDefault();
+      select((picked + step + rows.length) % rows.length);
+    } else if (e.key === "Enter") {
+      e.preventDefault();
+      e.stopPropagation();
+      run(picked, IS_MAC ? e.metaKey : e.ctrlKey);
+    } else if (e.key === "Escape") {
+      e.preventDefault();
+      e.stopPropagation();
+      closePalette();
+    }
+  });
+
+  document.addEventListener("keydown", (e) => {
+    if (!isPaletteKey(e) || !state.encryptionKey) return;
+    if (document.querySelector(".modal-backdrop:not(.hidden)")) return;
+    e.preventDefault();
+    if (isOpen()) closePalette();
+    else if (!e.repeat) openPalette();
+  });
+}
+
+// "Palette Shortcut": press the keys you want. What the browser or the system keeps
+// for itself never arrives here, so it cannot be chosen by mistake. Kept per browser,
+// like the theme, because a Mac and a PC want different keys.
+function openShortcutDialog() {
+  const modal = document.getElementById("modal-shortcut");
+  const box = document.getElementById("shortcut-keys");
+  const note = document.getElementById("shortcut-note");
+  const save = document.getElementById("shortcut-btn-save");
+  const cancel = document.getElementById("shortcut-btn-cancel");
+  const reset = document.getElementById("shortcut-btn-reset");
+  if (!modal || !box) return;
+  document.getElementById("modal-shortcut-icon").innerHTML =
+    ICONS.command.replace("icon-svg", "modal-prompt-svg icon-svg");
+  let chosen = paletteKey;
+
+  function show(k, refusal) {
+    box.textContent = keyLabel(k);
+    note.textContent = refusal || "These keys reach LucID in this browser.";
+    note.classList.toggle("is-refused", !!refusal);
+    save.disabled = !!refusal;
+    if (!refusal) chosen = k;
+  }
+  function close() {
+    modal.classList.add("hidden");
+    box.removeEventListener("keydown", onKeys);
+    modal.removeEventListener("keydown", onEscape);
+    save.onclick = cancel.onclick = reset.onclick = null;
+    releaseFocus();
+  }
+  function onKeys(e) {
+    if (e.key === "Tab" || e.key === "Escape") return;
+    if (/^(Control|Shift|Alt|AltGraph|Meta|Dead|Process)$/.test(e.key)) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const k = pressedKey(e);
+    show(k, keyRefusal(k));
+  }
+  function onEscape(e) {
+    if (e.key !== "Escape") return;
+    e.preventDefault();
+    e.stopPropagation();
+    close();
+  }
+
+  show(paletteKey, "");
+  note.textContent = "Press the keys you want.";
+  reset.textContent = `Back to ${keyLabel(PALETTE_KEY_DEFAULT)}`;
+  modal.classList.remove("hidden");
+  const releaseFocus = trapFocus(modal);
+  box.addEventListener("keydown", onKeys);
+  modal.addEventListener("keydown", onEscape);
+  cancel.onclick = close;
+  save.onclick = () => {
+    paletteKey = chosen;
+    localStorage.setItem(PALETTE_KEY_STORE, JSON.stringify(chosen));
+    close();
+  };
+  reset.onclick = () => {
+    paletteKey = PALETTE_KEY_DEFAULT;
+    localStorage.removeItem(PALETTE_KEY_STORE);
+    close();
+  };
+  box.focus();
 }
 
 // ─── EXPLORER MODE PILL TOGGLE (Folders / Tags / Pinned) ─
@@ -8052,6 +9112,9 @@ document.addEventListener("DOMContentLoaded", async () => {
   initFontSizePicker();
   initSynchronizedScrolling();
   initEditorFormatting();
+  initNoteLinks();
+  initNoteList();
+  initPalette();
   initExplorerModeToggle();
   checkVersionAndUpdateIndicator();
   updateRuntimeIndicator();
@@ -9527,6 +10590,9 @@ document.addEventListener("DOMContentLoaded", async () => {
     clearSyncCaches();
     state.syncBase = null;
     state.conflictView = null;
+    closePalette();
+    closeNoteList();
+    clearNoteTrail(); // the titles and IDs of the way back go with the key
     lockMarkWordsBack(); // the card's own words, before it shows
     document.getElementById("app").classList.add("hidden");
     lockScreen.classList.remove("hidden");

@@ -5426,6 +5426,396 @@ html[data-morph-right="out"]::view-transition-group(lucid-center) {
   }
 }
 
+/* ─── NOTE LINKS ───
+   In the preview: the icon says it is a note of this vault, the colour whether it can
+   be opened. app.js, NOTE LINKS. */
+.preview-content .note-link {
+  cursor: pointer;
+}
+.preview-content .note-link > .icon-svg {
+  width: 1em;
+  height: 1em;
+  margin-right: 0.3em;
+  vertical-align: -0.14em;
+}
+.preview-content .note-link.is-trashed {
+  color: var(--text-secondary);
+}
+.preview-content .note-link.is-gone {
+  color: var(--text-primary);
+  text-decoration: underline dashed var(--text-muted);
+  text-underline-offset: 0.25em;
+}
+
+/* The way back to the note a link was followed from: beside the view tabs, and on a
+   phone as a row of its own under the bar. */
+.note-back,
+.note-back-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-xs);
+  min-width: 0;
+  font-size: var(--text-sm);
+  color: var(--text-secondary);
+  background: none;
+  border: none;
+  cursor: pointer;
+  transition:
+    color var(--motion-fast) var(--ease-standard),
+    background var(--motion-fast) var(--ease-standard);
+}
+.note-back {
+  height: 2rem;
+  max-width: 16rem;
+  padding: 0 var(--space-sm);
+  border-radius: var(--radius-md);
+}
+.note-back-row {
+  display: none;
+}
+.note-back-icon {
+  display: flex;
+  flex-shrink: 0;
+  transform: scaleX(-1);
+}
+.note-back-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+@media (hover: hover) {
+  .note-back:hover,
+  .note-back-row:hover {
+    color: var(--accent-text);
+    background: var(--bg-hover);
+  }
+}
+@media (hover: none) and (pointer: coarse) {
+  .note-back:active,
+  .note-back-row:active {
+    color: var(--accent-text);
+    background: var(--bg-hover);
+  }
+}
+@media (pointer: coarse) {
+  .note-back {
+    height: var(--tap-target);
+  }
+}
+@media (max-width: 40rem) and (pointer: coarse),
+  (max-height: 30rem) and (pointer: coarse) {
+  .note-back {
+    display: none;
+  }
+  .note-back-row {
+    display: flex;
+    flex-shrink: 0;
+    min-height: var(--tap-target);
+    padding: 0 var(--space-md);
+    border-bottom: var(--hairline) solid var(--border);
+  }
+}
+
+/* The inspector's list of notes that link here. */
+.linked-from-item {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-sm);
+  width: 100%;
+  text-align: left;
+  background: none;
+  border: none;
+}
+.linked-from-item .icon-svg {
+  flex-shrink: 0;
+  margin-top: 0.1em;
+}
+.linked-from-text {
+  flex: 1;
+  min-width: 0;
+}
+.linked-from-name,
+.linked-from-line {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.linked-from-name {
+  color: var(--text-primary);
+}
+.linked-from-line {
+  font-size: var(--text-xs);
+  color: var(--text-secondary);
+}
+@media (hover: hover) {
+  .linked-from-item:hover .linked-from-name {
+    color: var(--accent-text);
+  }
+}
+
+/* ─── PICKING A NOTE: the list at the cursor and the command palette ───
+   Both lie on --bg-surface, as the dialogs do: a row's softer words keep 4.5:1 there
+   in every theme, which they lose on the menus' elevated surface. */
+.note-list {
+  min-width: 19rem;
+  max-width: min(26rem, calc(100vw - 1rem));
+  background: var(--bg-surface);
+}
+/* A hidden copy of the editor's text, measured to find the cursor (caretPoint). */
+.caret-copy {
+  position: absolute;
+  top: 0;
+  left: 0;
+  box-sizing: border-box;
+  visibility: hidden;
+  white-space: pre-wrap;
+  border-style: solid;
+}
+.pick-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+  flex-shrink: 0;
+  padding: var(--space-xs) var(--space-sm);
+  border-radius: var(--radius-sm);
+  font-size: var(--text-sm);
+  color: var(--text-primary);
+  cursor: pointer;
+}
+.pick-row .icon-svg {
+  flex-shrink: 0;
+}
+.pick-row.selected {
+  background: var(--bg-hover);
+}
+.pick-row.divided {
+  position: relative;
+  margin-top: var(--space-sm);
+}
+.pick-row.divided::before {
+  content: "";
+  position: absolute;
+  inset: calc(-0.5 * var(--space-sm)) var(--space-sm) auto;
+  border-top: var(--hairline) solid var(--border);
+}
+.pick-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pick-name b {
+  color: var(--accent-text);
+  font-weight: 700;
+}
+.pick-side {
+  flex-shrink: 0;
+  max-width: 45%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--text-xs);
+  color: var(--text-secondary);
+}
+/* On the selected row's tint the softer colours drop under 4.5:1 in some themes: its
+   words are all primary, and the match keeps the accent as a line under it. */
+.pick-row.selected .pick-side,
+.pick-row.selected .pick-name b {
+  color: var(--text-primary);
+}
+.pick-row.selected .pick-name b {
+  text-decoration: underline 0.125rem var(--accent);
+  text-underline-offset: 0.2em;
+}
+.pick-group {
+  padding: var(--space-sm) var(--space-sm) var(--space-2xs);
+  font-size: var(--text-xs);
+  color: var(--text-secondary);
+}
+
+.palette {
+  position: fixed;
+  inset: 0;
+  z-index: var(--z-overlay);
+  background: var(--scrim);
+  transition:
+    opacity var(--motion-base) var(--ease-standard),
+    display var(--motion-base);
+  transition-behavior: allow-discrete;
+}
+.palette.hidden {
+  opacity: 0;
+  pointer-events: none;
+  transition-duration: var(--motion-fast);
+  transition-timing-function: var(--ease-exit);
+}
+.palette-box {
+  position: absolute;
+  top: calc(var(--vv-top, 0rem) + 12vh);
+  left: 50%;
+  display: flex;
+  flex-direction: column;
+  width: min(36rem, calc(100vw - 2rem));
+  max-height: min(30rem, calc(var(--vv-height, 100dvh) - 14vh));
+  padding: var(--space-xs);
+  background: var(--bg-surface);
+  border: var(--hairline) solid var(--border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-lg);
+  transform: translateX(-50%);
+  transition: translate var(--motion-base) var(--ease-standard);
+}
+@starting-style {
+  .palette:not(.hidden) {
+    opacity: 0;
+  }
+  .palette:not(.hidden) .palette-box {
+    translate: 0 calc(-0.5rem * var(--motion-shift));
+  }
+}
+.palette-field {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+  flex-shrink: 0;
+  padding: var(--space-2xs) var(--space-sm);
+  border-bottom: var(--hairline) solid var(--border);
+}
+.palette-icon {
+  display: flex;
+  flex-shrink: 0;
+  color: var(--text-muted);
+}
+.palette-input {
+  flex: 1;
+  min-width: 0;
+  height: 2.25rem;
+  font-size: var(--text-base);
+  color: var(--text-primary);
+  background: none;
+  border: none;
+}
+/* As the dialogs' fields do: the edge says where the focus is, not a second ring. */
+.palette-input:focus-visible {
+  outline: none;
+}
+.palette-field:focus-within {
+  border-color: var(--accent);
+}
+.palette-input::placeholder {
+  color: var(--text-muted);
+}
+.palette-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3xs);
+  min-height: 0;
+  padding: var(--space-2xs) 0;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
+}
+.palette-list .empty-state {
+  padding: var(--space-md) var(--space-sm);
+}
+/* Named only where it is a sheet, as the other sheets are. */
+.palette-title {
+  display: none;
+}
+.palette-foot {
+  flex-shrink: 0;
+  padding: var(--space-xs) var(--space-sm) var(--space-2xs);
+  font-size: var(--text-xs);
+  color: var(--text-secondary);
+  border-top: var(--hairline) solid var(--border);
+}
+/* A finger taps: rows as high as a fingertip, and no line about keys. */
+@media (pointer: coarse) {
+  .pick-row {
+    min-height: var(--tap-target);
+  }
+  .palette-input {
+    height: var(--tap-target);
+    font-size: var(--text-input);
+  }
+  .palette-foot {
+    display: none;
+  }
+}
+/* On a phone it is a sheet that rises from the bottom, above the keyboard. */
+@media (max-width: 40rem) and (pointer: coarse),
+  (max-height: 30rem) and (pointer: coarse) {
+  .palette-box {
+    top: auto;
+    bottom: var(--vv-bottom, 0rem);
+    width: 100%;
+    max-width: 32rem;
+    max-height: calc(var(--vv-height, 100dvh) * 0.85);
+    padding: var(--space-sm) var(--space-sm)
+      calc(
+        var(--space-sm) +
+          max(0rem, env(safe-area-inset-bottom) - var(--vv-bottom, 0rem))
+      );
+    border-bottom: none;
+    border-radius: var(--radius-xl) var(--radius-xl) 0 0;
+  }
+  .palette.link-only .palette-title {
+    display: block;
+  }
+  @starting-style {
+    .palette:not(.hidden) .palette-box {
+      translate: 0 calc(2rem * var(--motion-shift));
+    }
+  }
+}
+
+.shortcut-keys {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 3rem;
+  margin: var(--space-md) 0 var(--space-sm);
+  font-size: var(--text-lg);
+  font-weight: 600;
+  color: var(--text-primary);
+  background: var(--bg-base);
+  border: var(--hairline) solid var(--border-field);
+  border-radius: var(--radius-sm);
+}
+.shortcut-keys:focus-visible {
+  outline: none;
+  border-color: var(--accent);
+}
+.modal-card .shortcut-note.is-refused {
+  color: var(--danger);
+}
+#shortcut-btn-save:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+.shortcut-reset {
+  margin-top: var(--space-md);
+  padding: var(--space-2xs) var(--space-sm);
+  font: inherit;
+  font-size: var(--text-sm);
+  color: var(--accent-text);
+  background: none;
+  border: none;
+  cursor: pointer;
+}
+@media (hover: hover) {
+  .shortcut-reset:hover {
+    text-decoration: underline;
+  }
+}
+@media (pointer: coarse) {
+  .shortcut-reset {
+    min-height: var(--tap-target);
+  }
+}
+
 /* ─── VISIBILITY UTILITY ─────────────────────────────── */
 .hidden {
   display: none;
@@ -5454,7 +5844,17 @@ body.focus-mode .app-container > .center-pane .docked-expand-btn {
    Colour is forced to ink-on-paper because both themes would otherwise print
    their backgrounds. */
 @media print {
-  body {
+  /* White paper even with the print dialog's "Background graphics" on: the page's own
+     colour, and the dark sheet a browser lays under a dark theme. */
+  :root,
+  [data-theme] {
+    color-scheme: light;
+  }
+  html,
+  body,
+  .app-container,
+  .center-pane,
+  .editor-split {
     background: none;
   }
   .app-container > .sidebar,
@@ -5464,10 +5864,20 @@ body.focus-mode .app-container > .center-pane .docked-expand-btn {
   .lock-screen,
   .modal-backdrop,
   .context-menu,
+  .palette,
+  .note-back-row,
   .pane-scrim,
   .menu-scrim,
-  .preview-content .code-copy {
+  .preview-content .code-copy,
+  .preview-content .note-link > .icon-svg {
     display: none;
+  }
+  /* On paper a note link is its words: there is nothing to follow. */
+  .preview-content .note-link,
+  .preview-content .note-link.is-trashed,
+  .preview-content .note-link.is-gone {
+    color: inherit;
+    text-decoration: none;
   }
 
   /* The editor pane and the split handle must be hidden at the SAME specificity as
@@ -5521,9 +5931,17 @@ body.focus-mode .app-container > .center-pane .docked-expand-btn {
   }
   .preview-content h1,
   .preview-content h2,
-  .preview-content h3 {
+  .preview-content h3,
+  .preview-content h4,
+  .preview-content h5,
+  .preview-content h6 {
     color: oklch(0.15 0 0);
     break-after: avoid;
+  }
+  /* These set a colour of their own on screen, so they need the ink named too. */
+  .preview-content strong,
+  .preview-content blockquote {
+    color: oklch(0.15 0 0);
   }
   .preview-content pre,
   .preview-content blockquote,
@@ -5539,6 +5957,7 @@ body.focus-mode .app-container > .center-pane .docked-expand-btn {
   }
   .preview-content table th,
   .preview-content table td {
+    background: none;
     border: var(--hairline) solid oklch(0.75 0 0);
   }
   .preview-content .task-check {

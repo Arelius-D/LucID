@@ -3,6 +3,7 @@ const fs = require('fs');
 const path = require('path');
 const cors = require('cors');
 const crypto = require('crypto');
+const zlib = require('zlib');
 
 const app = express();
 const PORT = process.env.PORT || 3000;
@@ -377,9 +378,18 @@ function newId(prefix) {
   return prefix + '-' + crypto.randomBytes(8).toString('hex');
 }
 
+// A link to a note as the app writes one (app.js, noteLinkMarkdown): the ID, then a
+// mark of the title, which makes the link follow a rename.
+function noteLink(title, id) {
+  const mark = zlib.crc32(title).toString(16).padStart(8, '0').slice(-4);
+  return `[${title}](#${id}-${mark})`;
+}
+
 // Initial default data if store file doesn't exist
 function buildInitialData() {
   const startedId = newId('f');
+  const startId = newId('n');
+  const playgroundId = newId('n');
   const now = new Date().toISOString();
   return {
     schemaVersion: 2,
@@ -390,10 +400,62 @@ function buildInitialData() {
     ],
     notes: [
       {
-        id: newId('n'),
+        id: startId,
         folderId: startedId,
         title: 'Start here',
-        content: "# Start here\n\nA tour of what isn't obvious.\n\n## Layout\n\n**Editor**, **Split** and **Preview** sit above the centre pane. Click **Split** again while it is already active and the layout flips between side-by-side and top-and-bottom. In side-by-side mode, scrolling or navigating with cursor keys in either pane automatically synchronizes the counterpart pane.\n\nThe arrows in the top corners collapse either side pane, and any divider can be dragged to resize. The inspector on the right carries the note's outline, its tags and its metrics. Click an outline entry to jump to that heading.\n\n## The three explorer views\n\nThe pills above your folders switch the left pane between **folders**, **tags** and **pinned**. Search covers titles and tags, filtering as you type.\n\nThis note is pinned, which is why it has a view of its own. Right-click any note for pin, tags, rename and delete.\n\n## Tags are a library, not labels\n\nRight-click a note and choose **Tags…**. Every tag in the vault is listed with a toggle: on where this note carries it, off where it is yours to apply. The menu stays open, so tagging several notes takes a few clicks instead of a few dialogs.\n\n`#ideas` is here, attached to nothing. Switch it on for this note, then switch it off. It stays in the list, because a tag belongs to the vault rather than to one note. It will still be there when you want it back months from now. **New tag…** is the only place you type a name, which is what keeps `#meeting` and `#meetings` from both existing. Renaming a tag renames it everywhere at once.\n\n## Delete is reversible until you say otherwise\n\nNotes and folders move to **Trash** at the bottom left with no confirmation, because nothing is lost yet. Click a trashed note to read it: it opens read-only, so you can identify something before deciding its fate. Drag a note onto the trash to delete it, drag it out onto a folder to restore it there, or use the right-click menu. The trash empties only when you empty it.\n\n## Footer\n\n- **Brush** — 8 OKLCH themes: Dusk Ember, Amber Hour, Warm Linen, Dracula, Catppuccin (Latte, Frappé, Macchiato, Mocha).\n- **Aa** — 8 locally-served font sets (Geist, IBM Plex, Source Code Pro, Inter, Monospace Terminal, Cascadia Code, Nunito, Roboto Slab), all self-hosted with zero external CDNs.\n- **Font size stepper** — diagonal button: click top-left (-) to decrease text size or bottom-right (+) to increase across 4 relational `rem` presets.\n- **Watch** — idle auto-lock timeout (5 minutes by default, 60 minutes hard ceiling).\n- **Octocat** — repository link; breathes when a newer release exists.\n- **Cloud** — automatic debounced auto-save & sync status badge (click for the server panel: live request log and manual sync).\n- **Pulse** — server health status, re-checked every minute or on click.\n- **Shield** — sits in the Lock button and shows the auto-lock state: armed, off (60-minute hard ceiling only), or red when the vault will lock within a minute.\n- **Lock** — locks the vault instantly.\n\n## The one irreversible thing\n\nYour passphrase derives the key that encrypts every title, body, tag and folder name before any of it is sent. The key never leaves the browser and is stored nowhere, so there is no reset and no recovery. Root access to the machine running this does not help either: the vault on disk is ciphertext, and the passphrase is not in it. Back the passphrase up the way you would back up a key to a safe.\n\n## Worth trying now\n\n- [ ] Click **Split** twice to flip the orientation\n- [ ] Adjust text size with the diagonal font size stepper\n- [ ] Switch `#ideas` on for this note, then off\n- [ ] Delete this note and restore it from the trash\n- [ ] Change theme and typeface in the footer\n",
+        content: [
+          '# Start here',
+          '',
+          "A short tour of what isn't obvious. This is a normal note: change it, delete it, do what you like with it.",
+          '',
+          '## One key for everything',
+          '',
+          'Press `Ctrl`+`K` (`⌘`+`K` on a Mac) and type. The same field finds a note, runs a command like **Table**, **New Note** or **Lock the Vault**, and turns a web address into a link. Want another key? Type `shortcut` in there.',
+          '',
+          'On a phone, tap **T** at the top while you write: formatting, checklists and links are in there.',
+          '',
+          '## Notes that link to each other',
+          '',
+          `In the editor, type \`[[\` and a few letters of a note's name, then press \`Enter\`. You get a link like this one: ${noteLink('Markdown playground', playgroundId)}. Click it in the preview and you are there, with the way back at the top.`,
+          '',
+          "Rename a note and the links to it follow. Delete it and they show that it's gone. **Linked From**, in the panel on the right, lists every note that links to the one you are reading.",
+          '',
+          '## Finding your way',
+          '',
+          '- The first three buttons above your folders switch between **folders**, **tags** and **pinned** notes. This note is pinned.',
+          '- The magnifying glass searches titles, tags and the text of every note.',
+          '- Click **Split** again while it is on, and the editor and the preview go from one above the other to side by side.',
+          '- Right-click a note, a folder, a tag or the text you are writing to see what you can do with it. On a phone, tap **⋯**.',
+          '',
+          '## Tags stay in a list',
+          '',
+          'Choose **Tags…** in a note\'s menu to switch its tags on and off. A tag stays in that list even when no note uses it, like `#ideas` right now, so you pick it instead of typing it again and ending up with both `#meeting` and `#meetings`. Rename a tag and it is renamed on every note.',
+          '',
+          '## Deleting is not final',
+          '',
+          'A deleted note goes to **Trash** without asking, because you can get it back: open the trash, and restore it from its menu. It is gone for good when you empty the trash.',
+          '',
+          'The server also keeps earlier versions of the whole vault, encrypted like everything else. The cloud at the bottom of the left pane is where you go back to one, download the vault as a file, or connect storage somewhere else for a second copy.',
+          '',
+          '## In and out',
+          '',
+          '**Import** turns Markdown, Word, PowerPoint, PDF, HTML, CSV and a few other files into notes, right here in your browser. A note downloads as Markdown, PDF or Word, and a folder as a ZIP.',
+          '',
+          '## Nobody can reset your passphrase',
+          '',
+          'It makes the key that encrypts everything you write, and it never leaves your browser. The server never sees it, so there is no "forgot my passphrase": lose it and your notes stay locked. Save it in a password manager or write it down now, before there is something in here you would miss.',
+          '',
+          'LucID locks itself after 5 minutes without activity. The watch at the bottom of the left pane changes that, up to 60 minutes.',
+          '',
+          '## Try it',
+          '',
+          '- [ ] Press `Ctrl`+`K` and open **Markdown playground**',
+          '- [ ] Type `[[` on a new line and link a note',
+          '- [ ] Switch `#ideas` on for this note, then off again',
+          '- [ ] Delete this note and get it back from the trash',
+          '- [ ] Pick a theme and fonts at the bottom of the left pane',
+          ''
+        ].join('\n'),
         isEncrypted: false,
         tags: ['guide'],
         pinned: true,
@@ -401,10 +463,51 @@ function buildInitialData() {
         updatedAt: now
       },
       {
-        id: newId('n'),
+        id: playgroundId,
         folderId: startedId,
         title: 'Markdown playground',
-        content: "# Markdown playground\n\nStandard markdown, rendered live. Open **Split** and edit the left side.\n\n**Bold**, *italic*, ~~struck~~, `inline code`, and a [link](https://github.com/Arelius-D/LucID) that opens in a new tab.\n\n1. Ordered lists\n2. And nested ones\n   - like this\n   - and this\n\n- [x] Task lists render as checkboxes\n- [ ] Including unticked ones\n\n| Shortcut | Does |\n| :--- | :--- |\n| `Ctrl`/`Cmd` + `B` / `I` / `U` / `K` | Format Bold / Italic / Underline / Link |\n| `Ctrl`/`Cmd` + `S` | Flush the pending save |\n| `Esc` | Close search |\n| Arrows / `Enter` | Move and open in the tree |\n| Right-Click Editor | Open Formatting & Clipboard Menu |\n\n```js\n// Fenced blocks are highlighted, and the highlight theme follows the app theme.\nconst carried = notes.filter(n => !n.trashed);\nconsole.log(`${carried.length} notes, encrypted before any of them leaves the browser`);\n```\n\n> Blockquotes for the thing you want to find again.\n\n---\n\nThe outline on the right is built from the headings above. Metrics under it count words and characters as you type.\n",
+        content: [
+          '# Markdown playground',
+          '',
+          'Markdown is plain text with a few marks that turn into formatting. Change something in the editor and watch the preview.',
+          '',
+          `**Bold**, *italic*, ~~struck~~, \`inline code\`, a [web link](https://github.com/Arelius-D/LucID) that opens in a new tab, and a link to another note: ${noteLink('Start here', startId)}.`,
+          '',
+          '## Lists',
+          '',
+          '1. Numbered',
+          '2. And nested',
+          '   - like this',
+          '   - and this',
+          '',
+          '- [x] Something done',
+          '- [ ] Something to do: an `x` between the brackets ticks it',
+          '',
+          '## Keys',
+          '',
+          '| Press | To |',
+          '| :--- | :--- |',
+          '| `Ctrl`+`K` | Find a note or run a command |',
+          '| `[[` | Link another note |',
+          '| `Ctrl`+`B`, `I` or `U` | Make text bold, italic or underlined |',
+          '| `Ctrl`+`S` | Save now. LucID also saves by itself while you write |',
+          '| Arrow keys and `Enter` | Move through the list of notes and open one |',
+          '',
+          'On a Mac, `⌘` takes the place of `Ctrl`. Right-click in the editor for all the formatting in one menu.',
+          '',
+          '## Code and quotes',
+          '',
+          '```js',
+          '// Name the language after the first three backticks to get the colours.',
+          'const live = notes.filter(n => !n.trashed);',
+          'console.log(`${live.length} notes`);',
+          '```',
+          '',
+          '> A quote, for the thing you want to find again.',
+          '',
+          "The panel on the right lists a note's headings: click one to jump to it.",
+          ''
+        ].join('\n'),
         isEncrypted: false,
         tags: ['guide', 'markdown'],
         createdAt: now,
