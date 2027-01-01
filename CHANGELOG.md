@@ -6,7 +6,7 @@ The format is based on Keep a Changelog, and this project adheres to Semantic Ve
 
 ---
 
-## [3.13.0-dev] - unreleased
+## [3.12.1] - 2027-01-01
 
 ### Added
 
