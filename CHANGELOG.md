@@ -10,7 +10,20 @@ The format is based on Keep a Changelog, and this project adheres to Semantic Ve
 
 ### Added
 
+- **The command palette has a button**: beside the lock in the left pane's footer. Its tooltip shows the shortcut you have set, and a click opens the palette even when another program has taken that shortcut.
+- **Recently used**: the command palette opens with the last five notes and commands you used, from the palette, the left pane or the formatting menu, so `Ctrl`+`K` and `Enter` takes you back to the note you came from. The browser keeps only the notes' IDs and the commands' names, never a title.
+
+### Changed
+
+- **Every tooltip is rewritten**: a button's tooltip is its name, with its key or current setting in brackets, and a status is a plain sentence. The line of keys under the command palette is spelled out the same way.
+- **The command palette moves like the other windows**: it blurs the page behind it as a dialog does, its rows fade as you move over them, and on a phone it rises from the bottom edge like the other sheets.
+
 ### Fixed
+
+- **Chrome no longer offers to save your passphrase**: not when you set it, not when you unlock, and not each time the command palette closes. The same goes for the secret key of your off-site storage. Password managers that fill in logins may skip these fields too: copy the passphrase from yours and paste it.
+- **The passphrase leaves the page once the vault is open**: it used to stay in the hidden lock screen until the next lock, and so did storage keys typed there.
+- **The eye on the lock screen closes at every lock**: left open, it showed the next passphrase as you typed it.
+- **No more flash when a menu closes on a phone**: the dimming behind a menu or a drawer disappeared at once instead of fading, and the page flashed bright when a menu entry opened another window.
 
 ---
 
