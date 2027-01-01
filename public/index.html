@@ -1125,15 +1125,18 @@
                 </svg>
                 <span class="visually-hidden">Caps Lock is on</span>
               </span>
-              <!-- autocomplete: see NEVER_SAVED in app.js -->
+              <!-- type and autocomplete: see SECRET FIELDS in app.js -->
               <input
-                type="password"
+                type="text"
                 id="lock-passphrase"
-                class="lock-input"
+                class="lock-input is-masked"
                 placeholder="Master passphrase"
                 aria-label="Master passphrase"
                 aria-describedby="lock-error"
-                autocomplete="one-time-code"
+                autocomplete="off"
+                autocapitalize="off"
+                autocorrect="off"
+                spellcheck="false"
                 enterkeyhint="go"
                 autofocus
               />
@@ -1173,12 +1176,15 @@
               </button>
             </div>
             <input
-              type="password"
+              type="text"
               id="lock-passphrase-confirm"
-              class="lock-input hidden"
+              class="lock-input is-masked hidden"
               placeholder="Confirm master passphrase"
               aria-label="Confirm master passphrase"
-              autocomplete="one-time-code"
+              autocomplete="off"
+              autocapitalize="off"
+              autocorrect="off"
+              spellcheck="false"
               enterkeyhint="go"
             />
           </div>

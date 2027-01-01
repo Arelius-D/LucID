@@ -12,6 +12,12 @@ The format is based on Keep a Changelog, and this project adheres to Semantic Ve
 
 ### Fixed
 
+- **Firefox no longer offers to save your passphrase**, or the storage key. In 3.12.0 that only worked in Chrome.
+- **Edge showed two eyes in the passphrase field**, its own beside LucID's. Only LucID's is left.
+- **The right panel in Firefox** flew across the whole window when it opened or closed. It slides at its own edge again.
+- **The cross on a tag** was hard to hit with a mouse and out of reach for the keyboard. It has more room now, and Tab gets to it.
+- **With a larger or smaller text size set in the browser**, folders could hide their last notes, and the mark on the pressed tab and the list of notes to link sat in the wrong place.
+
 ---
 
 ## [3.12.1] - 2027-01-01

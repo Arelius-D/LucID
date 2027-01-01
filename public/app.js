@@ -502,13 +502,41 @@ const OFFSITE_FIELDS = [
   { name: "endpoint", label: "Endpoint", type: "url", placeholder: "https://", from: (t) => t.endpoint },
   { name: "bucket", label: "Bucket", placeholder: "Bucket name", from: (t) => t.bucket },
   { name: "accessKeyId", label: "Access key ID", secret: true },
-  { name: "secretAccessKey", label: "Secret access key", type: "password", secret: true },
+  { name: "secretAccessKey", label: "Secret access key", secret: true, masked: true },
   { name: "region", label: "Region", placeholder: "auto", from: (t) => t.region },
   { name: "prefix", label: "Folder", placeholder: "lucid", from: (t) => t.prefix },
 ];
-// A secret's autocomplete, here and on the lock card's passphrase fields: the one value
-// that stops Chrome from offering to save what is typed. It ignores "off".
-const NEVER_SAVED = "one-time-code";
+
+// ─── SECRET FIELDS ─────────────────────────────────
+// The passphrase and the storage key: no browser may offer to save what is typed.
+// A field comes here before anything is typed in it, and never as type=password.
+// - Chrome leaves a password field alone when it says one-time-code; it ignores "off".
+// - Firefox offers for every field that was ever a password field, whatever it says.
+//   On a computer it gets an ordinary field that draws its own dots (.is-masked);
+//   "off" keeps what is typed out of the open tabs Firefox writes to disk.
+// - Phones and tablets keep the real password field: only there does their keyboard
+//   learn nothing. Firefox for Android does not offer while someone types, but does
+//   when a form is sent: `inForm`, for the storage key, which is pasted, not typed.
+function secretField(input, inForm = false) {
+  const ownDots =
+    "mozInnerScreenX" in window && (inForm || !window.matchMedia(TOUCH_MQ).matches);
+  input.autocomplete = ownDots ? "off" : "one-time-code";
+  if (!ownDots) input.type = "password";
+  input.classList.toggle("is-masked", ownDots);
+}
+
+// The eye: what is typed, or dots.
+function showSecret(input, show) {
+  if (input.autocomplete === "off") input.classList.toggle("is-masked", !show);
+  else input.type = show ? "text" : "password";
+}
+
+// A password field's text cannot be copied or dragged out. Nor can this one's.
+for (const taking of ["copy", "cut", "dragstart"]) {
+  document.addEventListener(taking, (e) => {
+    if (document.activeElement?.classList.contains("is-masked")) e.preventDefault();
+  });
+}
 
 // An endpoint's first label is often an account id (a long hex string), which
 // says nothing to a person; the rest of the host names the provider.
@@ -631,7 +659,8 @@ function buildOffsiteFields(target, preset) {
     input.id = "offsite-" + f.name;
     input.className = "modal-input";
     input.type = f.type || "text";
-    input.autocomplete = f.type === "password" ? NEVER_SAVED : "off";
+    input.autocomplete = "off";
+    if (f.masked) secretField(input, true);
     input.spellcheck = false;
     // Names, addresses and keys: a phone keyboard must not capitalise or
     // "correct" them (autocorrect is Safari's own attribute).
@@ -3824,13 +3853,24 @@ function clearDragState() {
     .forEach((el) => el.classList.remove("drop-target"));
 }
 
+// ─── PIXELS INTO REM ──────────────────────────────
+// A browser measures in pixels; what is written back is in rem. 1rem is the text
+// size set in that browser: 16px unless its owner chose another, so it is asked
+// for, never assumed.
+function remPx() {
+  return parseFloat(getComputedStyle(document.documentElement).fontSize);
+}
+function toRem(px) {
+  return px / remPx() + "rem";
+}
+
 // J-09: group heights are MEASURED, not hand-computed. The old (n*36+12)px
 // formula assumed 36px per row while the CSS row actually costs ~37.5px, so
 // folders clipped their tail from the 10th note. scrollHeight is the truth;
 // converted to rem so the stored value stays relational.
 function sizeTreeGroups(container) {
   container.querySelectorAll(".tree-notes:not(.collapsed)").forEach((el) => {
-    el.style.maxHeight = el.scrollHeight / 16 + "rem";
+    el.style.maxHeight = toRem(el.scrollHeight);
   });
 }
 
@@ -3881,7 +3921,7 @@ function sizeToContent(el, prop) {
   if (!boxes.length) return;
   const top = Math.min(...boxes.map((b) => b.top));
   const bottom = Math.max(...boxes.map((b) => b.bottom));
-  el.style.setProperty(prop, (bottom - top) / 16 + "rem");
+  el.style.setProperty(prop, toRem(bottom - top));
 }
 
 // A folder or tag opened or closed where it is, not by building the tree again:
@@ -3897,7 +3937,7 @@ function setGroupOpen(header, group, open) {
   });
   if (open) {
     group.classList.remove("collapsed");
-    group.style.maxHeight = group.scrollHeight / 16 + "rem";
+    group.style.maxHeight = toRem(group.scrollHeight);
     dropRowsIn(group.querySelectorAll(":scope > .tree-note"));
   } else {
     group.style.maxHeight = "0";
@@ -3991,8 +4031,8 @@ function placeThumb(group, buttonSelector, animate) {
   thumb.classList.toggle("is-off", !on);
   if (!on) return;
   thumb.classList.toggle("no-motion", !animate || !thumb.dataset.placed);
-  thumb.style.setProperty("--thumb-x", on.offsetLeft / 16 + "rem");
-  thumb.style.setProperty("--thumb-w", on.offsetWidth / 16 + "rem");
+  thumb.style.setProperty("--thumb-x", toRem(on.offsetLeft));
+  thumb.style.setProperty("--thumb-w", toRem(on.offsetWidth));
   thumb.dataset.placed = "y";
 }
 function watchThumb(group, buttonSelector) {
@@ -4721,9 +4761,6 @@ function showTreeContextMenu(x, y, items, options = {}) {
       (item.active ? " active" : "") +
       (item.submenuItems ? " has-submenu" : "");
     if (item.title) btn.title = item.title;
-    btn.style.display = "flex";
-    btn.style.alignItems = "center";
-    btn.style.gap = "0.5rem";
 
     // Leading icon = an action's affordance; trailing icon = an outcome read
     // at the end of the line. Status rows use iconTrailing.
@@ -4930,18 +4967,10 @@ function openSubmenuForItem(parentBtn, subItems) {
   const subMenu = document.createElement("div");
   subMenu.className = "context-menu sub-context-menu";
   subMenu.id = "tree-context-submenu";
-  subMenu.style.display = "flex";
-  subMenu.style.flexDirection = "column";
-  subMenu.style.gap = "0.125rem";
-  subMenu.style.padding = "0.25rem";
-  subMenu.style.minWidth = "max-content";
 
   subItems.forEach((item) => {
     const btn = document.createElement("button");
     btn.className = "context-menu-item" + (item.active ? " active" : "");
-    btn.style.display = "flex";
-    btn.style.alignItems = "center";
-    btn.style.gap = "0.5rem";
     btn.innerHTML = (item.icon || "") + `<span>${escapeHtml(item.label)}</span>`;
     btn.addEventListener("click", (e) => {
       e.stopPropagation();
@@ -4960,8 +4989,6 @@ function openSubmenuForItem(parentBtn, subItems) {
   const top = Math.min(rect.top, window.innerHeight - subHeight - 8);
   subMenu.style.left = left + "px";
   subMenu.style.top = top + "px";
-  subMenu.style.position = "fixed";
-  subMenu.style.zIndex = "2100";
 }
 
 // A bottom sheet has no room beside it: an entry's second list (the Catppuccin
@@ -4983,9 +5010,6 @@ function toggleSheetGroup(parentBtn, subItems) {
   subItems.forEach((item) => {
     const btn = document.createElement("button");
     btn.className = "context-menu-item" + (item.active ? " active" : "");
-    btn.style.display = "flex";
-    btn.style.alignItems = "center";
-    btn.style.gap = "0.5rem";
     btn.innerHTML =
       (item.icon || "") +
       `<span class="menu-label">${escapeHtml(item.label)}</span>`;
@@ -6294,14 +6318,20 @@ function renderTags() {
       `#${escapeHtml(tag)}` +
       (readOnly
         ? ""
-        : ` <span class="tag-del-btn" title="Remove Tag">×</span>`);
+        : ` <button type="button" class="tag-del-btn" title="Remove Tag">×</button>`);
 
     const del = chip.querySelector(".tag-del-btn");
-    if (del)
+    if (del) {
+      del.setAttribute("aria-label", `Remove Tag #${tag}`);
       del.addEventListener("click", (e) => {
         e.stopPropagation();
         toggleTagOnNote(note, tag); // one mutation path for every tag change
+        if (e.detail) return;
+        // By keyboard: the cross went with its tag, so the next one takes the focus.
+        const left = container.querySelectorAll(".tag-del-btn");
+        (left[Math.min(idx, left.length - 1)] || document.getElementById("btn-add-tag")).focus();
       });
+    }
 
     container.appendChild(chip);
   });
@@ -6437,11 +6467,14 @@ function initSidebarResizers() {
   const rightPane = document.getElementById("sidebar-right");
 
   const root = document.documentElement;
-  const px2rem = (px) => px / 16 + "rem";
+  // The cursor's place, kept within the pane's own min-width and max-width (rem, as
+  // styles.css has them).
+  const within = (px, min, max) =>
+    Math.max(min * remPx(), Math.min(max * remPx(), px));
   const savedLeft = localStorage.getItem("lucid-left-width");
   const savedRight = localStorage.getItem("lucid-right-width");
-  if (savedLeft) root.style.setProperty("--left-w", px2rem(savedLeft));
-  if (savedRight) root.style.setProperty("--right-w", px2rem(savedRight));
+  if (savedLeft) root.style.setProperty("--left-w", toRem(savedLeft));
+  if (savedRight) root.style.setProperty("--right-w", toRem(savedRight));
 
   if (leftResizer && leftPane) {
     let dragging = false;
@@ -6454,8 +6487,8 @@ function initSidebarResizers() {
     });
     window.addEventListener("mousemove", (e) => {
       if (!dragging) return;
-      const newWidth = Math.max(240, Math.min(480, e.clientX)); // floor matches the CSS min-width (15rem)
-      root.style.setProperty("--left-w", px2rem(newWidth));
+      const newWidth = within(e.clientX, 15, 30); // .left-pane
+      root.style.setProperty("--left-w", toRem(newWidth));
       localStorage.setItem("lucid-left-width", newWidth);
     });
     window.addEventListener("mouseup", () => {
@@ -6479,11 +6512,8 @@ function initSidebarResizers() {
     });
     window.addEventListener("mousemove", (e) => {
       if (!dragging) return;
-      const newWidth = Math.max(
-        192,
-        Math.min(400, window.innerWidth - e.clientX),
-      ); // floor matches the CSS min-width (12rem)
-      root.style.setProperty("--right-w", px2rem(newWidth));
+      const newWidth = within(window.innerWidth - e.clientX, 12, 25); // .right-pane
+      root.style.setProperty("--right-w", toRem(newWidth));
       localStorage.setItem("lucid-right-width", newWidth);
     });
     window.addEventListener("mouseup", () => {
@@ -7948,8 +7978,8 @@ function initNoteList() {
         ? below
         : Math.max(top + gap, point.y - height - gap);
     const x = Math.min(point.x, window.innerWidth - list.offsetWidth - gap);
-    list.style.left = Math.max(gap, x) / 16 + "rem";
-    list.style.top = y / 16 + "rem";
+    list.style.left = toRem(Math.max(gap, x));
+    list.style.top = toRem(y);
   }
 
   function update() {
@@ -8531,13 +8561,12 @@ function initVisibleArea() {
   if (!vv) return;
   const root = document.documentElement;
   const touch = window.matchMedia(TOUCH_MQ);
-  const rem = (px) => px / 16 + "rem";
   const apply = () => {
     if (!touch.matches) return;
     const under = Math.max(0, root.clientHeight - vv.offsetTop - vv.height);
-    root.style.setProperty("--vv-top", rem(vv.offsetTop));
-    root.style.setProperty("--vv-height", rem(vv.height));
-    root.style.setProperty("--vv-bottom", rem(under));
+    root.style.setProperty("--vv-top", toRem(vv.offsetTop));
+    root.style.setProperty("--vv-height", toRem(vv.height));
+    root.style.setProperty("--vv-bottom", toRem(under));
     requestAnimationFrame(keepFieldInView);
   };
   vv.addEventListener("resize", apply);
@@ -9235,6 +9264,8 @@ document.addEventListener("DOMContentLoaded", async () => {
 
   document.getElementById("app").classList.add("hidden");
   initVisibleArea(); // before the lock screen takes a passphrase
+  secretField(document.getElementById("lock-passphrase"));
+  secretField(document.getElementById("lock-passphrase-confirm"));
   // The saved theme is already on the page (the inline script in index.html):
   // colour the installed app's window now, not after the first server request.
   syncWindowColor();
@@ -10527,7 +10558,8 @@ document.addEventListener("DOMContentLoaded", async () => {
       input.id = "offsite-" + name;
       input.className = "lock-input" + (LOCK_STORAGE_WIDE.has(name) ? " is-wide" : "");
       input.type = f.type || "text";
-      input.autocomplete = f.type === "password" ? NEVER_SAVED : "off";
+      input.autocomplete = "off";
+      if (f.masked) secretField(input, true);
       input.spellcheck = false;
       input.autocapitalize = "off"; // as in buildOffsiteFields
       input.setAttribute("autocorrect", "off");
@@ -10543,7 +10575,7 @@ document.addEventListener("DOMContentLoaded", async () => {
         input.value = (target ? f.from(target) : preset && preset.values[name]) || "";
       }
       inputs[name] = input;
-      if (f.type !== "password") return input;
+      if (!f.masked) return input;
       // The secret gets the passphrase field's reveal eye.
       const wrap = document.createElement("div");
       wrap.className = "lock-input-wrap has-reveal";
@@ -10558,9 +10590,8 @@ document.addEventListener("DOMContentLoaded", async () => {
       };
       label(false);
       reveal.addEventListener("click", () => {
-        const show = input.type === "password";
-        input.type = show ? "text" : "password";
-        reveal.classList.toggle("revealed", show);
+        const show = reveal.classList.toggle("revealed");
+        showSecret(input, show);
         label(show);
         input.focus();
       });
@@ -10697,7 +10728,7 @@ document.addEventListener("DOMContentLoaded", async () => {
   // Show/hide passphrase toggle (eye ↔ eye-slash). Every lock hides it again.
   const lockReveal = document.getElementById("lock-reveal-btn");
   function revealPassphrase(show) {
-    lockInput.type = show ? "text" : "password";
+    showSecret(lockInput, show);
     lockReveal.classList.toggle("revealed", show);
     const label = show ? "Hide Passphrase" : "Show Passphrase";
     lockReveal.title = label;
@@ -10705,7 +10736,7 @@ document.addEventListener("DOMContentLoaded", async () => {
   }
   if (lockReveal && lockInput) {
     lockReveal.addEventListener("click", () => {
-      revealPassphrase(lockInput.type === "password");
+      revealPassphrase(!lockReveal.classList.contains("revealed"));
       lockInput.focus();
     });
   }

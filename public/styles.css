@@ -584,6 +584,16 @@
      on a touch screen is at least this big (PHONE AND TABLET block). */
   --tap-target: 2.75rem;
 
+  /* Glyphs: beside small text, and on their own */
+  --icon-sm: 0.875rem; /* 14px */
+  --icon-md: 1.125rem; /* 18px */
+  /* Controls under a mouse: a glyph button (24px is the least WCAG 2.5.8 asks for),
+     and a full-width field or button on the lock card */
+  --control-sm: 1.5rem; /* 24px */
+  --control-lg: 2.5rem; /* 40px */
+  /* The band along the top, the same in all three panes */
+  --bar-height: 3.25rem; /* 52px */
+
   /* Hairline width */
   --hairline: 0.0625rem; /* 1px */
 
@@ -619,7 +629,6 @@
   --surface-hover: oklch(0.321 0.025 266);
 
   --accent: oklch(0.773 0.14 78.6);
-  --accent-hover: oklch(0.718 0.138 76.7);
   --accent-subtle: oklch(0.773 0.14 78.6 / 0.15);
   /* The accent as the colour of text or a glyph. Fills, borders and rings stay
      --accent; a theme whose accent is too light or too dark to read sets its
@@ -643,10 +652,8 @@
   --border-checkbox: var(--border-field);
   --shadow: 0 0.25rem 1rem oklch(0 0 0 / 0.35);
   --shadow-sm: 0 0.0625rem 0.1875rem oklch(0 0 0 / 0.25);
-  --shadow-md: 0 0.125rem 0.5rem oklch(0 0 0 / 0.28);
   --shadow-lg: 0 0.5rem 1.5rem oklch(0 0 0 / 0.4);
   --scrim: oklch(0 0 0 / 0.65);
-  --accent-glow: oklch(0.773 0.14 78.6 / 0.45);
   --on-danger: oklch(
     0.22 0.02 25
   ); /* dark label — the dark-theme danger is a LIGHT coral */
@@ -680,7 +687,6 @@
 
   /* 3.1-3.35:1 on every surface: rings and selected states need 3:1. */
   --accent: oklch(0.625 0.055 81.4);
-  --accent-hover: oklch(0.561 0.053 81.1);
   --accent-subtle: oklch(0.625 0.055 81.4 / 0.15);
   /* The muted gold reads at only ~3:1 as text; this darker shade of it reads
      at 5.0-5.4:1 on every surface. */
@@ -700,10 +706,8 @@
   --border-checkbox: var(--border-field);
   --shadow: 0 0.125rem 0.5rem oklch(0 0 0 / 0.06);
   --shadow-sm: 0 0.0625rem 0.1875rem oklch(0 0 0 / 0.08);
-  --shadow-md: 0 0.125rem 0.5rem oklch(0 0 0 / 0.1);
   --shadow-lg: 0 0.5rem 1.5rem oklch(0 0 0 / 0.16);
   --scrim: oklch(0 0 0 / 0.45);
-  --accent-glow: oklch(0.625 0.055 81.4 / 0.45);
   --on-danger: oklch(0.985 0.005 92);
 
   --danger: oklch(0.543 0.174 29.7);
@@ -737,7 +741,6 @@
   --surface-hover: oklch(0.335 0.016 70);
 
   --accent: oklch(0.74 0.11 80);
-  --accent-hover: oklch(0.69 0.108 79);
   --accent-subtle: oklch(0.74 0.11 80 / 0.15);
   --accent-text: oklch(0.776 0.11 80); /* 4.6:1 on the page, more elsewhere */
   --beam: oklch(0.92 0.055 80);
@@ -753,10 +756,8 @@
   --border-checkbox: var(--border-field);
   --shadow: 0 0.25rem 1rem oklch(0 0 0 / 0.22);
   --shadow-sm: 0 0.0625rem 0.1875rem oklch(0 0 0 / 0.16);
-  --shadow-md: 0 0.125rem 0.5rem oklch(0 0 0 / 0.18);
   --shadow-lg: 0 0.5rem 1.5rem oklch(0 0 0 / 0.28);
   --scrim: oklch(0 0 0 / 0.55);
-  --accent-glow: oklch(0.74 0.11 80 / 0.4);
   --on-danger: oklch(0.22 0.02 25);
 
   /* A light coral, as in Dusk Ember, with the dark label (--on-danger): the
@@ -785,7 +786,6 @@
   --surface-hover: oklch(0.37 0.032 277.5);
 
   --accent: oklch(0.724 0.145 298.5);
-  --accent-hover: oklch(0.67 0.14 298);
   --accent-subtle: oklch(0.724 0.145 298.5 / 0.15);
   --accent-text: var(--accent);
   --beam: oklch(0.917 0.072 298.5);
@@ -802,10 +802,8 @@
   --border-checkbox: var(--border-hover);
   --shadow: 0 0.25rem 1rem oklch(0 0 0 / 0.35);
   --shadow-sm: 0 0.0625rem 0.1875rem oklch(0 0 0 / 0.25);
-  --shadow-md: 0 0.125rem 0.5rem oklch(0 0 0 / 0.28);
   --shadow-lg: 0 0.5rem 1.5rem oklch(0 0 0 / 0.4);
   --scrim: oklch(0 0 0 / 0.65);
-  --accent-glow: oklch(0.724 0.145 298.5 / 0.45);
   --on-danger: oklch(0.22 0.02 25);
 
   --danger: oklch(0.655 0.22 22.4);
@@ -832,7 +830,6 @@
   --surface-hover: oklch(0.222 0.02 268.2);
 
   --accent: oklch(0.781 0.124 302.1);
-  --accent-hover: oklch(0.73 0.12 302);
   --accent-subtle: oklch(0.781 0.124 302.1 / 0.15);
   --accent-text: var(--accent);
   --beam: oklch(0.934 0.062 302.1);
@@ -848,10 +845,8 @@
   --border-checkbox: var(--border-hover);
   --shadow: 0 0.25rem 1rem oklch(0 0 0 / 0.35);
   --shadow-sm: 0 0.0625rem 0.1875rem oklch(0 0 0 / 0.25);
-  --shadow-md: 0 0.125rem 0.5rem oklch(0 0 0 / 0.28);
   --shadow-lg: 0 0.5rem 1.5rem oklch(0 0 0 / 0.4);
   --scrim: oklch(0 0 0 / 0.65);
-  --accent-glow: oklch(0.781 0.124 302.1 / 0.45);
   --on-danger: oklch(0.22 0.02 25);
 
   --danger: oklch(0.732 0.142 16.5);
@@ -878,7 +873,6 @@
   --surface-hover: oklch(0.245 0.022 268);
 
   --accent: oklch(0.77 0.122 302);
-  --accent-hover: oklch(0.72 0.118 302);
   --accent-subtle: oklch(0.77 0.122 302 / 0.15);
   --accent-text: var(--accent);
   --beam: oklch(0.931 0.061 302);
@@ -894,10 +888,8 @@
   --border-checkbox: var(--border-hover);
   --shadow: 0 0.25rem 1rem oklch(0 0 0 / 0.35);
   --shadow-sm: 0 0.0625rem 0.1875rem oklch(0 0 0 / 0.25);
-  --shadow-md: 0 0.125rem 0.5rem oklch(0 0 0 / 0.28);
   --shadow-lg: 0 0.5rem 1.5rem oklch(0 0 0 / 0.4);
   --scrim: oklch(0 0 0 / 0.65);
-  --accent-glow: oklch(0.77 0.122 302 / 0.45);
   --on-danger: oklch(0.22 0.02 25);
 
   --danger: oklch(0.715 0.14 16);
@@ -924,7 +916,6 @@
   --surface-hover: oklch(0.285 0.023 268);
 
   --accent: oklch(0.76 0.118 302);
-  --accent-hover: oklch(0.71 0.114 302);
   --accent-subtle: oklch(0.76 0.118 302 / 0.15);
   --accent-text: var(--accent);
   --beam: oklch(0.928 0.059 302);
@@ -940,10 +931,8 @@
   --border-checkbox: var(--border-hover);
   --shadow: 0 0.25rem 1rem oklch(0 0 0 / 0.35);
   --shadow-sm: 0 0.0625rem 0.1875rem oklch(0 0 0 / 0.25);
-  --shadow-md: 0 0.125rem 0.5rem oklch(0 0 0 / 0.28);
   --shadow-lg: 0 0.5rem 1.5rem oklch(0 0 0 / 0.4);
   --scrim: oklch(0 0 0 / 0.65);
-  --accent-glow: oklch(0.76 0.118 302 / 0.45);
   --on-danger: oklch(0.22 0.02 25);
 
   --danger: oklch(0.695 0.135 16);
@@ -970,7 +959,6 @@
   --surface-hover: oklch(0.915 0.012 256);
 
   --accent: oklch(0.55 0.22 302);
-  --accent-hover: oklch(0.48 0.21 302);
   --accent-subtle: oklch(0.55 0.22 302 / 0.15);
   --accent-text: var(--accent);
   --beam: var(--accent);
@@ -986,10 +974,8 @@
   --border-checkbox: var(--border-hover);
   --shadow: 0 0.125rem 0.5rem oklch(0 0 0 / 0.06);
   --shadow-sm: 0 0.0625rem 0.1875rem oklch(0 0 0 / 0.08);
-  --shadow-md: 0 0.125rem 0.5rem oklch(0 0 0 / 0.1);
   --shadow-lg: 0 0.5rem 1.5rem oklch(0 0 0 / 0.16);
   --scrim: oklch(0 0 0 / 0.45);
-  --accent-glow: oklch(0.55 0.22 302 / 0.45);
   --on-danger: oklch(0.985 0.005 92);
 
   --danger: oklch(0.52 0.21 16);
@@ -1125,10 +1111,34 @@ select,
 textarea {
   font-family: inherit;
 }
+/* A button starts bare, without the box a browser draws. One that has a box of its
+   own says so in its own rule. */
+button {
+  border: none;
+  background: none;
+  cursor: pointer;
+}
+
+/* One line; what does not fit ends in dots. */
+.trash-row > span:last-child,
+#import-row-label,
+.lock-status-text,
+.lock-restore-where > span,
+.lock-restore .backup-state-detail,
+.context-menu-title,
+.note-back-name,
+.linked-from-name,
+.linked-from-line,
+.pick-name,
+.pick-side {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 
 .icon-svg {
-  width: 1.125rem;
-  height: 1.125rem;
+  width: var(--icon-md);
+  height: var(--icon-md);
   display: inline-block;
   vertical-align: middle;
   flex-shrink: 0;
@@ -1197,12 +1207,12 @@ textarea {
   }
 }
 
-/* ─── TOP BAR (3.25rem) ─────────────────────────── */
+/* ─── TOP BAR (--bar-height) ────────────────────── */
 .brand-header,
 .top-bar {
-  height: 3.25rem;
-  min-height: 3.25rem;
-  max-height: 3.25rem;
+  height: var(--bar-height);
+  min-height: var(--bar-height);
+  max-height: var(--bar-height);
   padding: 0 var(--space-2xl);
   display: flex;
   align-items: center;
@@ -1302,9 +1312,7 @@ textarea {
   padding: var(--space-2xs) var(--space-lg);
   border-radius: calc(var(--radius-lg) - var(--space-2xs));
   border: var(--hairline) solid transparent;
-  background: transparent;
   color: var(--text-muted);
-  cursor: pointer;
   display: inline-flex;
   align-items: center;
   gap: var(--space-sm);
@@ -1321,20 +1329,9 @@ textarea {
     background: var(--bg-hover);
   }
 }
-.view-tab.active {
-  background: var(--bg-surface);
-  color: var(--accent-text);
-  border-color: transparent;
-  box-shadow: var(--pressed);
-  font-weight: 600;
-}
 
 /* ICON BUTTONS (ANIMATES ICON ITSELF — NO HARSH HOVER BACKGROUND BOX) */
 .icon-btn {
-  background: transparent;
-  border: none;
-  box-shadow: none;
-  cursor: pointer;
   padding: var(--space-xs);
   border-radius: var(--radius-sm);
   font-size: var(--text-base);
@@ -1396,12 +1393,12 @@ textarea {
   flex-direction: column;
 }
 
-/* Inspector header — same 3.25rem band as the top-bar/brand-header so the
+/* Inspector header — same --bar-height band as the top-bar/brand-header so the
    collapse button lines up with the top-bar controls. Button sits at the
    left edge, adjacent to the center divider (mirror of the left panel). */
 .inspector-header {
-  height: 3.25rem;
-  min-height: 3.25rem;
+  height: var(--bar-height);
+  min-height: var(--bar-height);
   flex-shrink: 0;
   display: flex;
   align-items: center;
@@ -1499,12 +1496,9 @@ textarea {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 1.5rem;
-  height: 1.5rem;
-  border: none;
-  background: transparent;
+  width: var(--control-sm);
+  height: var(--control-sm);
   color: var(--text-muted);
-  cursor: pointer;
   border-radius: var(--radius-sm);
   transition:
     color var(--motion-fast) var(--ease-standard),
@@ -1599,12 +1593,9 @@ textarea {
   flex: 0 0 auto;
   height: 100%;
   width: 1.875rem;
-  padding: 0;
   border-radius: calc(var(--radius-lg) - var(--space-2xs));
   border: var(--hairline) solid transparent;
-  background: transparent;
   color: var(--text-muted);
-  cursor: pointer;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -1625,6 +1616,7 @@ textarea {
     transition: transform var(--motion-fast) var(--ease-standard);
   }
 }
+.view-tab.active,
 .explorer-pill-btn.active {
   background: var(--bg-surface);
   color: var(--accent-text);
@@ -1715,7 +1707,8 @@ textarea {
 
 /* ─── FOLDER & NOTE TREE HIERARCHY INDENTATION & SPACING ──── */
 .folder-tree,
-.tag-tree {
+.tag-tree,
+.trash-list {
   display: flex;
   flex-direction: column;
   gap: var(--space-xs);
@@ -1749,16 +1742,14 @@ textarea {
 }
 /* Disclosure caret — closed/open are two authentic glyphs (lin-arrow-right-1 /
    lin-arrow-down) swapped in JS, same pattern as the folder icon pair. */
-.tree-caret-blank {
-  width: 0.875rem;
-  height: 0.875rem;
+.tree-caret-blank,
+.tree-caret {
+  width: var(--icon-sm);
+  height: var(--icon-sm);
   flex-shrink: 0;
 }
 .tree-caret {
-  width: 0.875rem;
-  height: 0.875rem;
   color: var(--text-muted);
-  flex-shrink: 0;
 }
 /* In the trees the caret is one glyph that turns: lin-arrow-right-1 turned a
    quarter is lin-arrow-down, path for path, so at rest it reads exactly as the
@@ -1862,8 +1853,8 @@ textarea {
   flex-shrink: 0;
 }
 .pin-marker .icon-svg {
-  width: 0.875rem;
-  height: 0.875rem;
+  width: var(--icon-sm);
+  height: var(--icon-sm);
 }
 
 /* Keyboard focus ring for tree navigation (arrow keys / Tab) */
@@ -1907,6 +1898,7 @@ select:focus-visible,
 }
 .context-menu.sub-context-menu {
   min-width: max-content;
+  padding: var(--space-2xs);
   white-space: nowrap;
 }
 
@@ -1918,9 +1910,6 @@ select:focus-visible,
   border-radius: var(--radius-sm);
   font-size: var(--text-sm);
   color: var(--text-primary);
-  cursor: pointer;
-  border: none;
-  background: transparent;
   width: 100%;
   text-align: left;
   transition: background var(--motion-fast) var(--ease-standard);
@@ -2167,15 +2156,12 @@ select:focus-visible,
   justify-content: center;
   gap: var(--space-xs);
   padding: var(--space-xs) var(--space-sm);
-  border: none;
   border-radius: var(--radius-md);
   background: var(--bg-surface);
   box-shadow: var(--raised);
   color: var(--text-secondary);
-  font-family: inherit;
   font-size: var(--text-sm);
   font-weight: 600;
-  cursor: pointer;
   transition:
     color var(--motion-fast) var(--ease-standard),
     background var(--motion-fast) var(--ease-standard),
@@ -2186,9 +2172,6 @@ select:focus-visible,
 .trash-row > span:last-child,
 #import-row-label {
   min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 /* The trashcan is the trashcan, not the whole button: hover and drag feedback
    live on the glyph (colour, growth, lid swap in JS); the button never fills. */
@@ -2238,22 +2221,11 @@ select:focus-visible,
   transition-duration: var(--motion-fast);
   transition-timing-function: var(--ease-exit);
 }
-@starting-style {
-  .trash-panel:not([hidden]) {
-    max-height: 0;
-    padding-block: 0;
-    opacity: 0;
-  }
-}
+/* Its entrance: with the conflict bar's, below. */
 @media (prefers-reduced-motion: reduce) {
   .trash-panel {
     transition: none;
   }
-}
-.trash-list {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-xs);
 }
 
 /* ─── SIDEBAR FOOTER, E2EE, SYNC BADGE & LOCK ─── */
@@ -2288,7 +2260,9 @@ select:focus-visible,
 /* Left cluster of the look row — the same two-cluster shape as the status row
    below, so resizing the sidebar stretches only the void between clusters and
    never the spacing inside one (the glyphs used to drift on drag). */
-.footer-comfort-cluster {
+.footer-comfort-cluster,
+.footer-security-cluster,
+.footer-status-cluster {
   display: flex;
   align-items: center;
   gap: var(--space-sm);
@@ -2300,13 +2274,9 @@ select:focus-visible,
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 1.5rem;
-  height: 1.5rem;
-  padding: 0;
-  border: none;
-  background: transparent;
+  width: var(--control-sm);
+  height: var(--control-sm);
   color: var(--text-muted);
-  cursor: pointer;
   border-radius: var(--radius-sm);
   transition:
     color var(--motion-fast) var(--ease-standard),
@@ -2320,8 +2290,8 @@ select:focus-visible,
 }
 .menu-icon-blank {
   display: inline-block;
-  width: 0.875rem;
-  height: 0.875rem;
+  width: var(--icon-sm);
+  height: var(--icon-sm);
 }
 /* E2EE state is a glyph, not a sentence: the shield carries the state, the
    tooltip carries the detail — same control family as the sync/runtime badges.
@@ -2336,11 +2306,6 @@ select:focus-visible,
 }
 #btn-lock-vault.is-warning {
   color: var(--danger);
-}
-.footer-security-cluster {
-  display: flex;
-  align-items: center;
-  gap: var(--space-sm);
 }
 
 .footer-actions-row {
@@ -2373,12 +2338,8 @@ select:focus-visible,
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 1.5rem;
-  height: 1.5rem;
-  border: none;
-  background: transparent;
-  padding: 0;
-  font-family: inherit;
+  width: var(--control-sm);
+  height: var(--control-sm);
   border-radius: var(--radius-sm);
   color: var(--text-secondary);
   transition:
@@ -2498,7 +2459,7 @@ select:focus-visible,
 /* 100% AUTO-FIT EDITOR/PREVIEW CONTAINER */
 .editor-split {
   flex: 1 1 100%;
-  height: calc(100% - 3.25rem);
+  height: calc(100% - var(--bar-height));
   width: 100%;
   display: flex;
   overflow: hidden;
@@ -2510,8 +2471,9 @@ select:focus-visible,
   border-top: var(--hairline) solid var(--border);
 }
 
-/* MODE 1: EDITOR ONLY */
-.editor-split.mode-editor .editor-pane {
+/* MODES 1 AND 2: ONE PANE ONLY */
+.editor-split.mode-editor .editor-pane,
+.editor-split.mode-preview .preview-pane {
   flex: 1 1 100%;
   width: 100%;
   height: 100%;
@@ -2522,13 +2484,6 @@ select:focus-visible,
   display: none;
 }
 
-/* MODE 2: PREVIEW ONLY */
-.editor-split.mode-preview .preview-pane {
-  flex: 1 1 100%;
-  width: 100%;
-  height: 100%;
-  display: flex;
-}
 .editor-split.mode-preview .editor-pane,
 .editor-split.mode-preview .split-handle {
   display: none;
@@ -2670,6 +2625,7 @@ select:focus-visible,
   transition-timing-function: var(--ease-exit);
 }
 @starting-style {
+  .trash-panel:not([hidden]),
   .conflict-bar:not(.hidden) {
     max-height: 0;
     padding-block: 0;
@@ -2688,13 +2644,11 @@ select:focus-visible,
 .conflict-bar-btn {
   font-size: var(--text-xs);
   font-weight: 600;
-  font-family: inherit;
   padding: var(--space-2xs) var(--space-sm);
   border-radius: var(--radius-sm);
   border: var(--hairline) solid var(--border);
   background: var(--bg-base);
   color: var(--text-secondary);
-  cursor: pointer;
   transition:
     color var(--motion-fast) var(--ease-standard),
     background var(--motion-fast) var(--ease-standard),
@@ -2834,8 +2788,8 @@ select:focus-visible,
 .preview-content .task-check {
   display: inline-block;
   position: relative;
-  width: 0.875rem;
-  height: 0.875rem;
+  width: var(--icon-sm);
+  height: var(--icon-sm);
   margin-right: var(--space-xs);
   vertical-align: text-top;
   border: var(--hairline) solid var(--border-checkbox);
@@ -2916,13 +2870,12 @@ select:focus-visible,
 .btn-tag-add {
   font-size: var(--text-base);
   font-weight: 600;
-  width: 1.5rem;
-  height: 1.5rem;
+  width: var(--control-sm);
+  height: var(--control-sm);
   border-radius: var(--radius-round);
   border: var(--hairline) solid var(--border);
   background: var(--bg-base);
   color: var(--accent-text);
-  cursor: pointer;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -3004,10 +2957,23 @@ select:focus-visible,
   gap: var(--space-2xs);
 }
 .tag-del-btn {
+  position: relative;
+  color: inherit;
+  line-height: inherit;
   font-size: var(--text-xs);
   font-weight: 700;
-  cursor: pointer;
   opacity: 0.7;
+}
+/* The cross is 0.375rem wide. This takes the click: from the end of the word to the
+   next tag, as tall as it is wide. */
+.tag-del-btn::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: calc(-1 * var(--space-2xs));
+  width: var(--control-sm);
+  height: var(--control-sm);
+  transform: translateY(-50%);
 }
 @media (hover: hover) {
   .tag-del-btn:hover {
@@ -3124,7 +3090,6 @@ select:focus-visible,
   font-size: var(--text-sm);
   font-weight: 600;
   border-radius: var(--radius-sm);
-  cursor: pointer;
   transition: opacity var(--motion-fast) var(--ease-standard);
 }
 
@@ -3346,7 +3311,7 @@ select:focus-visible,
 }
 .lock-input {
   width: 100%;
-  min-height: 2.5rem;
+  min-height: var(--control-lg);
   padding: var(--space-sm) var(--space-md);
   margin-bottom: 0;
   font-size: var(--text-sm);
@@ -3377,8 +3342,8 @@ select:focus-visible,
   border-radius: var(--radius-pill);
 }
 .lock-status svg {
-  width: 0.875rem;
-  height: 0.875rem;
+  width: var(--icon-sm);
+  height: var(--icon-sm);
   color: inherit;
 }
 /* One line, ever: a long status (a storage failure naming its endpoint) is cut
@@ -3388,9 +3353,6 @@ select:focus-visible,
 }
 .lock-status-text {
   min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 .lock-status.bad {
   color: var(--danger);
@@ -3415,11 +3377,7 @@ select:focus-visible,
   justify-content: center;
   width: 1.75rem;
   height: 1.75rem;
-  padding: 0;
-  border: none;
-  background: transparent;
   color: var(--text-muted);
-  cursor: pointer;
   border-radius: var(--radius-sm);
   transition: color var(--motion-fast) var(--ease-standard);
 }
@@ -3429,8 +3387,8 @@ select:focus-visible,
   }
 }
 .lock-reveal svg {
-  width: 1.125rem;
-  height: 1.125rem;
+  width: var(--icon-md);
+  height: var(--icon-md);
 }
 .lock-reveal .icon-eye,
 .lock-reveal .icon-eye-slash {
@@ -3472,6 +3430,19 @@ select:focus-visible,
   /* Full --text-muted, no fade: faded to 70 % it fell under 4.5:1 in every
      theme but the Mocha set (Warm Linen 3.05, Dracula 2.32). */
   color: var(--text-muted);
+}
+/* Dots drawn here, for a secret in an ordinary field (SECRET FIELDS in app.js).
+   The placeholder is words, not a secret. */
+.is-masked {
+  -webkit-text-security: disc;
+}
+.is-masked::placeholder {
+  -webkit-text-security: none;
+}
+/* Edge puts an eye of its own in a password field. LucID's is the same in every
+   browser, so only that one shows. A rule to itself: other browsers drop it whole. */
+input::-ms-reveal {
+  display: none;
 }
 /* ONE LINE, EVER. A text field already draws one line: its own edge. Focus
    recolours that edge and does nothing else. It used to recolour the edge AND add
@@ -3525,16 +3496,13 @@ select:focus-visible,
 .lock-btn {
   width: 100%;
   display: block;
-  min-height: 2.5rem;
+  min-height: var(--control-lg);
   padding: var(--space-sm) var(--space-lg);
   font-size: var(--text-sm);
   font-weight: 600;
-  font-family: inherit;
   background: var(--accent);
   color: var(--on-accent);
-  border: none;
   border-radius: var(--radius-md);
-  cursor: pointer;
   margin-bottom: var(--space-lg);
   transition:
     color var(--motion-base) var(--ease-standard),
@@ -3625,7 +3593,7 @@ select:focus-visible,
   display: flex;
   align-items: center;
   gap: var(--space-xs);
-  min-height: 2.5rem;
+  min-height: var(--control-lg);
 }
 .lock-restore-more > .icon-btn {
   margin-left: auto;
@@ -3634,15 +3602,10 @@ select:focus-visible,
   display: inline-flex;
   align-items: center;
   gap: var(--space-2xs);
-  margin: 0;
   padding: var(--space-3xs) var(--space-xs);
   font-size: var(--text-xs);
-  font-family: inherit;
   color: var(--text-muted);
-  background: none;
-  border: none;
   border-radius: var(--radius-sm);
-  cursor: pointer;
   transition: color var(--motion-fast) var(--ease-standard);
 }
 @media (hover: hover) {
@@ -3679,9 +3642,6 @@ select:focus-visible,
 }
 .lock-restore-where > span {
   min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 /* Its glyphs, together at the right: a vault file, then other storage. */
 .lock-restore-glyphs {
@@ -3700,11 +3660,6 @@ select:focus-visible,
 .lock-restore .backup-state {
   grid-template-columns: max-content max-content minmax(0, 1fr);
 }
-.lock-restore .backup-state-detail {
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
 /* The quiet way between the two first-run paths: a text button, not a second
    primary action. */
 .lock-alt-btn {
@@ -3712,12 +3667,8 @@ select:focus-visible,
   margin: var(--space-sm) auto 0;
   padding: var(--space-3xs) var(--space-xs);
   font-size: var(--text-xs);
-  font-family: inherit;
   color: var(--text-secondary);
-  background: none;
-  border: none;
   border-radius: var(--radius-sm);
-  cursor: pointer;
   text-decoration: underline;
   text-underline-offset: 0.125rem;
 }
@@ -3730,17 +3681,12 @@ select:focus-visible,
 /* ─── FOOTER GITHUB / VERSION INDICATOR ───────────── */
 /* lives in the left sidebar footer, grouped with sync + lock;
    uses the native title tooltip like its neighbours (no bespoke tooltip) */
-.footer-status-cluster {
-  display: flex;
-  align-items: center;
-  gap: var(--space-sm);
-}
 .footer-github-link {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 1.5rem;
-  height: 1.5rem;
+  width: var(--control-sm);
+  height: var(--control-sm);
   border-radius: var(--radius-sm);
   color: var(--text-secondary);
   transition:
@@ -3986,11 +3932,7 @@ select:focus-visible,
     justify-content: center;
     width: var(--tap-target);
     min-height: var(--tap-target);
-    padding: 0;
-    border: none;
-    background: none;
     color: var(--text-secondary);
-    cursor: pointer;
   }
   /* The tree's chevron, turned: up while the footer is folded, down while it
      is open. */
@@ -4184,12 +4126,8 @@ select:focus-visible,
     width: var(--tap-target);
     height: var(--tap-target);
     margin-left: auto;
-    padding: 0;
-    border: none;
     border-radius: var(--radius-sm);
-    background: transparent;
     color: var(--text-muted);
-    cursor: pointer;
   }
   .count-badge + .row-more,
   .pin-marker + .row-more {
@@ -4216,7 +4154,6 @@ select:focus-visible,
     font: inherit;
     font-size: var(--text-sm);
     font-weight: 600;
-    cursor: pointer;
   }
   .trash-empty-btn[hidden] {
     display: none;
@@ -4246,8 +4183,8 @@ select:focus-visible,
   }
   /* The size of the lock card's reveal eye: a glyph read at arm's length. */
   .context-menu .context-menu-item .icon-svg {
-    width: 1.125rem;
-    height: 1.125rem;
+    width: var(--icon-md);
+    height: var(--icon-md);
   }
   /* The copy control waits for a hover that never comes: always shown, and
      finger-sized. */
@@ -4277,6 +4214,9 @@ select:focus-visible,
     min-width: var(--tap-target);
     min-height: var(--tap-target);
     opacity: 1;
+  }
+  .tag-del-btn::after {
+    content: none;
   }
   .btn-modal-secondary,
   .btn-modal-primary,
@@ -4630,9 +4570,6 @@ select:focus-visible,
   font-weight: 700;
   /* --text-secondary drops under 4.5:1 on the elevated surface in two themes. */
   color: var(--text-primary);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
   flex-shrink: 0;
 }
 /* An entry's words take the row's free room, so a trailing glyph sits at the far
@@ -4712,11 +4649,8 @@ select:focus-visible,
     display: flex;
     align-items: center;
     justify-content: center;
-    margin: 0;
-    border: none;
     border-radius: 0;
     color: var(--text-secondary);
-    cursor: pointer;
     transition:
       opacity var(--motion-fast) var(--ease-standard),
       color var(--motion-fast) var(--ease-standard);
@@ -4906,8 +4840,8 @@ select:focus-visible,
   color: var(--accent-text);
 }
 .context-menu-item .icon-svg {
-  width: 0.875rem;
-  height: 0.875rem;
+  width: var(--icon-sm);
+  height: var(--icon-sm);
 }
 
 /* Copy control on fenced code blocks. Present but quiet until the block is hovered
@@ -4922,14 +4856,12 @@ select:focus-visible,
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 1.5rem;
-  height: 1.5rem;
-  padding: 0;
+  width: var(--control-sm);
+  height: var(--control-sm);
   border: var(--hairline) solid var(--border);
   border-radius: var(--radius-sm);
   background: var(--bg-elevated);
   color: var(--text-muted);
-  cursor: pointer;
   opacity: 0;
   transition:
     opacity var(--motion-fast) var(--ease-standard),
@@ -4953,8 +4885,8 @@ select:focus-visible,
   border-color: var(--save-ok);
 }
 .preview-content .code-copy svg {
-  width: 0.875rem;
-  height: 0.875rem;
+  width: var(--icon-sm);
+  height: var(--icon-sm);
 }
 
 /* ─── ENTRANCES AND EXITS ────────────────────────────
@@ -5085,7 +5017,8 @@ select:focus-visible,
     display var(--motion-base);
   transition-behavior: allow-discrete;
 }
-.modal-backdrop.hidden {
+.modal-backdrop.hidden,
+.palette.hidden {
   opacity: 0;
   pointer-events: none;
   transition-duration: var(--motion-fast);
@@ -5212,6 +5145,12 @@ html[data-morph="panes"] .right-pane {
 }
 html[data-morph="panes"] .center-pane {
   view-transition-name: lucid-center;
+}
+/* Closed, the right pane is a hair wide for the length of the morph, not nothing:
+   Firefox takes a box without width to be at the window's left edge, so the pane
+   flew in from there and back across the whole page. */
+html[data-morph="panes"] .right-pane.collapsed {
+  width: 0.002rem;
 }
 html[data-morph="view"]::view-transition-old(root),
 html[data-morph="panes"]::view-transition-old(root),
@@ -5463,9 +5402,6 @@ html[data-morph-right="out"]::view-transition-group(lucid-center) {
   min-width: 0;
   font-size: var(--text-sm);
   color: var(--text-secondary);
-  background: none;
-  border: none;
-  cursor: pointer;
   transition:
     color var(--motion-fast) var(--ease-standard),
     background var(--motion-fast) var(--ease-standard);
@@ -5483,11 +5419,6 @@ html[data-morph-right="out"]::view-transition-group(lucid-center) {
   display: flex;
   flex-shrink: 0;
   transform: scaleX(-1);
-}
-.note-back-name {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 @media (hover: hover) {
   .note-back:hover,
@@ -5529,8 +5460,6 @@ html[data-morph-right="out"]::view-transition-group(lucid-center) {
   gap: var(--space-sm);
   width: 100%;
   text-align: left;
-  background: none;
-  border: none;
 }
 .linked-from-item .icon-svg {
   flex-shrink: 0;
@@ -5543,9 +5472,6 @@ html[data-morph-right="out"]::view-transition-group(lucid-center) {
 .linked-from-name,
 .linked-from-line {
   display: block;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 .linked-from-name {
   color: var(--text-primary);
@@ -5610,9 +5536,6 @@ html[data-morph-right="out"]::view-transition-group(lucid-center) {
 .pick-name {
   flex: 1;
   min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 .pick-name b {
   color: var(--accent-text);
@@ -5621,9 +5544,6 @@ html[data-morph-right="out"]::view-transition-group(lucid-center) {
 .pick-side {
   flex-shrink: 0;
   max-width: 45%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
   font-size: var(--text-xs);
   color: var(--text-secondary);
 }
@@ -5653,12 +5573,6 @@ html[data-morph-right="out"]::view-transition-group(lucid-center) {
     opacity var(--motion-base) var(--ease-standard),
     display var(--motion-base);
   transition-behavior: allow-discrete;
-}
-.palette.hidden {
-  opacity: 0;
-  pointer-events: none;
-  transition-duration: var(--motion-fast);
-  transition-timing-function: var(--ease-exit);
 }
 /* A command that opens a dialog hands the dimming over: one fades out as the other
    fades in, at the same pace, so the page behind does not blink darker. */
@@ -5833,9 +5747,6 @@ html[data-morph-right="out"]::view-transition-group(lucid-center) {
   font: inherit;
   font-size: var(--text-sm);
   color: var(--accent-text);
-  background: none;
-  border: none;
-  cursor: pointer;
 }
 @media (hover: hover) {
   .shortcut-reset:hover {
