@@ -88,8 +88,8 @@
           <button
             id="btn-toggle-left"
             class="icon-btn"
-            title="Collapse sidebar"
-            aria-label="Collapse sidebar"
+            title="Collapse Sidebar"
+            aria-label="Collapse Sidebar"
           >
             <svg
               class="icon-svg pane-hide-left"
@@ -113,8 +113,8 @@
                 <button
                   id="btn-mode-folders"
                   class="explorer-pill-btn active"
-                  title="Folders View"
-                  aria-label="Folders View"
+                  title="Folders"
+                  aria-label="Folders"
                 >
                   <svg
                     class="icon-svg"
@@ -133,8 +133,8 @@
                 <button
                   id="btn-mode-tags"
                   class="explorer-pill-btn"
-                  title="Tags View"
-                  aria-label="Tags View"
+                  title="Tags"
+                  aria-label="Tags"
                 >
                   <svg
                     class="icon-svg"
@@ -208,8 +208,8 @@
                 <button
                   id="btn-toggle-search"
                   class="icon-btn action-pill-btn"
-                  title="Search Notes &amp; Tags"
-                  aria-label="Search Notes &amp; Tags"
+                  title="Search Notes and Tags"
+                  aria-label="Search Notes and Tags"
                 >
                   <svg
                     class="icon-svg"
@@ -247,8 +247,8 @@
                 <button
                   id="btn-search-close"
                   class="search-close"
-                  title="Close search (Esc)"
-                  aria-label="Close search (Esc)"
+                  title="Close Search (Esc)"
+                  aria-label="Close Search (Esc)"
                 >
                   <svg
                     class="icon-svg"
@@ -313,8 +313,8 @@
         <button
           id="btn-import-drop"
           class="import-action-btn"
-          title="Import notes & documents (.md, .txt, .docx, .doc, .pptx, .pdf, .html, .xml, .csv, .json)"
-          aria-label="Import notes and documents"
+          title="Import Notes and Documents (.md, .txt, .docx, .doc, .pptx, .pdf, .html, .xml, .csv, .json)"
+          aria-label="Import Notes and Documents"
         >
           <span id="import-row-icon" class="import-glyph"
             ><svg
@@ -336,8 +336,8 @@
           type="button"
           id="btn-footer-fold"
           class="footer-fold-btn"
-          title="Show settings and status"
-          aria-label="Show settings and status"
+          title="Show Settings and Status"
+          aria-label="Show Settings and Status"
           aria-expanded="false"
         >
           <svg
@@ -355,7 +355,8 @@
           <div class="e2ee-card" id="e2ee-card">
             <!-- Two rows of glyphs. The look on the left (theme, fonts, text size)
                with auto-lock at the row's end; the status below it (GitHub, cloud,
-               server) with Lock at its end, right under auto-lock. -->
+               server) with the command palette and Lock at its end, Lock right
+               under auto-lock. -->
             <div class="e2ee-row">
               <div class="footer-comfort-cluster">
               <button
@@ -401,8 +402,8 @@
               <button
                 id="btn-fontsize"
                 class="footer-pref-btn"
-                title="Adjust note text size (- Top-Left / + Bottom-Right)"
-                aria-label="Adjust note text size (- Top-Left / + Bottom-Right)"
+                title="Note Text Size (click − or +)"
+                aria-label="Note Text Size"
               >
                 <svg
                   class="icon-svg"
@@ -419,8 +420,8 @@
               <button
                 id="btn-autolock"
                 class="footer-pref-btn"
-                title="Auto-lock timeout"
-                aria-label="Auto-lock timeout"
+                title="Auto-Lock"
+                aria-label="Auto-Lock"
               >
                 <svg
                   class="icon-svg"
@@ -443,8 +444,8 @@
                   target="_blank"
                   rel="noopener noreferrer"
                   class="footer-github-link"
-                  title="View LucID Repository on GitHub"
-                  aria-label="View LucID Repository on GitHub"
+                  title="LucID on GitHub"
+                  aria-label="LucID on GitHub"
                 >
                   <svg
                     class="icon-svg"
@@ -481,8 +482,8 @@
                   type="button"
                   id="runtime-indicator"
                   class="runtime-badge"
-                  title="Checking server runtime"
-                  aria-label="Checking server runtime"
+                  title="Checking the server"
+                  aria-label="Checking the server"
                   aria-live="polite"
                 >
                   <svg
@@ -498,18 +499,41 @@
                       d="M7.33 14.49l2.38-3.09c.34-.44.97-.52 1.41-.18l1.83 1.44c.44.34 1.07.26 1.41-.17l2.31-2.98"
                     />
                   </svg>
-                  <span class="visually-hidden">Checking server runtime</span>
+                  <span class="visually-hidden">Checking the server</span>
                 </button>
               </div>
-              <!-- Lock: a glyph like its neighbours, under auto-lock. The glyph
-                 reports the vault's posture (app.js updateVaultShield), and its
-                 title and label say what a press does. -->
+              <!-- The command palette, its key in the tooltip (app.js
+                 showPaletteKey), then Lock: a glyph like its neighbours, under
+                 auto-lock. Lock's glyph reports the vault's posture (app.js
+                 updateVaultShield), and its title and label say what a press
+                 does. -->
               <div class="footer-security-cluster">
+                <button
+                  id="btn-palette"
+                  class="footer-pref-btn"
+                  title="Command Palette"
+                  aria-label="Command Palette"
+                >
+                  <svg
+                    class="icon-svg"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                  >
+                    <path
+                      d="M7.5 4h9c.62 0 1.17.02 1.66.09 2.63.29 3.34 1.53 3.34 4.91v6c0 3.38-.71 4.62-3.34 4.91-.49.07-1.04.09-1.66.09h-9c-.62 0-1.17-.02-1.66-.09C3.21 19.62 2.5 18.38 2.5 15V9c0-3.38.71-4.62 3.34-4.91C6.33 4.02 6.88 4 7.5 4zM13.5 10H17M7 15.5h10"
+                    />
+                    <path
+                      stroke-width="2"
+                      d="M10.095 10h.009M7.095 10h.009"
+                    />
+                  </svg>
+                </button>
                 <button
                   id="btn-lock-vault"
                   class="footer-pref-btn"
-                  title="Lock Encrypted Vault"
-                  aria-label="Lock Encrypted Vault"
+                  title="Lock Vault"
+                  aria-label="Lock Vault"
                 >
                   <span class="lock-glyph"></span>
                 </button>
@@ -523,7 +547,7 @@
       <div
         id="resizer-left"
         class="sidebar-resizer"
-        title="Drag to resize sidebar"
+        title="Resize Sidebar"
       ></div>
 
       <!-- CENTER PANE -->
@@ -580,8 +604,8 @@
               <button
                 id="tab-mode-split"
                 class="view-tab"
-                title="Toggle Split Orientation (Side-by-Side ↔ Top-Bottom)"
-                aria-label="Toggle Split Orientation (Side-by-Side ↔ Top-Bottom)"
+                title="Split View"
+                aria-label="Split View"
               >
                 <!-- Must be the geometry of ICONS.element2, the icon setViewMode() injects
                    for DEFAULT_VIEW_MODE ('split-vertical'). Markup that disagrees with
@@ -636,8 +660,8 @@
             <button
               id="btn-download"
               class="icon-btn"
-              title="Download the note as Markdown, PDF or Word"
-              aria-label="Download the note as Markdown, PDF or Word"
+              title="Download Note (Markdown, PDF or Word)"
+              aria-label="Download Note (Markdown, PDF or Word)"
             >
               <svg
                 class="icon-svg"
@@ -653,8 +677,8 @@
             <button
               id="btn-print"
               class="icon-btn"
-              title="Print or save the note as PDF"
-              aria-label="Print or save the note as PDF"
+              title="Print or Save as PDF"
+              aria-label="Print or Save as PDF"
             >
               <svg
                 class="icon-svg"
@@ -673,8 +697,8 @@
             <button
               id="btn-focus"
               class="icon-btn"
-              title="Focus mode (fullscreen)"
-              aria-label="Focus mode (fullscreen)"
+              title="Focus Mode (full screen)"
+              aria-label="Focus Mode (full screen)"
               aria-pressed="false"
             >
               <svg
@@ -695,8 +719,8 @@
               type="button"
               id="btn-editor-actions"
               class="icon-btn"
-              title="Editor actions"
-              aria-label="Editor actions"
+              title="Editor Actions"
+              aria-label="Editor Actions"
               aria-haspopup="menu"
             >
               <svg
@@ -716,8 +740,8 @@
               type="button"
               id="btn-note-actions"
               class="icon-btn"
-              title="Note actions"
-              aria-label="Note actions"
+              title="Note Actions"
+              aria-label="Note Actions"
               aria-haspopup="menu"
             >
               <svg
@@ -790,7 +814,7 @@
       <div
         id="resizer-right"
         class="sidebar-resizer"
-        title="Drag to resize inspector"
+        title="Resize Inspector"
       ></div>
 
       <!-- RIGHT SIDEBAR (COLLAPSED BY DEFAULT) -->
@@ -801,8 +825,8 @@
           <button
             id="btn-toggle-right"
             class="icon-btn inspector-collapse-btn"
-            title="Collapse inspector"
-            aria-label="Collapse inspector"
+            title="Collapse Inspector"
+            aria-label="Collapse Inspector"
           >
             <svg
               class="icon-svg pane-hide-right"
@@ -886,7 +910,7 @@
       class="palette hidden"
       role="dialog"
       aria-modal="true"
-      aria-label="Command palette"
+      aria-label="Command Palette"
     >
       <div class="palette-box">
         <div class="context-menu-title palette-title">Link</div>
@@ -1101,6 +1125,7 @@
                 </svg>
                 <span class="visually-hidden">Caps Lock is on</span>
               </span>
+              <!-- autocomplete: see NEVER_SAVED in app.js -->
               <input
                 type="password"
                 id="lock-passphrase"
@@ -1108,6 +1133,7 @@
                 placeholder="Master passphrase"
                 aria-label="Master passphrase"
                 aria-describedby="lock-error"
+                autocomplete="one-time-code"
                 enterkeyhint="go"
                 autofocus
               />
@@ -1115,8 +1141,8 @@
                 type="button"
                 id="lock-reveal-btn"
                 class="lock-reveal"
-                title="Show passphrase"
-                aria-label="Show passphrase"
+                title="Show Passphrase"
+                aria-label="Show Passphrase"
               >
                 <span class="icon-eye"
                   ><svg
@@ -1152,6 +1178,7 @@
               class="lock-input hidden"
               placeholder="Confirm master passphrase"
               aria-label="Confirm master passphrase"
+              autocomplete="one-time-code"
               enterkeyhint="go"
             />
           </div>

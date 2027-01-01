@@ -2258,8 +2258,8 @@ select:focus-visible,
 
 /* ─── SIDEBAR FOOTER, E2EE, SYNC BADGE & LOCK ─── */
 /* A card of glyphs in two rows: the look (theme, fonts, text size) with
-   auto-lock at its end, and the status (GitHub, cloud, server) with Lock at its
-   end, right under auto-lock. */
+   auto-lock at its end, and the status (GitHub, cloud, server) with the command
+   palette and Lock at its end, Lock right under auto-lock. */
 .sidebar-footer {
   padding: var(--space-md);
   margin-top: auto;
@@ -3858,8 +3858,10 @@ select:focus-visible,
     max-height: calc(100dvh - 2rem);
   }
   /* Focus mode is for desktops: on a touch screen the side panes are drawers
-     already, and an iPhone cannot take a page full screen at all. */
-  #btn-focus {
+     already, and an iPhone cannot take a page full screen at all. The palette's
+     button tells its key, which a touch screen does not have. */
+  #btn-focus,
+  #btn-palette {
     display: none;
   }
 }
@@ -3898,10 +3900,6 @@ select:focus-visible,
   }
   .right-pane:not(.collapsed) ~ .pane-scrim {
     display: block;
-    position: fixed;
-    inset: 0;
-    z-index: calc(var(--z-drawer) - 1);
-    background: var(--scrim);
   }
 }
 
@@ -3941,10 +3939,6 @@ select:focus-visible,
   }
   .left-pane:not(.collapsed) ~ .pane-scrim {
     display: block;
-    position: fixed;
-    inset: 0;
-    z-index: calc(var(--z-drawer) - 1);
-    background: var(--scrim);
   }
   /* The Notes button names what it opens; the open note's menu joins the bar. */
   .docked-label {
@@ -4628,10 +4622,6 @@ select:focus-visible,
 .context-menu.as-sheet:not(.hidden) ~ .menu-scrim,
 .server-panel.as-sheet:not(.hidden) ~ .menu-scrim {
   display: block;
-  position: fixed;
-  inset: 0;
-  z-index: calc(var(--z-overlay) - 1);
-  background: var(--scrim);
 }
 /* The sheet says whose menu it is: the note, folder or setting it acts on. */
 .context-menu-title {
@@ -5040,9 +5030,15 @@ select:focus-visible,
   }
 }
 
-/* The scrims under drawers and sheets dim the page in step with them. */
+/* The scrims under drawers and sheets dim the page in step with them. Their place and
+   colour are always there, only hidden: a scrim that loses them as it closes has
+   nothing left to fade, and the page jumps to full light. */
 .pane-scrim,
 .menu-scrim {
+  position: fixed;
+  inset: 0;
+  z-index: calc(var(--z-overlay) - 1);
+  background: var(--scrim);
   opacity: 0;
   pointer-events: none;
   /* Going: quicker, on the exit curve, as the drawer or sheet it sits under. */
@@ -5050,6 +5046,16 @@ select:focus-visible,
     opacity var(--motion-fast) var(--ease-exit),
     display var(--motion-fast);
   transition-behavior: allow-discrete;
+}
+.pane-scrim {
+  z-index: calc(var(--z-drawer) - 1);
+  transition-duration: var(--motion-base);
+}
+/* A sheet whose entry opens the palette or a dialog hands the dimming over to it, as
+   the palette does to a dialog. */
+.menu-scrim:has(~ .palette:not(.hidden), ~ .modal-backdrop:not(.hidden)) {
+  transition-duration: var(--motion-base);
+  transition-timing-function: var(--ease-standard);
 }
 .right-pane:not(.collapsed) ~ .pane-scrim,
 .left-pane:not(.collapsed) ~ .pane-scrim,
@@ -5582,6 +5588,8 @@ html[data-morph-right="out"]::view-transition-group(lucid-center) {
   font-size: var(--text-sm);
   color: var(--text-primary);
   cursor: pointer;
+  /* As the rows of the menus and the tree do. */
+  transition: background var(--motion-fast) var(--ease-standard);
 }
 .pick-row .icon-svg {
   flex-shrink: 0;
@@ -5640,6 +5648,7 @@ html[data-morph-right="out"]::view-transition-group(lucid-center) {
   inset: 0;
   z-index: var(--z-overlay);
   background: var(--scrim);
+  backdrop-filter: blur(0.25rem);
   transition:
     opacity var(--motion-base) var(--ease-standard),
     display var(--motion-base);
@@ -5650,6 +5659,12 @@ html[data-morph-right="out"]::view-transition-group(lucid-center) {
   pointer-events: none;
   transition-duration: var(--motion-fast);
   transition-timing-function: var(--ease-exit);
+}
+/* A command that opens a dialog hands the dimming over: one fades out as the other
+   fades in, at the same pace, so the page behind does not blink darker. */
+.palette.hidden:has(~ .modal-backdrop:not(.hidden)) {
+  transition-duration: var(--motion-base);
+  transition-timing-function: var(--ease-standard);
 }
 .palette-box {
   position: absolute;
@@ -5725,11 +5740,18 @@ html[data-morph-right="out"]::view-transition-group(lucid-center) {
   display: none;
 }
 .palette-foot {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2xs) var(--space-lg);
   flex-shrink: 0;
   padding: var(--space-xs) var(--space-sm) var(--space-2xs);
   font-size: var(--text-xs);
   color: var(--text-secondary);
   border-top: var(--hairline) solid var(--border);
+}
+.palette-foot b {
+  font-weight: 600;
+  color: var(--text-primary);
 }
 /* A finger taps: rows as high as a fingertip, and no line about keys. */
 @media (pointer: coarse) {
@@ -5744,9 +5766,13 @@ html[data-morph-right="out"]::view-transition-group(lucid-center) {
     display: none;
   }
 }
-/* On a phone it is a sheet that rises from the bottom, above the keyboard. */
+/* On a phone it is a sheet that rises from the bottom, above the keyboard, over a
+   page that is dimmed and not blurred, as under the menus it is opened from. */
 @media (max-width: 40rem) and (pointer: coarse),
   (max-height: 30rem) and (pointer: coarse) {
+  .palette {
+    backdrop-filter: none;
+  }
   .palette-box {
     top: auto;
     bottom: var(--vv-bottom, 0rem);
@@ -5764,9 +5790,15 @@ html[data-morph-right="out"]::view-transition-group(lucid-center) {
   .palette.link-only .palette-title {
     display: block;
   }
+  /* As the other sheets: up from the edge it sits on, and back there, quicker. */
+  .palette.hidden .palette-box {
+    translate: 0 calc(100% * var(--motion-shift));
+    transition-duration: var(--motion-fast);
+    transition-timing-function: var(--ease-exit);
+  }
   @starting-style {
     .palette:not(.hidden) .palette-box {
-      translate: 0 calc(2rem * var(--motion-shift));
+      translate: 0 calc(100% * var(--motion-shift));
     }
   }
 }

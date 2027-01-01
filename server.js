@@ -2158,7 +2158,7 @@ app.post('/api/store', sameOriginOnly, (req, res) => writeVault(req, res, {
   // well-formed record is refused before it can land.
   checkBody: ({ folders, notes }) => {
     if (!Array.isArray(folders) || !Array.isArray(notes)) return 'Invalid payload structure';
-    if (!folders.every(wellFormed) || !notes.every(wellFormed)) return 'Malformed records — refusing to replace the vault';
+    if (!folders.every(wellFormed) || !notes.every(wellFormed)) return 'Malformed records: the vault was not replaced';
     return null;
   },
   build: (existing, presented) => {

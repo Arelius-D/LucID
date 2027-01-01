@@ -101,6 +101,8 @@ const ICONS = {
   monitor: `<svg class="icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M6.44 2h11.11C21.11 2 22 2.89 22 6.44v6.33c0 3.56-.89 4.44-4.44 4.44H6.44C2.89 17.22 2 16.33 2 12.78V6.44C2 2.89 2.89 2 6.44 2zM12 17.22V22M2 13h20M7.5 22h9"/></svg>`,
   book1: `<svg class="icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M22 16.74V4.67c0-1.2-.98-2.09-2.17-1.99h-.06c-2.1.18-5.29 1.25-7.07 2.37l-.17.11c-.29.18-.77.18-1.06 0l-.25-.15C9.44 3.9 6.26 2.84 4.16 2.67 2.97 2.57 2 3.47 2 4.66v12.08c0 .96.78 1.86 1.74 1.98l.29.04c2.17.29 5.52 1.39 7.44 2.44l.04.02c.27.15.7.15.96 0 1.92-1.06 5.28-2.17 7.46-2.46l.33-.04c.96-.12 1.74-1.02 1.74-1.98zM12 5.49v15M7.75 8.49H5.5M8.5 11.49h-3"/></svg>`,
   command: `<svg class="icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M16 8H8v8h8V8zM5 22c1.65 0 3-1.35 3-3v-3H5c-1.65 0-3 1.35-3 3s1.35 3 3 3zM5 8h3V5c0-1.65-1.35-3-3-3S2 3.35 2 5s1.35 3 3 3zM16 8h3c1.65 0 3-1.35 3-3s-1.35-3-3-3-3 1.35-3 3v3zM19 22c1.65 0 3-1.35 3-3s-1.35-3-3-3h-3v3c0 1.65 1.35 3 3 3z"/></svg>`,
+  // The command palette (lin-keyboard, its two dots at upstream's stroke 2).
+  keyboard: `<svg class="icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M7.5 4h9c.62 0 1.17.02 1.66.09 2.63.29 3.34 1.53 3.34 4.91v6c0 3.38-.71 4.62-3.34 4.91-.49.07-1.04.09-1.66.09h-9c-.62 0-1.17-.02-1.66-.09C3.21 19.62 2.5 18.38 2.5 15V9c0-3.38.71-4.62 3.34-4.91C6.33 4.02 6.88 4 7.5 4zM13.5 10H17M7 15.5h10"/><path stroke-width="2" d="M10.095 10h.009M7.095 10h.009"/></svg>`,
   documentCode: `<svg class="icon-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M21 7v10c0 3-1.5 5-5 5H8c-3.5 0-5-2-5-5V7c0-3 1.5-5 5-5h8c3.5 0 5 2 5 5z"/><path d="M14.5 4.5v2c0 1.1.9 2 2 2h2M10 13l-2 2 2 2M14 13l2 2-2 2"/></svg>`,
   // Download's three forms of a note (downloadMenuItems), all in the download
   // glyph's own folded-corner outline: the Markdown file, with lines of text in it
@@ -504,6 +506,9 @@ const OFFSITE_FIELDS = [
   { name: "region", label: "Region", placeholder: "auto", from: (t) => t.region },
   { name: "prefix", label: "Folder", placeholder: "lucid", from: (t) => t.prefix },
 ];
+// A secret's autocomplete, here and on the lock card's passphrase fields: the one value
+// that stops Chrome from offering to save what is typed. It ignores "off".
+const NEVER_SAVED = "one-time-code";
 
 // An endpoint's first label is often an account id (a long hex string), which
 // says nothing to a person; the rest of the host names the provider.
@@ -526,15 +531,15 @@ function offsiteStatusLine(offsite) {
   }${last}`;
   if (!offsite.configured || offsite.lastError)
     return {
-      text: `Off-site backup failing · ${offsite.reason}`,
+      text: `Off-site backup failing: ${offsite.reason}`,
       detail: offsite.lastError ? `${detail} ${offsite.lastError}` : detail,
       bad: true,
     };
   if (!offsite.lastOk)
-    return { text: `Off-site backup: starting · ${where}`, detail, bad: false };
+    return { text: `Off-site backup: starting (${where})`, detail, bad: false };
   if (offsite.behind)
-    return { text: `Off-site backup: copying · ${where}`, detail, bad: false };
-  return { text: `Off-site backup: up to date · ${where}`, detail, bad: false };
+    return { text: `Off-site backup: copying (${where})`, detail, bad: false };
+  return { text: `Off-site backup: up to date (${where})`, detail, bad: false };
 }
 
 // The backup endpoints, with the vault's write key when this tab holds one. A
@@ -626,7 +631,7 @@ function buildOffsiteFields(target, preset) {
     input.id = "offsite-" + f.name;
     input.className = "modal-input";
     input.type = f.type || "text";
-    input.autocomplete = f.type === "password" ? "new-password" : "off";
+    input.autocomplete = f.type === "password" ? NEVER_SAVED : "off";
     input.spellcheck = false;
     // Names, addresses and keys: a phone keyboard must not capitalise or
     // "correct" them (autocorrect is Safari's own attribute).
@@ -690,7 +695,7 @@ function buildBackupStateRow(s, where, onPick) {
   const parts = [
     ["backup-state-rev", `Revision ${s.rev}`],
     ["backup-state-when", formatStateTime(s.writtenAt)],
-    ["backup-state-detail", where ? `${backupStateWhat(s)} · ${where}` : backupStateWhat(s)],
+    ["backup-state-detail", where ? `${backupStateWhat(s)}, ${where}` : backupStateWhat(s)],
   ];
   for (const [cls, text] of parts) {
     const span = document.createElement("span");
@@ -699,7 +704,7 @@ function buildBackupStateRow(s, where, onPick) {
     row.appendChild(span);
   }
   // A narrow list cuts the detail short; the tooltip carries all of it.
-  row.title = parts.map((p) => p[1]).join(" · ");
+  row.title = parts.map((p) => p[1]).join(", ");
   if (onPick) {
     row.type = "button";
     row.addEventListener("click", onPick);
@@ -2538,7 +2543,7 @@ async function saveStoreNow() {
       state.rawStore = changeList
         ? applyVaultDelta(state.rawStore, changeList)
         : full;
-      showSave(mergeNote ? "Synced to vault · " + mergeNote : "Synced to vault", "");
+      showSave(mergeNote ? "Synced to vault. " + mergeNote : "Synced to vault", "");
       clearUnsaved();
       return true;
     }
@@ -2945,8 +2950,8 @@ function replaceEditorText(text) {
 
 function mergeMessage(conflicts) {
   return conflicts
-    ? `merged changes from elsewhere; ${conflicts} note${conflicts === 1 ? " was" : "s were"} changed on the same lines in two places, both versions kept: choose in the bar above the note`
-    : "merged changes from elsewhere";
+    ? `Changes from elsewhere were merged. ${conflicts} note${conflicts === 1 ? " was" : "s were"} changed on the same lines in two places. Both versions are kept: choose in the bar above the note`
+    : "Changes from elsewhere were merged";
 }
 
 // Reads the whole vault from the server and merges it in. Used when a save is
@@ -3418,6 +3423,37 @@ function rememberOpenNote(id) {
   try {
     localStorage.setItem(OPEN_NOTE_KEY, id);
   } catch (e) {}
+  // For the palette's "Recently used". The note being left was in use until now, so
+  // it comes right after the one opened. The open note drawn again is no new use: a
+  // command run on it stays on top.
+  const left = recentUses().find((use) => use.startsWith("note:"));
+  if (left === noteUse(id)) return;
+  if (left) rememberUse(left);
+  rememberUse(noteUse(id));
+}
+
+// What was used last, newest first, per browser: the notes opened and the commands
+// run. A note is kept as its id and a command as its name, never a title or anything
+// typed, for the reason given above.
+const RECENT_KEY = "lucid-recent";
+const RECENT_KEPT = 30;
+const noteUse = (id) => `note:${id}`;
+const commandUse = (label) => `command:${label}`;
+
+function recentUses() {
+  try {
+    const kept = JSON.parse(localStorage.getItem(RECENT_KEY));
+    return Array.isArray(kept) ? kept.filter((use) => typeof use === "string") : [];
+  } catch (e) {
+    return [];
+  }
+}
+
+function rememberUse(use) {
+  const uses = [use, ...recentUses().filter((other) => other !== use)];
+  try {
+    localStorage.setItem(RECENT_KEY, JSON.stringify(uses.slice(0, RECENT_KEPT)));
+  } catch (e) {}
 }
 
 function rememberedOpenNoteId() {
@@ -3547,9 +3583,9 @@ function showSave(message, cls) {
     const text =
       (message || "Synced to vault") +
       (live
-        ? " · Live sync reconnecting"
+        ? ". Live sync is reconnecting"
         : traced
-          ? " · Off-site backup up to date"
+          ? ". Off-site backup is up to date"
           : "");
     el.className = "sync-status-badge" + (shown ? " " + shown : "");
     el.title = text;
@@ -3608,7 +3644,7 @@ async function updateRuntimeIndicator() {
     const uptime = formatUptime(data && data.uptime);
     set(
       healthy ? "" : "error",
-      `Server ${healthy ? "healthy" : "reporting " + String(data && data.status)} \u2014 running ${uptime}`,
+      `Server ${healthy ? "healthy" : "reporting " + String(data && data.status)}, running ${uptime}`,
     );
   } catch (err) {
     set("error", "Server unreachable");
@@ -3690,7 +3726,7 @@ function renderSearchResults() {
       (note.pinned
         ? `<span class="pin-marker" aria-hidden="true">${ICONS[PIN_GLYPH]}</span>`
         : "");
-    addRowMoreButton(noteEl, "Note actions");
+    addRowMoreButton(noteEl, "Note Actions");
 
     noteEl.addEventListener("click", async (e) => {
       e.stopPropagation();
@@ -4144,7 +4180,7 @@ function renderTree() {
         ? ""
         : `<span class="count-badge">${folderNotes.length}</span>`;
       header.innerHTML = `${caretHtml}${folderIconHtml} <span>${escapeHtml(folder.name)}</span>${countHtml}`;
-      addRowMoreButton(header, "Folder actions");
+      addRowMoreButton(header, "Folder Actions");
 
       // Opened and closed in place (setGroupOpen), so the group can move.
       header.addEventListener("click", () => {
@@ -4267,7 +4303,7 @@ function renderTree() {
           (note.pinned
             ? `<span class="pin-marker" aria-hidden="true">${ICONS[PIN_GLYPH]}</span>`
             : "");
-        addRowMoreButton(noteEl, "Note actions");
+        addRowMoreButton(noteEl, "Note Actions");
 
         noteEl.draggable = true;
 
@@ -4344,7 +4380,7 @@ function renderPinnedTree() {
     noteEl.innerHTML =
       `${ICONS.note} <span>${escapeHtml(displayTitle)}</span>` +
       `<span class="pin-marker" aria-hidden="true">${ICONS[PIN_GLYPH]}</span>`;
-    addRowMoreButton(noteEl, "Note actions");
+    addRowMoreButton(noteEl, "Note Actions");
 
     noteEl.addEventListener("click", async (e) => {
       e.stopPropagation();
@@ -4404,7 +4440,7 @@ function renderTagTree() {
       header.tabIndex = -1;
       header.dataset.treeId = "tag:" + tag;
       header.innerHTML = `${ICONS.chevron}${ICONS.tag} <span>#${escapeHtml(tag)}</span><span class="count-badge">${tagNotes.length}</span>`;
-      addRowMoreButton(header, "Tag actions");
+      addRowMoreButton(header, "Tag Actions");
 
       // Opened and closed in place, as a folder is (setGroupOpen).
       header.addEventListener("click", () => {
@@ -4460,7 +4496,7 @@ function renderTagTree() {
         }
 
         noteEl.innerHTML = `${ICONS.note} <span>${escapeHtml(displayTitle)}</span>`;
-        addRowMoreButton(noteEl, "Note actions");
+        addRowMoreButton(noteEl, "Note Actions");
 
         noteEl.addEventListener("click", async (e) => {
           e.stopPropagation();
@@ -5897,7 +5933,7 @@ function renderTrashPanel() {
     el.tabIndex = -1;
     el.dataset.treeId = "trash-folder:" + folder.id;
     el.innerHTML = `${ICONS.folderCross} <span>${escapeHtml(folder.name)}</span>`;
-    addRowMoreButton(el, "Restore or delete");
+    addRowMoreButton(el, "Restore or Delete");
     el.addEventListener("contextmenu", (e) => {
       e.preventDefault();
       showTreeContextMenu(e.clientX, e.clientY, [
@@ -5932,7 +5968,7 @@ function renderTrashPanel() {
           : "Untitled Note";
     }
     el.innerHTML = `${ICONS.noteRemove} <span>${escapeHtml(title)}</span>`;
-    addRowMoreButton(el, "Restore or delete");
+    addRowMoreButton(el, "Restore or Delete");
     el.draggable = true;
     el.addEventListener("dragstart", (e) => {
       state.dragNoteId = note.id;
@@ -6185,8 +6221,8 @@ function addCodeCopyButtons(scope) {
     const btn = document.createElement("button");
     btn.type = "button";
     btn.className = "code-copy";
-    btn.title = "Copy code";
-    btn.setAttribute("aria-label", "Copy code");
+    btn.title = "Copy Code";
+    btn.setAttribute("aria-label", "Copy Code");
     btn.innerHTML = ICONS.copy;
     btn.addEventListener("click", async () => {
       try {
@@ -6197,7 +6233,7 @@ function addCodeCopyButtons(scope) {
         setTimeout(() => {
           btn.innerHTML = ICONS.copy;
           btn.classList.remove("done");
-          btn.title = "Copy code";
+          btn.title = "Copy Code";
         }, 1400);
       } catch (err) {
         console.warn("Clipboard write refused:", err);
@@ -6322,20 +6358,18 @@ function updateVaultShield() {
   const soft = autolockSoftMin();
   const left = getAutolockMs() - (Date.now() - idleLastActivity);
 
-  let mark, icon, msg;
+  let mark, icon;
+  let msg = `Lock Vault (auto-locks after ${getAutolockMs() / 60000} idle minutes)`;
   if (state.encryptionKey && left <= VAULT_SHIELD_WARN_MS) {
     mark = "warn";
     icon = ICONS.shieldCross;
-    msg =
-      "Locking in under a minute \u00b7 move or type to stay \u00b7 click to lock now";
+    msg = "Locking in under a minute. Move or type to stay, or click to lock now.";
   } else if (soft > 0) {
     mark = "armed";
     icon = ICONS.shieldSecurity;
-    msg = `Lock vault \u00b7 AES-256-GCM \u00b7 auto-locks after ${soft} min idle`;
   } else {
     mark = "open";
     icon = ICONS.shield;
-    msg = `Lock vault \u00b7 AES-256-GCM \u00b7 auto-lock off, hard ceiling ${AUTOLOCK_HARD_CEILING_MIN} min`;
   }
 
   btn.classList.toggle("is-warning", mark === "warn");
@@ -6530,6 +6564,13 @@ function setViewMode(mode, { animate = false } = {}) {
     const iconSpan = tabSplit
       ? tabSplit.querySelector(".split-tab-icon")
       : null;
+    // What a click does next: in the split, it turns it.
+    if (tabSplit)
+      tabSplit.title =
+        {
+          "split-horizontal": "Split View (click for top and bottom)",
+          "split-vertical": "Split View (click for side by side)",
+        }[mode] || "Split View";
 
     if (mode === "editor") {
       tabEditor && tabEditor.classList.add("active");
@@ -6547,10 +6588,6 @@ function setViewMode(mode, { animate = false } = {}) {
                 'class="icon-svg turn-90"',
               );
       }
-      tabSplit.title =
-        mode === "split-horizontal"
-          ? "Split View (Side-by-Side Left/Right — Click to switch to Top/Bottom)"
-          : "Split View (Top/Bottom — Click to switch to Left/Right)";
     } else if (mode === "preview") {
       tabPreview && tabPreview.classList.add("active");
       if (iconSpan) iconSpan.innerHTML = ICONS.gridMixed;
@@ -7670,7 +7707,19 @@ function initEditorFormatting() {
     e.preventDefault();
     // On a touch screen: two columns, and a cue where those still run past
     // the room (showTreeContextMenu). A right-click on a desktop is unchanged.
-    showTreeContextMenu(e.clientX, e.clientY, editorMenuItems(), {
+    // What is picked here counts for the palette's "Recently used" as well.
+    const items = editorMenuItems().map((item) =>
+      item.action
+        ? {
+            ...item,
+            action: () => {
+              rememberUse(commandUse(item.label));
+              item.action();
+            },
+          }
+        : item,
+    );
+    showTreeContextMenu(e.clientX, e.clientY, items, {
       twoColumns: true,
       moreCue: true,
     });
@@ -7704,8 +7753,9 @@ function matchRank(label, query) {
 }
 
 // Live notes for a query: titles that begin with it first, then words that do, then
-// the rest; the last changed first within each. No query: the last changed.
-function findNotes(query, limit) {
+// the rest; the last changed first within each. No query: the last changed. With
+// `uses` (recentUses), the last opened come before the last changed.
+function findNotes(query, limit, uses = []) {
   const here = displayedNote();
   return state.notes
     .filter((n) => !n.trashed && !n.tampered && !(here && n.id === here.id))
@@ -7714,10 +7764,18 @@ function findNotes(query, limit) {
     .sort(
       (a, b) =>
         a.rank - b.rank ||
+        usePlace(uses, noteUse(a.note.id)) - usePlace(uses, noteUse(b.note.id)) ||
         String(b.note.updatedAt).localeCompare(String(a.note.updatedAt)),
     )
     .slice(0, limit)
     .map((hit) => hit.note);
+}
+
+// How recently something was used: 0 for the last thing, and the same place behind
+// them all for whatever is not in the list.
+function usePlace(uses, use) {
+  const at = uses.indexOf(use);
+  return at < 0 ? uses.length : at;
 }
 
 function folderName(folderId) {
@@ -8040,6 +8098,16 @@ function loadPaletteKey() {
   } catch (e) {
     // Unreadable: the default stays.
   }
+  showPaletteKey();
+}
+
+// The footer's button carries the key in its tooltip, whichever key is set.
+function showPaletteKey() {
+  const btn = document.getElementById("btn-palette");
+  if (!btn) return;
+  const label = `Command Palette (${keyLabel(paletteKey)})`;
+  btn.title = label;
+  btn.setAttribute("aria-label", label);
 }
 
 // "lucid.app/x" as well as "https://…"; anything else is not a web address.
@@ -8074,7 +8142,7 @@ function lucidCommands() {
   const live = note && !note.trashed && !note.tampered ? note : null;
   const svg = (id) => {
     const icon = document.querySelector(`#${id} svg`);
-    return icon ? icon.outerHTML : ICONS.command;
+    return icon ? icon.outerHTML : ICONS.keyboard;
   };
   const button = (label, id) => ({
     label,
@@ -8099,7 +8167,7 @@ function lucidCommands() {
     {
       label: "Change This Shortcut",
       side: keyLabel(paletteKey),
-      icon: ICONS.command,
+      icon: ICONS.keyboard,
       run: openShortcutDialog,
     },
   ];
@@ -8121,6 +8189,25 @@ function initPalette() {
   let picked = 0;
   let releaseFocus = null;
   const isOpen = () => !palette.classList.contains("hidden");
+
+  // "Recently used": the last notes opened and commands run, as far as they can be
+  // used right now. Not the open note, a deleted one, or formatting with no editor on
+  // screen.
+  const RECENT_SHOWN = 5;
+  const RECENT_ENOUGH = 3;
+  function recentRows(uses, commands, open) {
+    const notes = new Map(
+      findNotes("", state.notes.length).map((n) => [noteUse(n.id), n]),
+    );
+    return uses
+      .map((use) =>
+        notes.has(use)
+          ? noteRow(notes.get(use), open)
+          : commands.find((c) => c.use === use),
+      )
+      .filter(Boolean)
+      .slice(0, RECENT_SHOWN);
+  }
 
   function groups(query) {
     const writable = editorWritable();
@@ -8159,21 +8246,45 @@ function initPalette() {
             label: i.label === "Link" ? "Link…" : i.label,
             icon: i.icon,
             side: i.keys ? appKeyLabel(i.keys) : "",
+            use: commandUse(i.label),
             run: i.action,
           }))
       : [];
+    // Not remembered: what the first list always shows, and Lock, which would be on
+    // top after every unlock, one Enter away.
+    const lucid = lucidCommands().map((i) =>
+      /^(New Note|Change This Shortcut|Lock the Vault)$/.test(i.label)
+        ? i
+        : { ...i, use: commandUse(i.label) },
+    );
     const open = (n) => followNoteLink(n.id);
+    const uses = recentUses();
     if (!query) {
-      add("Last changed", findNotes("", 3).map((n) => noteRow(n, open)));
-      add(
-        "At the cursor",
-        formatting.filter((i) => /^(Bold|Italic|Table)$/.test(i.label)),
-      );
+      const recent = recentRows(uses, [...formatting, ...lucid], open);
+      add("Recently used", recent);
+      // Until there is some history: the last changed notes, and a few commands that
+      // show what the palette does, one fewer once "Recently used" takes its own room,
+      // so the whole list stays in view.
+      if (recent.length < RECENT_ENOUGH) {
+        const fresh = (i) =>
+          !recent.some((r) => (i.note ? r.note === i.note : r.use === i.use));
+        add(
+          "Last changed",
+          findNotes("", 8)
+            .map((n) => noteRow(n, open))
+            .filter(fresh)
+            .slice(0, RECENT_ENOUGH - recent.length),
+        );
+        add(
+          "At the cursor",
+          formatting
+            .filter((i) => /^(Bold|Italic|Table)$/.test(i.label) && fresh(i))
+            .slice(0, recent.length ? 2 : 3),
+        );
+      }
       add(
         "LucID",
-        lucidCommands().filter((i) =>
-          /^(New Note|Change This Shortcut)$/.test(i.label),
-        ),
+        lucid.filter((i) => /^(New Note|Change This Shortcut)$/.test(i.label)),
       );
       return out;
     }
@@ -8181,11 +8292,14 @@ function initPalette() {
       items
         .map((item) => ({ item, rank: matchRank(item.label, query) }))
         .filter((hit) => hit.rank >= 0)
-        .sort((a, b) => a.rank - b.rank)
+        .sort(
+          (a, b) =>
+            a.rank - b.rank || usePlace(uses, a.item.use) - usePlace(uses, b.item.use),
+        )
         .map((hit) => hit.item);
     add("At the cursor", matching(formatting));
-    add("LucID", matching(lucidCommands()));
-    add("Notes", findNotes(query, 8).map((n) => noteRow(n, open)));
+    add("LucID", matching(lucid));
+    add("Notes", findNotes(query, 8, uses).map((n) => noteRow(n, open)));
     if (!surely) add("At the cursor", webLink);
     return out;
   }
@@ -8231,6 +8345,7 @@ function initPalette() {
     if (!item) return;
     if (linkIt && !(item.note && editorWritable())) return;
     closePalette();
+    if (item.use) rememberUse(item.use); // a command; a note counts as it opens
     if (linkIt) linkNoteHere(item.note);
     else item.run();
   }
@@ -8243,33 +8358,53 @@ function initPalette() {
     linkOnly = !!opts.linkOnly;
     palette.classList.toggle("link-only", linkOnly);
     document.getElementById("palette-icon").innerHTML =
-      ICONS[linkOnly ? "link" : "command"];
+      ICONS[linkOnly ? "link" : "keyboard"];
     const what = linkOnly
       ? "A note’s name, or a web address"
       : "A note, a command, or a web address";
-    palette.setAttribute("aria-label", linkOnly ? "Link" : "Command palette");
+    palette.setAttribute("aria-label", linkOnly ? "Link" : "Command Palette");
     input.placeholder = what;
     input.setAttribute("aria-label", what);
-    foot.textContent = linkOnly
-      ? "Enter: link it here · Esc: close"
-      : `Enter: run or open${editorWritable() ? ` · ${IS_MAC ? "⌘" : "Ctrl+"}Enter: link the note here` : ""} · Esc: close`;
+    // Each key with what it does, set apart by space.
+    const keys = linkOnly
+      ? [["Enter", "Link Here"]]
+      : [["Enter", "Run or Open"]];
+    if (!linkOnly && editorWritable())
+      keys.push([appKeyLabel("Enter"), "Link Here"]);
+    keys.push(["Esc", "Close"]);
+    foot.replaceChildren(
+      ...keys.map(([key, does]) => {
+        const item = document.createElement("span");
+        const name = document.createElement("b");
+        name.textContent = key;
+        item.append(name, ` ${does}`);
+        return item;
+      }),
+    );
     input.value = "";
     releaseFocus = trapFocus(palette);
-    render();
+    // Shown before it is filled: filling makes the browser settle the styles, and a
+    // menu this was opened from has to leave in the same step (see closePalette).
     palette.classList.remove("hidden");
+    render();
     input.focus();
   };
 
   closePalette = () => {
     if (!isOpen()) return;
-    palette.classList.add("hidden");
+    // The focus goes back first and the palette hides last. Moving the focus makes
+    // the browser settle the styles, and a dialog this command opens has to be part
+    // of the same step for the dimming to pass from one to the other.
     if (releaseFocus) releaseFocus();
     releaseFocus = null;
     // Opened from the editor's menu, whose row is gone by now: back to the writing.
     if (linkOnly && !isTouchPointer())
       document.getElementById("markdown-textarea").focus();
+    palette.classList.add("hidden");
   };
 
+  const button = document.getElementById("btn-palette");
+  if (button) button.addEventListener("click", () => openPalette());
   input.addEventListener("input", render);
   palette.addEventListener("click", (e) => {
     if (e.target === palette) closePalette();
@@ -8312,7 +8447,7 @@ function openShortcutDialog() {
   const reset = document.getElementById("shortcut-btn-reset");
   if (!modal || !box) return;
   document.getElementById("modal-shortcut-icon").innerHTML =
-    ICONS.command.replace("icon-svg", "modal-prompt-svg icon-svg");
+    ICONS.keyboard.replace("icon-svg", "modal-prompt-svg icon-svg");
   let chosen = paletteKey;
 
   function show(k, refusal) {
@@ -8355,11 +8490,13 @@ function openShortcutDialog() {
   save.onclick = () => {
     paletteKey = chosen;
     localStorage.setItem(PALETTE_KEY_STORE, JSON.stringify(chosen));
+    showPaletteKey();
     close();
   };
   reset.onclick = () => {
     paletteKey = PALETTE_KEY_DEFAULT;
     localStorage.removeItem(PALETTE_KEY_STORE);
+    showPaletteKey();
     close();
   };
   box.focus();
@@ -8510,7 +8647,7 @@ function initPhoneLayout() {
   const setFooterOpen = (open) => {
     left.classList.toggle("footer-open", open);
     if (!footerFold) return;
-    const label = open ? "Hide settings and status" : "Show settings and status";
+    const label = open ? "Hide Settings and Status" : "Show Settings and Status";
     footerFold.setAttribute("aria-expanded", String(open));
     footerFold.setAttribute("aria-label", label);
     footerFold.title = label;
@@ -8785,7 +8922,7 @@ function initPhoneLayout() {
         getComputedStyle(editorActions).display === "none"
       )
         lead.push({
-          label: "Editor actions",
+          label: "Editor Actions",
           icon: ICONS.text,
           action: () => openEditorMenu(noteActions),
         });
@@ -8921,7 +9058,7 @@ async function checkVersionAndUpdateIndicator() {
   const channel = describeChannel(currentVersion);
   const isPreRelease = channel !== "release";
   const branch = isPreRelease ? "dev" : "main";
-  const base = `LucID v${currentVersion} (${channel})`;
+  const base = `LucID v${currentVersion}${isPreRelease ? ` (${channel})` : ""}`;
 
   const setLabel = (msg) => {
     githubLink.setAttribute("title", msg);
@@ -8929,7 +9066,7 @@ async function checkVersionAndUpdateIndicator() {
   };
   // Neutral until the remote answers. Claiming currency before asking is an
   // assertion the app has no basis for, and it used to survive every failure.
-  setLabel(`${base} \u2014 checking for updates`);
+  setLabel(`${base}. Checking for updates`);
 
   // Request 1: the latest published release.
   let release = null;
@@ -8941,15 +9078,15 @@ async function checkVersionAndUpdateIndicator() {
     console.warn("Release lookup failed:", err);
     setLabel(
       err.status === 404
-        ? `${base} \u2014 no releases published yet`
-        : `${base} \u2014 update check unavailable`,
+        ? `${base}. No releases published yet`
+        : `${base}. Could not check for updates`,
     );
     return;
   }
 
   const latest = String(release.tag_name || "").replace(/^v/, "");
   if (!latest) {
-    setLabel(`${base} \u2014 update check unavailable`);
+    setLabel(`${base}. Could not check for updates`);
     return;
   }
 
@@ -8971,7 +9108,7 @@ async function checkVersionAndUpdateIndicator() {
     console.warn("Compare lookup failed:", err); // optional detail, not fatal
   }
   const trail = ahead
-    ? ` \u00b7 ${branch} +${ahead} commit${ahead === 1 ? "" : "s"} since v${latest}`
+    ? `. ${ahead} commit${ahead === 1 ? "" : "s"} on ${branch} since v${latest}`
     : "";
 
   if (compareVersions(latest, currentVersion) > 0) {
@@ -8980,7 +9117,7 @@ async function checkVersionAndUpdateIndicator() {
       release.html_url ||
       `https://github.com/${GH_REPO}/releases/tag/v${latest}`;
     setLabel(
-      `${base} \u2014 update available: v${latest}${published ? " (" + published + ")" : ""}`,
+      `${base}. Update available: v${latest}${published ? " (" + published + ")" : ""}`,
     );
     return;
   }
@@ -8989,8 +9126,8 @@ async function checkVersionAndUpdateIndicator() {
   githubLink.href = `https://github.com/${GH_REPO}`;
   setLabel(
     isPreRelease
-      ? `${base} \u2014 latest release v${latest}${published ? " (" + published + ")" : ""}${trail}`
-      : `${base} \u2014 up to date${trail}`,
+      ? `${base}. Latest release: v${latest}${published ? " (" + published + ")" : ""}${trail}`
+      : `${base}, up to date${trail}`,
   );
 }
 
@@ -9907,7 +10044,7 @@ document.addEventListener("DOMContentLoaded", async () => {
       document.body.classList.toggle("focus-mode", on);
       btnFocus.classList.toggle("active", on);
       btnFocus.setAttribute("aria-pressed", String(on));
-      btnFocus.title = on ? "Leave focus mode" : "Focus mode (fullscreen)";
+      btnFocus.title = on ? "Leave Focus Mode" : "Focus Mode (full screen)";
       btnFocus.setAttribute("aria-label", btnFocus.title);
     });
   }
@@ -9968,12 +10105,35 @@ document.addEventListener("DOMContentLoaded", async () => {
 
   // MANDATORY E2EE LOCK SCREEN & CRYPTOGRAPHIC PASSPHRASE VALIDATION
   const lockScreen = document.getElementById("lock-screen");
-  const lockInput = document.getElementById("lock-passphrase");
-  const lockConfirmInput = document.getElementById("lock-passphrase-confirm");
+  let lockInput = document.getElementById("lock-passphrase");
+  let lockConfirmInput = document.getElementById("lock-passphrase-confirm");
   const lockBtn = document.getElementById("lock-unlock-btn");
   const lockError = document.getElementById("lock-error");
 
   updateLockScreenUI();
+
+  // Once the vault is open and the card has left the screen, its fields give way to
+  // fresh ones. Left in its hidden field the passphrase was there for any script to
+  // read. Emptying the field is not enough: Chrome remembers what was typed into it,
+  // took the next field that closed (the command palette's) for a login, and offered
+  // to save the passphrase with the palette's words as the name.
+  function forgetPassphrase() {
+    const leaving = lockScreen.getAnimations().map((a) => a.finished);
+    Promise.allSettled(leaving).then(() => {
+      // Locked again before the card was gone: lockVault has emptied the fields.
+      if (!lockScreen.classList.contains("hidden")) return;
+      [lockInput, lockConfirmInput] = [lockInput, lockConfirmInput].map((old) => {
+        if (!old) return old;
+        const fresh = old.cloneNode();
+        fresh.value = "";
+        old.replaceWith(fresh);
+        listenToLockField(fresh);
+        return fresh;
+      });
+      // Storage keys typed there go too. The form is built anew each time it opens.
+      if (lockRestore) lockRestore.textContent = "";
+    });
+  }
 
   async function unlockVault() {
     // J-10: in unreachable mode the button reads Retry — attempt the fetch again.
@@ -10153,8 +10313,10 @@ document.addEventListener("DOMContentLoaded", async () => {
       await lockMarkOpen(isSetup);
       lockMarkStop();
 
-      // The keys stay in this page's memory only (SESSION KEYS, S-03).
+      // The keys stay in this page's memory only (SESSION KEYS, S-03), and the
+      // passphrase itself is not kept.
       lockScreen.classList.add("hidden");
+      forgetPassphrase();
       document.getElementById("app").classList.remove("hidden");
       updateVaultShield();
       renderAll();
@@ -10183,21 +10345,16 @@ document.addEventListener("DOMContentLoaded", async () => {
 
   // Each key: the name settles and one letter flickers (THE LOCK MARK); then the
   // gate, whose match or mismatch the name answers.
-  if (lockInput) {
-    lockInput.addEventListener("input", lockMarkTyping);
-    lockInput.addEventListener("input", refreshLockGate);
-    lockInput.addEventListener("keydown", (e) => {
+  function listenToLockField(el) {
+    el.addEventListener("input", lockMarkTyping);
+    el.addEventListener("input", refreshLockGate);
+    el.addEventListener("keydown", (e) => {
       if (e.key === "Enter" && !lockBtn.disabled) unlockVault();
     });
+    el.addEventListener("keydown", capsCheck);
+    el.addEventListener("keyup", capsCheck);
   }
-
-  if (lockConfirmInput) {
-    lockConfirmInput.addEventListener("input", lockMarkTyping);
-    lockConfirmInput.addEventListener("input", refreshLockGate);
-    lockConfirmInput.addEventListener("keydown", (e) => {
-      if (e.key === "Enter" && !lockBtn.disabled) unlockVault();
-    });
-  }
+  [lockInput, lockConfirmInput].forEach((el) => el && listenToLockField(el));
 
   if (lockBtn) lockBtn.addEventListener("click", unlockVault);
 
@@ -10281,8 +10438,8 @@ document.addEventListener("DOMContentLoaded", async () => {
     head.appendChild(where);
     const glyphs = document.createElement("div");
     glyphs.className = "lock-restore-glyphs";
-    glyphs.appendChild(lockRestoreGlyph("directboxReceive", "Restore from a file", restoreFromFile));
-    if (onOther) glyphs.appendChild(lockRestoreGlyph("driver2", "Use other storage", onOther));
+    glyphs.appendChild(lockRestoreGlyph("directboxReceive", "Restore from a File", restoreFromFile));
+    if (onOther) glyphs.appendChild(lockRestoreGlyph("driver2", "Use Other Storage", onOther));
     head.appendChild(glyphs);
     return head;
   };
@@ -10370,7 +10527,7 @@ document.addEventListener("DOMContentLoaded", async () => {
       input.id = "offsite-" + name;
       input.className = "lock-input" + (LOCK_STORAGE_WIDE.has(name) ? " is-wide" : "");
       input.type = f.type || "text";
-      input.autocomplete = f.type === "password" ? "new-password" : "off";
+      input.autocomplete = f.type === "password" ? NEVER_SAVED : "off";
       input.spellcheck = false;
       input.autocapitalize = "off"; // as in buildOffsiteFields
       input.setAttribute("autocorrect", "off");
@@ -10395,7 +10552,7 @@ document.addEventListener("DOMContentLoaded", async () => {
       reveal.className = "lock-reveal";
       reveal.innerHTML = `<span class="icon-eye">${ICONS.eye}</span><span class="icon-eye-slash">${ICONS.eyeSlash}</span>`;
       const label = (shown) => {
-        const text = shown ? "Hide secret" : "Show secret";
+        const text = shown ? "Hide Secret" : "Show Secret";
         reveal.title = text;
         reveal.setAttribute("aria-label", text);
       };
@@ -10435,14 +10592,14 @@ document.addEventListener("DOMContentLoaded", async () => {
     const summary = document.createElement("span");
     const moreRow = row(LOCK_STORAGE_MORE);
     const describe = () => {
-      summary.textContent = `Region ${inputs.region.value.trim() || "auto"} · Folder ${inputs.prefix.value.trim() || "lucid"}`;
+      summary.textContent = `Region: ${inputs.region.value.trim() || "auto"}, folder: ${inputs.prefix.value.trim() || "lucid"}`;
     };
     const setOpen = (open) => {
       more.classList.toggle("is-open", open);
       toggle.innerHTML = open ? ICONS.chevronOpen : ICONS.chevron;
       toggle.appendChild(summary);
       toggle.setAttribute("aria-expanded", String(open));
-      const text = open ? "Hide region and folder" : "Change region or folder";
+      const text = open ? "Hide Region and Folder" : "Change Region or Folder";
       toggle.title = text;
       toggle.setAttribute("aria-label", text);
       describe();
@@ -10456,7 +10613,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     more.append(
       toggle,
       moreRow,
-      lockRestoreGlyph("directboxReceive", "Restore from a file", restoreFromFile),
+      lockRestoreGlyph("directboxReceive", "Restore from a File", restoreFromFile),
     );
     view.append(more, group, slot, submit);
     // A new attempt starts clean: typing clears the last failure from the status line.
@@ -10537,16 +10694,18 @@ document.addEventListener("DOMContentLoaded", async () => {
     });
   }
 
-  // Show/hide passphrase toggle (eye ↔ eye-slash)
+  // Show/hide passphrase toggle (eye ↔ eye-slash). Every lock hides it again.
   const lockReveal = document.getElementById("lock-reveal-btn");
+  function revealPassphrase(show) {
+    lockInput.type = show ? "text" : "password";
+    lockReveal.classList.toggle("revealed", show);
+    const label = show ? "Hide Passphrase" : "Show Passphrase";
+    lockReveal.title = label;
+    lockReveal.setAttribute("aria-label", label);
+  }
   if (lockReveal && lockInput) {
     lockReveal.addEventListener("click", () => {
-      const show = lockInput.type === "password";
-      lockInput.type = show ? "text" : "password";
-      lockReveal.classList.toggle("revealed", show);
-      const label = show ? "Hide passphrase" : "Show passphrase";
-      lockReveal.title = label;
-      lockReveal.setAttribute("aria-label", label);
+      revealPassphrase(lockInput.type === "password");
       lockInput.focus();
     });
   }
@@ -10566,11 +10725,6 @@ document.addEventListener("DOMContentLoaded", async () => {
   document.addEventListener("keydown", capsCheck);
   document.addEventListener("keyup", capsCheck);
   document.addEventListener("mousedown", capsCheck);
-  [lockInput, lockConfirmInput].forEach((el) => {
-    if (!el) return;
-    el.addEventListener("keydown", capsCheck);
-    el.addEventListener("keyup", capsCheck);
-  });
 
   // ── Vault lock: shared routine for the manual button AND idle auto-lock ──
   async function lockVault() {
@@ -10596,7 +10750,8 @@ document.addEventListener("DOMContentLoaded", async () => {
     lockMarkWordsBack(); // the card's own words, before it shows
     document.getElementById("app").classList.add("hidden");
     lockScreen.classList.remove("hidden");
-    lockInput.value = "";
+    lockInput.value = lockConfirmInput.value = "";
+    revealPassphrase(false); // or the next one would show as it is typed
     if (lockError) {
       lockError.classList.add("hidden");
       lockError.classList.remove("visually-hidden");
@@ -10642,10 +10797,10 @@ document.addEventListener("DOMContentLoaded", async () => {
   function autolockLabel() {
     const soft = autolockSoftMin();
     if (soft <= 0)
-      return `Auto-lock: Off (${AUTOLOCK_HARD_CEILING_MIN} minutes)`;
+      return `Auto-Lock (off, ${AUTOLOCK_HARD_CEILING_MIN} minutes at most)`;
     return soft < 1
-      ? `Auto-lock: ${Math.round(soft * 60)} seconds`
-      : `Auto-lock: ${soft} min`;
+      ? `Auto-Lock (${Math.round(soft * 60)} seconds)`
+      : `Auto-Lock (${soft} minutes)`;
   }
   if (btnAutolock) {
     const syncAutolockLabel = () => {
@@ -11128,8 +11283,8 @@ document.addEventListener("DOMContentLoaded", async () => {
       list.textContent = "Reading states…";
       const actions = document.createElement("div");
       actions.append(
-        panelAction("directboxSend", "Download the vault", () => downloadVault(result)),
-        panelAction("directboxReceive", "Restore from a file", () => restoreVaultFile(list, result)),
+        panelAction("directboxSend", "Download the Vault", () => downloadVault(result)),
+        panelAction("directboxReceive", "Restore from a File", () => restoreVaultFile(list, result)),
       );
       const divider = document.createElement("div");
       divider.className = "context-menu-divider";
@@ -11161,11 +11316,11 @@ document.addEventListener("DOMContentLoaded", async () => {
     // Ctrl+S remains), but it is a retry lever a person can reach after a failed
     // write, without waiting for the automatic one.
     const CLOUD_PANEL_CONTROLS = [
-      { view: "connect", icon: "driver2", label: "Off-site storage" },
-      { view: "restore", icon: "driverRefresh", label: "Restore a saved state" },
+      { view: "connect", icon: "driver2", label: "Off-Site Storage" },
+      { view: "restore", icon: "driverRefresh", label: "Restore a Saved State" },
       {
         icon: "cloudChange",
-        label: "Force sync",
+        label: "Force Sync",
         action: () => {
           flushPendingSave();
           requestSave();
