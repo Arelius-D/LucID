@@ -21,6 +21,7 @@ The format is based on Keep a Changelog, and this project adheres to Semantic Ve
 
 ### Fixed
 
+- **Dependencies updated**: docx 9.23.0 → 9.24.0.
 - **Undo works after formatting**: `Ctrl`+`Z` did nothing after Bold or any other entry of the formatting menu.
 - **Notes with the same name no longer overwrite each other in a folder ZIP**: each file gets a name of its own.
 - **PDFs and prints are readable from every theme**: from a dark theme, bold text, small headings, quotes and code came out pale, and the page itself dark when the browser printed backgrounds.
