@@ -5372,19 +5372,24 @@ DOT: "dot" };
 	* </xsd:complexType>
 	* ```
 	*
+	* @throws If the color is not a 6-digit hex value
+	*
 	* @example
 	* ```typescript
 	* const redColor = createSolidRgbColor({ value: "FF0000" });
 	* const blueColor = createSolidRgbColor({ value: "0000FF" });
 	* ```
 	*/
-	var createSolidRgbColor = (options) => new BuilderElement({
-		name: "a:srgbClr",
-		attributes: { value: {
-			key: "val",
-			value: options.value
-		} }
-	});
+	var createSolidRgbColor = (options) => {
+		if (options.value === "auto") throw new Error(`Invalid fill or outline color 'auto'. Expected 6 digit hex value`);
+		return new BuilderElement({
+			name: "a:srgbClr",
+			attributes: { value: {
+				key: "val",
+				value: hexColorValue(options.value)
+			} }
+		});
+	};
 	// src/file/drawing/inline/graphic/graphic-data/pic/shape-properties/outline/scheme-color.ts
 	/**
 	* Scheme color element for DrawingML shapes.
@@ -9550,8 +9555,8 @@ EXTERNAL: "External" };
 		}
 		/**
 		* Serializes this comment to XML, injecting w14:paraId and w14:textId into the last
-		* paragraph when threading is active. These attributes link the comment to its
-		* corresponding w15:commentEx entry in commentsExtended.xml.
+		* direct paragraph when a paragraph ID is assigned. The ID links the comment to its
+		* entries in commentsExtended.xml or commentsIds.xml.
 		*/
 		prepForXml(context) {
 			const result = super.prepForXml(context);
@@ -9561,11 +9566,16 @@ EXTERNAL: "External" };
 			for (let i = commentChildren.length - 1; i >= 0; i--) {
 				const child = commentChildren[i];
 				if (child && typeof child === "object" && "w:p" in child) {
-					const pChildren = child["w:p"];
-					if (Array.isArray(pChildren)) pChildren.unshift({ _attr: {
+					var _children$;
+					const paragraph = child["w:p"];
+					const children = Array.isArray(paragraph) ? paragraph : [];
+					const leadingAttributes = (_children$ = children[0]) === null || _children$ === void 0 ? void 0 : _children$._attr;
+					const attributes = { _attr: _objectSpread2(_objectSpread2({}, leadingAttributes !== null && leadingAttributes !== void 0 ? leadingAttributes : paragraph._attr), {}, {
 						"w14:paraId": this.paraId,
 						"w14:textId": this.paraId
-					} });
+					}) };
+					const elements = leadingAttributes ? children.slice(1) : children;
+					commentChildren[i] = _objectSpread2(_objectSpread2({}, child), {}, { "w:p": elements.length ? [attributes, ...elements] : attributes });
 					break;
 				}
 			}
@@ -9580,8 +9590,8 @@ EXTERNAL: "External" };
 	* Represents the comments container in a WordprocessingML document.
 	*
 	* This is the root element for the comments.xml file that stores all
-	* comment definitions in the document. When any comment uses `parentId`,
-	* threading is activated and thread data is generated for commentsExtended.xml.
+	* comment definitions in the document. Thread data is generated for commentsExtended.xml
+	* when any comment uses `parentId` or has `resolved: true`.
 	*
 	* Reference: http://officeopenxml.com/WPrun.php
 	*
@@ -9657,7 +9667,7 @@ EXTERNAL: "External" };
 				"xmlns:wps": "http://schemas.microsoft.com/office/word/2010/wordprocessingShape",
 				"mc:Ignorable": "w14 w15 wp14"
 			}));
-			const hasThreading = children.some((child) => child.parentId !== void 0);
+			const hasThreading = children.some((child) => child.parentId !== void 0 || child.resolved === true);
 			const hasDurableIds = children.some((child) => child.durableId !== void 0);
 			if (hasThreading || hasDurableIds) {
 				const idToParaId = new Map(children.map((child) => [child.id, commentIdToParaId(child.id)]));
@@ -9680,7 +9690,7 @@ EXTERNAL: "External" };
 		get Relationships() {
 			return this.relationships;
 		}
-		/** Thread data for commentsExtended.xml, or undefined when no comments use parentId. */
+		/** Thread data for commentsExtended.xml, or undefined when no comment is a reply or resolved. */
 		get ThreadData() {
 			return this.threadData;
 		}
@@ -11012,6 +11022,9 @@ MAX: 9026 };
 			this.root.push(attributes);
 		}
 	};
+	// src/file/paragraph/paragraph-children.ts
+	var inRunIfNeeded = (child) => elementOf(child) === "w:commentReference" ? new TextRun({ children: [child] }) : child;
+	var paragraphChildComponents = (children) => children.flatMap((child) => child instanceof Bookmark ? child.writtenAs.map(inRunIfNeeded) : [inRunIfNeeded(child)]);
 	// src/file/paragraph/links/hyperlink-attributes.ts
 	/**
 	* Hyperlink attributes module for WordprocessingML documents.
@@ -11116,13 +11129,7 @@ MAX: 9026 };
 				tooltip
 			});
 			this.root.push(attributes);
-			for (const child of children) {
-				if (child instanceof Bookmark) {
-					this.root.push(...child.writtenAs);
-					continue;
-				}
-				this.root.push(child);
-			}
+			for (const child of paragraphChildComponents(children)) this.root.push(child);
 		}
 		/**
 		* Creates the `a:hlinkClick` of a picture in the hyperlink, which links to the same address or bookmark.
@@ -12376,13 +12383,7 @@ MAX: 9026 };
 			this.properties = new ParagraphProperties(options);
 			this.root.push(this.properties);
 			if (options.text) this.root.push(new TextRun(options.text));
-			if (options.children) for (const child of options.children) {
-				if (child instanceof Bookmark) {
-					this.root.push(...child.writtenAs);
-					continue;
-				}
-				this.root.push(child);
-			}
+			if (options.children) for (const child of paragraphChildComponents(options.children)) this.root.push(child);
 		}
 		prepForXml(context) {
 			const children = [...this.root];
@@ -14317,28 +14318,31 @@ MAX: 9026 };
 	* });
 	* ```
 	*/
-	var createColumns = ({ space, count, separate, equalWidth, children }) => new BuilderElement({
-		name: "w:cols",
-		attributes: {
-			space: {
-				key: "w:space",
-				value: space === void 0 ? void 0 : twipsMeasureValue(space)
+	var createColumns = ({ space, count, separate, equalWidth, children }) => {
+		const columns = !equalWidth && (children === null || children === void 0 ? void 0 : children.length) ? children : void 0;
+		return new BuilderElement({
+			name: "w:cols",
+			attributes: {
+				space: {
+					key: "w:space",
+					value: space === void 0 ? void 0 : twipsMeasureValue(space)
+				},
+				count: {
+					key: "w:num",
+					value: count === void 0 ? columns === null || columns === void 0 ? void 0 : columns.length : decimalNumber(count)
+				},
+				separate: {
+					key: "w:sep",
+					value: separate
+				},
+				equalWidth: {
+					key: "w:equalWidth",
+					value: columns ? false : equalWidth
+				}
 			},
-			count: {
-				key: "w:num",
-				value: count === void 0 ? void 0 : decimalNumber(count)
-			},
-			separate: {
-				key: "w:sep",
-				value: separate
-			},
-			equalWidth: {
-				key: "w:equalWidth",
-				value: equalWidth
-			}
-		},
-		children: !equalWidth && children ? children : void 0
-	});
+			children: columns
+		});
+	};
 	// src/file/document/body/section-properties/properties/doc-grid.ts
 	/**
 	* Specifies the type of the current document grid, which defines the grid behavior.
@@ -15345,9 +15349,9 @@ MAX: 9026 };
 			return this.availableTextWidth;
 		}
 		static calculateAvailableTextWidth({ pageWidth, left, right, gutter, column }) {
-			var _column$count, _column$space;
+			var _column$count, _column$children$leng, _column$children, _column$space;
 			const textWidth = universalMeasureToTwips(pageWidth) - universalMeasureToTwips(left) - universalMeasureToTwips(right) - universalMeasureToTwips(gutter);
-			const columnCount = (_column$count = column === null || column === void 0 ? void 0 : column.count) !== null && _column$count !== void 0 ? _column$count : 1;
+			const columnCount = (_column$count = column === null || column === void 0 ? void 0 : column.count) !== null && _column$count !== void 0 ? _column$count : (column === null || column === void 0 ? void 0 : column.equalWidth) ? 1 : (_column$children$leng = column === null || column === void 0 || (_column$children = column.children) === null || _column$children === void 0 ? void 0 : _column$children.length) !== null && _column$children$leng !== void 0 ? _column$children$leng : 1;
 			if (columnCount <= 1) return textWidth;
 			return (textWidth - universalMeasureToTwips((_column$space = column === null || column === void 0 ? void 0 : column.space) !== null && _column$space !== void 0 ? _column$space : 720) * (columnCount - 1)) / columnCount;
 		}
@@ -17955,6 +17959,12 @@ MAX: 9026 };
 				"resolvedColumnWidths",
 				void 0
 			);
+			_defineProperty(
+				this,
+				/** Factor by which `columnWidths` are scaled up when the table is wider than their sum. */
+				"columnWidthScale",
+				1
+			);
 			const usedOnce = /* @__PURE__ */ new Set();
 			const usedAgain = /* @__PURE__ */ new Set();
 			for (const row of givenRows) (usedOnce.has(row) ? usedAgain : usedOnce).add(row);
@@ -18024,21 +18034,25 @@ MAX: 9026 };
 			return this.resolvedColumnWidths;
 		}
 		/**
-		* Width in twips, according to the grid, of a cell in one of this table's rows.
+		* Width in twips, according to the grid, of a cell in one of this table's rows. For a cell without a `width` of its
+		* own, `columnWidths` narrower than the table are scaled up, as they are for the cells' widths.
 		*
 		* Used by nested tables to resolve their own widths against the cell they sit in.
 		*
 		* @param row - A row of this table
 		* @param cell - A cell of that row
-		* @returns The summed width of the grid columns the cell spans, or undefined if the cell cannot be located on the grid
+		* @returns The width of the grid columns the cell spans, or undefined if the cell cannot be located on the grid
 		*/
 		getCellWidth(row, cell) {
 			const cells = this.cellsAround(row, cell);
 			const cellIndex = cells.indexOf(cell);
 			if (cellIndex === -1) return;
 			const start = cells.slice(0, cellIndex).reduce((column, previous) => column + (previous.options.columnSpan || 1), 0);
-			const columns = this.resolvedColumnWidths.slice(start, start + (cell.options.columnSpan || 1));
-			return columns.length === 0 ? void 0 : columns.reduce((sum, columnWidth) => sum + columnWidth, 0);
+			const span = cell.options.columnSpan || 1;
+			const columns = this.resolvedColumnWidths.slice(start, start + span);
+			if (columns.length === 0) return;
+			const width = columns.reduce((sum, columnWidth) => sum + columnWidth, 0);
+			return cell.options.width === void 0 && columns.length === span ? width * this.columnWidthScale : width;
 		}
 		/** The cells of the row at the place in this table where it's being written, or the first place where it has the given cell. */
 		cellsAround(row, cell) {
@@ -18088,6 +18102,7 @@ MAX: 9026 };
 			const total = columnWidths.reduce((sum, columnWidth) => sum + columnWidth, 0);
 			const tableWidth = total > 0 ? (_resolvePreferredWidt = resolvePreferredWidth(this.width, availableWidth)) !== null && _resolvePreferredWidt !== void 0 ? _resolvePreferredWidt : 0 : 0;
 			const scale = total > 0 && tableWidth > total ? tableWidth / total : 1;
+			this.columnWidthScale = scale;
 			for (const row of this.rows) if (row instanceof RowInTable) row.setColumnWidths(columnWidths, scale, saved);
 			else setColumnWidths(row.cells, columnWidths, scale, saved);
 		}
@@ -21419,6 +21434,7 @@ MAX: 9026 };
 			_defineProperty(this, "contentTypes", void 0);
 			_defineProperty(this, "paths", /* @__PURE__ */ new Map());
 			_defineProperty(this, "taken", void 0);
+			_defineProperty(this, "lastIndexes", /* @__PURE__ */ new Map());
 			_defineProperty(this, "folders", /* @__PURE__ */ new WeakMap());
 			this.contentTypes = contentTypes;
 			this.taken = new Set([...existingPaths].map((path) => path.toLowerCase()));
@@ -21448,10 +21464,13 @@ MAX: 9026 };
 		* @returns The path under word/, such as "media/image1.png"
 		*/
 		takePath(folder, name, extension) {
-			let index = 1;
+			var _this$lastIndexes$get;
+			const key = `${folder}/${name}.${extension}`.toLowerCase();
+			let index = ((_this$lastIndexes$get = this.lastIndexes.get(key)) !== null && _this$lastIndexes$get !== void 0 ? _this$lastIndexes$get : 0) + 1;
 			while (this.taken.has(`${folder}/${name}${index}.${extension}`.toLowerCase())) index++;
 			const path = `${folder}/${name}${index}.${extension}`;
 			this.taken.add(path.toLowerCase());
+			this.lastIndexes.set(key, index);
 			return path;
 		}
 		/**
@@ -25588,7 +25607,7 @@ MAX: 9026 };
 		get Comments() {
 			return this.comments;
 		}
-		/** Extended comments part for reply threading. Undefined when no comment threads exist. */
+		/** Extended comments part for replies and resolved state. Undefined when no comment is a reply or resolved. */
 		get CommentsExtended() {
 			return this.commentsExtended;
 		}
@@ -31607,6 +31626,7 @@ MAX: 9026 };
 		"w:comment": "comment",
 		"w:sdtContent": "content control"
 	};
+	/** The block content shared by document bodies and table cells, excluding run-level elements. */
 	var BLOCK_CONTENT = /* @__PURE__ */ new Set([
 		"w:p",
 		"w:tbl",
@@ -32034,15 +32054,17 @@ MAX: 9026 };
 			const outerControlOfPlaceholderText = controlOfPlaceholderText(elementsAround);
 			switch (patch.type) {
 				case PatchType.DOCUMENT: {
-					var _children;
+					var _filter$slice$;
 					const parentElement = goToParentElementFromPath(json, renderedParagraph.pathToParagraph);
+					const elements = parentElement.elements;
 					const elementIndex = getLastElementIndexFromPath(renderedParagraph.pathToParagraph);
-					const children = keepingSectionBreakOf(parentElement.elements[elementIndex], formatChildren(patch.children, context, renumberIds, parentElement.elements[elementIndex]));
-					const endParagraph = parentElement.name === "w:tc" && elementIndex === parentElement.elements.length - 1 && ((_children = children[children.length - 1]) === null || _children === void 0 ? void 0 : _children.name) !== "w:p" ? [{
+					const children = keepingSectionBreakOf(elements[elementIndex], formatChildren(patch.children, context, renumberIds, elements[elementIndex]));
+					const isBlock = (element) => BLOCK_CONTENT.has(element.name);
+					const endParagraph = parentElement.name === "w:tc" && !elements.slice(elementIndex + 1).some(isBlock) && ((_filter$slice$ = [...elements.slice(0, elementIndex), ...children].filter(isBlock).slice(-1)[0]) === null || _filter$slice$ === void 0 ? void 0 : _filter$slice$.name) !== "w:p" ? [{
 						type: "element",
 						name: "w:p"
 					}] : [];
-					parentElement.elements.splice(elementIndex, 1, ...children, ...endParagraph);
+					elements.splice(elementIndex, 1, ...children, ...endParagraph);
 					outerContentControls.forEach((contentControl) => fillContentControl(contentControl, children));
 					children.forEach((child) => insertedBlocks.add(child));
 					break;
@@ -32783,7 +32805,7 @@ MAX: 9026 };
 					const hyperlinkRelationships = [];
 					const { didFindOccurrence } = replacer({
 						json: element,
-						patch: _objectSpread2(_objectSpread2({}, patchValue), {}, { children: patchValue.children.flatMap((child) => child instanceof Bookmark ? child.writtenAs : [child]).map((child) => {
+						patch: _objectSpread2(_objectSpread2({}, patchValue), {}, { children: paragraphChildComponents(patchValue.children).map((child) => {
 							if (child instanceof ExternalHyperlink) {
 								const { target, anchor } = externalHyperlinkTarget(child.options.link);
 								const concreteHyperlink = new ConcreteHyperlink(child.options.children, uniqueId(), anchor, child.options.link, child.options.tooltip);
