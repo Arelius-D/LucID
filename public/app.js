@@ -2936,6 +2936,7 @@ function refreshAfterMerge(activeBefore, activeBeforeSig) {
     } else {
       replaceEditorText(activeAfter.content || "");
       renderPreview(activeAfter.content || "");
+      loadHeadings(activeAfter, activeAfter.content || "");
     }
     renderTOC();
     renderMetrics();
@@ -3387,6 +3388,7 @@ function pendingSave() {
 // Locking wipes the key and unload ends the page: neither may outrun a
 // debounced edit nor a write already flying or queued.
 async function drainSaves() {
+  updateOwnSectionLinks();
   await flushPendingSave();
   const p = pendingSave();
   if (p) await p;
@@ -3535,6 +3537,8 @@ function commitEditorToNote(noteId) {
   note.isEncrypted = true;
   note.updatedAt = new Date().toISOString();
   state.decryptedTitleCache.set(note.id, rawTitle);
+  // In the same step, so no save ever holds a renamed heading with its old links.
+  updateSectionLinks(note);
   return true;
 }
 
@@ -4057,7 +4061,7 @@ function morph(kind, details, update) {
   // the picture of the page before and leave a second time on the page after.
   document
     .querySelectorAll(
-      ".context-menu, .server-panel, .palette, .menu-scrim, .pane-scrim",
+      ".context-menu, .server-panel, .note-card, .palette, .menu-scrim, .pane-scrim",
     )
     .forEach((el) => el.getAnimations().forEach((a) => a.finish()));
   const root = document.documentElement;
@@ -5670,12 +5674,11 @@ function downloadFolder(folder) {
   // A link to a note that is in the ZIP becomes a link to its file, so it works in
   // any other Markdown app; a link to a note outside it keeps its words only.
   const names = uniqueNoteFileNames(folderNotes);
+  const hrefFor = (id, key) =>
+    names.has(id) && names.get(id).replace(/ /g, "%20") + sectionAnchor(id, key);
   const files = folderNotes.map((note) => ({
     name: names.get(note.id),
-    content: noteLinksAsWords(
-      note.content || "",
-      (id) => names.has(id) && names.get(id).replace(/ /g, "%20"),
-    ),
+    content: noteLinksAsWords(note.content || "", hrefFor),
   }));
 
   const zipBlob = createZipBlob(files);
@@ -6215,10 +6218,13 @@ function renderActiveNote() {
 
   textarea.value = shown;
   renderPreview(shown);
+  loadHeadings(note, shown);
 }
 
 function renderPreview(md) {
   const preview = document.getElementById("markdown-preview");
+  closeNoteCard(); // the link it stands at is about to be drawn anew
+  openHeadings = [];
   if (!md || !md.trim()) {
     preview.innerHTML =
       '<div class="empty-state empty-state-preview">Preview will appear here…</div>';
@@ -6232,6 +6238,7 @@ function renderPreview(md) {
     hljs.highlightElement(block);
   });
   addCodeCopyButtons(preview);
+  openHeadings = headingsIn(preview); // before its links are drawn with today's names
   drawNoteLinks(preview);
 }
 
@@ -7134,51 +7141,77 @@ function initSynchronizedScrolling() {
 //   [Weekly Sync](#n-1f0c…)        words chosen by the writer; they stay
 //   [Weekly Sync](#n-1f0c…-a91e)   made from the note's title; follows a rename
 // The target is the note's ID, because a title is a first line: it changes while
-// you type and two notes can share one. The four characters at the end are a mark of
+// you type and two notes can share one. The four characters after it are a mark of
 // the title the link was made with. Edit the words by hand and the mark no longer
 // fits them, so the edited words win.
-const NOTE_LINK_HREF = /^#(n-[0-9a-z]+)(?:-([0-9a-f]{4}))?$/i;
+//
+// A link to a section of a note ends in the section's key (headingsIn):
+//   [Roadmap: Risks](#n-1f0c…-a91e-s5d41402a)     made from both names
+//   [the risks](#n-1f0c…-s5d41402a)               words chosen by the writer
+const NOTE_LINK_HREF =
+  /^#(n-[0-9a-z]+)(?:-([0-9a-f]{4}))?(?:-s([0-9a-f]{8}(?:-\d+)?))?$/i;
 const NOTE_LINK_MD =
-  /\[((?:\\.|[^[\]\\])*)\]\(#(n-[0-9a-z]+)(?:-([0-9a-f]{4}))?\)/gi;
+  /\[((?:\\.|[^[\]\\])*)\]\(#(n-[0-9a-z]+)(?:-([0-9a-f]{4}))?(?:-s([0-9a-f]{8}(?:-\d+)?))?\)/gi;
 
 function noteTitle(note) {
   return state.decryptedTitleCache.get(note.id) || note.title || "Untitled";
 }
 
 function noteLinkMark(title) {
-  return crc32(title).toString(16).padStart(8, "0").slice(-4);
+  return checksum(title).slice(-4);
 }
 
-// The words a link shows: the target's title as it is now when the link was made
-// from it, otherwise the words as written.
-function noteLinkWords(id, mark, words) {
+function checksum(text) {
+  return crc32(text).toString(16).padStart(8, "0");
+}
+
+// What a link made from the names says now, or null when its words are the writer's
+// own, or its note is gone: then the words as written are all there is.
+function noteLinkNames({ id, mark, key, words }) {
   const target = state.notes.find((n) => n.id === id);
-  if (target && (!words || (mark && mark === noteLinkMark(words))))
-    return noteTitle(target);
-  return words || "Untitled";
+  if (!target || (words && mark !== noteLinkMark(words))) return null;
+  const title = noteTitle(target);
+  if (!key) return { title, name: "" };
+  // "Title: Section". Either can hold ": " too, so the section is the part its key
+  // was made from.
+  let at = words.indexOf(": ");
+  while (at >= 0 && checksum(words.slice(at + 2)) !== key.slice(0, 8))
+    at = words.indexOf(": ", at + 1);
+  if (at >= 0) return { title, name: words.slice(at + 2) };
+  const section = findSection(target, key);
+  return { title, name: section ? section.name : "" };
+}
+
+function noteLinkWords(link) {
+  const names = noteLinkNames(link);
+  if (!names) return link.words || "Untitled";
+  return names.name ? `${names.title}: ${names.name}` : names.title;
 }
 
 function escapeLinkWords(words) {
-  return words.replace(/[\\`*_[\]<>~&]/g, "\\$&");
+  return words.replace(/[\\`*_[\]<>~&|]/g, "\\$&");
 }
 
-// The Markdown for a link to `note`: over `words` when some were selected.
-function noteLinkMarkdown(note, words) {
+// The Markdown for a link to `note`, or to a section of it: over `words` when some
+// were selected.
+function noteLinkMarkdown(note, section, words) {
+  const key = section ? `-s${section.key}` : "";
   const own = (words || "").replace(/\s*\n\s*/g, " ").trim();
   if (own) {
     const safe = own.replace(/(\\.)|([[\]])/g, (m, kept) => kept || `\\${m}`);
-    return `[${safe}](#${note.id})`;
+    return `[${safe}](#${note.id}${key})`;
   }
-  const title = noteTitle(note);
-  return `[${escapeLinkWords(title)}](#${note.id}-${noteLinkMark(title)})`;
+  const names = noteTitle(note) + (section ? `: ${section.name}` : "");
+  return `[${escapeLinkWords(names)}](#${note.id}-${noteLinkMark(names)}${key})`;
 }
 
 // Note links rewritten as `write` says; every other character stays as it is.
 function replaceNoteLinks(md, write) {
   if (!md.includes("](#n-")) return md;
-  return md.replace(NOTE_LINK_MD, (m, raw, id, mark) => {
+  return md.replace(NOTE_LINK_MD, (whole, raw, id, mark, key) => {
     const plain = raw.replace(/\\([!-/:-@[-`{-~])/g, "$1");
-    return write({ id, raw, plain, words: noteLinkWords(id, mark, plain) });
+    const link = { id, mark, key, words: plain };
+    return write({ ...link, whole, raw, plain, words: noteLinkWords(link) });
   });
 }
 
@@ -7188,13 +7221,321 @@ function noteLinksAsText(md) {
 }
 
 // For anything that leaves LucID, where an ID means nothing: the words, or a link
-// to whatever `hrefFor` gives for that note.
+// to whatever `hrefFor` gives for that note and section.
 function noteLinksAsWords(md, hrefFor) {
   return replaceNoteLinks(md, (l) => {
     const words = l.words === l.plain ? l.raw : escapeLinkWords(l.words);
-    const href = hrefFor && hrefFor(l.id);
+    const href = hrefFor && hrefFor(l.id, l.key);
     return href ? `[${words}](${href})` : words;
   });
+}
+
+// ─── Sections
+// A section is a heading and what follows it, down to the next heading of its own
+// level or a higher one. What a note begins with is its title, so a heading there is
+// no section. Markdown gives a heading no ID. Its key is a checksum of its words, and
+// where a note has the same words more than once, which of them it is. They are read
+// from the rendered note, so a # in a code block is never taken for a heading.
+let openHeadings = []; // the ones on screen, with their elements (renderPreview)
+const sectionsRead = new Map(); // of other notes: id -> { text, sections }
+
+function headingsIn(root) {
+  const seen = new Map();
+  return [...root.children]
+    .filter((el, i) => i > 0 && /^H[1-6]$/.test(el.tagName))
+    .map((el) => {
+      const name = el.textContent.replace(/\s+/g, " ").trim();
+      const sum = checksum(name);
+      const nth = (seen.get(sum) || 0) + 1;
+      seen.set(sum, nth);
+      const key = nth > 1 ? `${sum}-${nth}` : sum;
+      return { el, name, level: Number(el.tagName[1]), key };
+    });
+}
+
+// A note as it is now: what is in the editor may not have reached the note yet.
+function noteText(note) {
+  const textarea = document.getElementById("markdown-textarea");
+  return note === displayedNote() && !note.trashed
+    ? textarea.value
+    : note.content || "";
+}
+
+// Rendered, but not part of the page: nothing in it loads or runs.
+function renderAside(md) {
+  const page = document.createElement("template");
+  page.innerHTML = sanitizeHtml(marked.parse(md));
+  return page.content;
+}
+
+function noteSections(note) {
+  if (note.tampered) return [];
+  const text = noteText(note);
+  const read = sectionsRead.get(note.id);
+  if (read && read.text === text) return read.sections;
+  const sections = headingsIn(renderAside(text))
+    .filter((h) => h.name) // "## " with nothing after it yet
+    .map(({ name, level, key }) => ({ name, level, key }));
+  sectionsRead.set(note.id, { text, sections });
+  return sections;
+}
+
+function findSection(note, key) {
+  return noteSections(note).find((s) => s.key === key);
+}
+
+// What a section holds, without its heading; with no key, the note without its title.
+function sectionContent(note, key) {
+  const page = renderAside(noteText(note));
+  const content = document.createDocumentFragment();
+  let level = 0;
+  let node = page.firstChild;
+  if (key) {
+    const heading = headingsIn(page).find((h) => h.key === key);
+    if (!heading) return content;
+    level = heading.level;
+    node = heading.el.nextSibling;
+  } else if (page.firstElementChild && /^H[1-6]$/.test(page.firstElementChild.tagName)) {
+    page.firstElementChild.remove();
+    node = page.firstChild;
+  }
+  while (node && !(/^H[1-6]$/.test(node.nodeName) && Number(node.nodeName[1]) <= level)) {
+    const next = node.nextSibling;
+    content.append(node);
+    node = next;
+  }
+  return content;
+}
+
+// Where the headings of its sections stand in a note's text.
+function headingPlaces(md) {
+  const tokens = marked.lexer(md);
+  const blocks = tokens.filter((t) => t.type !== "space");
+  // One element for each block, so a heading's place among them is its block's.
+  const page = document.createElement("template");
+  page.innerHTML = sanitizeHtml(
+    blocks
+      .map((t) => (t.type === "heading" ? marked.parser([t]) : "<p></p>"))
+      .join(""),
+  );
+  const starts = new Map();
+  tokens.reduce((at, t) => (starts.set(t, at), at + t.raw.length), 0);
+  const places = [...page.content.children];
+  return headingsIn(page.content).map(({ el, key }) => {
+    const block = blocks[places.indexOf(el)];
+    const start = starts.get(block);
+    return { key, start, end: start + block.raw.trimEnd().length };
+  });
+}
+
+// A section as other Markdown apps address it, after the file's name: the heading in
+// small letters, its spaces as dashes, and a number when it is not the first.
+function sectionAnchor(id, key) {
+  const note = key && state.notes.find((n) => n.id === id);
+  const section = note && findSection(note, key);
+  if (!section) return "";
+  const slug = section.name
+    .toLowerCase()
+    .replace(/[^\p{L}\p{M}\p{N}_\- ]/gu, "")
+    .replace(/ /g, "-");
+  const nth = Number(key.split("-")[1] || 1);
+  return `#${encodeURIComponent(slug)}${nth > 1 ? `-${nth - 1}` : ""}`;
+}
+
+// ─── Renamed headings
+// A key is made from the heading's words, so a link would lose a heading that is
+// renamed. Each heading of the open note is therefore followed through every edit,
+// and when the text is saved, the links to the renamed ones are rewritten in the same
+// step. Per heading: its words and key now, the key the links in other notes have
+// (`from`), and the key the links in this note have (`own`). No key: written since, so
+// nothing links to it yet. `gone`: the headings taken out since, each with the ones it
+// stood `beside`. Cut and pasted elsewhere, or brought back with Ctrl+Z, a heading gets
+// its links again.
+let tracked = { id: "", text: "", list: [], gone: [] };
+
+function loadHeadings(note, text) {
+  if (tracked.id === note.id && tracked.text === text) return; // only drawn again
+  const list = openHeadings.map(({ name, key }) => {
+    const linked = name ? key : null;
+    return { name, key, from: linked, own: linked };
+  });
+  tracked = { id: note.id, text, list, gone: [] };
+}
+
+function forgetHeadings() {
+  tracked = { id: "", text: "", list: [], gone: [] };
+  openHeadings = [];
+  sectionsRead.clear();
+}
+
+// How many items two lists have in common from their start, or from their end.
+function inCommon(a, b, most, same, fromEnd) {
+  const at = (list, i) => list[fromEnd ? list.length - 1 - i : i];
+  let n = 0;
+  while (n < most && same(at(a, n), at(b, n))) n++;
+  return n;
+}
+
+// One edit changes one place, so the headings before and after it are the same ones.
+// A single heading between them, before as well as after, is the same one renamed.
+// Several are not paired up, and neither is one where whole lines were replaced by
+// others: those are new headings, and a link must never lead to a guess.
+function trackHeadings(textarea) {
+  const before = tracked.text;
+  const after = textarea.value;
+  tracked.text = after;
+  const was = tracked.list;
+  const now = openHeadings;
+  const shorter = Math.min(was.length, now.length);
+  const sameName = (a, b) => a.name === b.name;
+  let top = inCommon(was, now, shorter, sameName);
+  if (top === was.length && top === now.length) return; // none of them was touched
+
+  // What the edit took out and put in. The cursor stands where it ended, which tells
+  // it from the same text beside it.
+  const sameChar = (a, b) => a === b;
+  const short = Math.min(before.length, after.length);
+  const rest = inCommon(
+    before, after, Math.min(short, after.length - textarea.selectionEnd), sameChar, true,
+  );
+  const start = inCommon(before, after, short - rest, sameChar);
+  const taken = before.slice(start, before.length - rest);
+  const put = after.slice(start, after.length - rest);
+
+  let end = inCommon(was, now, shorter, sameName, true);
+  if (top + end > shorter) {
+    // The same words stand twice in a row: the edit's place says which is which.
+    const above = headingPlaces(before).filter((p) => p.end <= start).length;
+    top = Math.min(top, above);
+    end = Math.min(end, shorter - top);
+  }
+  const renamed =
+    was.length - top - end === 1 &&
+    now.length - top - end === 1 &&
+    !(put && taken.includes("\n"));
+  const added = [];
+  tracked.list = now.map(({ name, key }, i) => {
+    const same =
+      i < top
+        ? was[i]
+        : i >= now.length - end
+          ? was[i - now.length + was.length]
+          : renamed
+            ? was[top]
+            : null;
+    const h = { name, key, from: same && same.from, own: same && same.own };
+    if (!same && name) added.unshift(h);
+    return h;
+  });
+  if (renamed) return;
+  was.slice(top, was.length - end).forEach((h) => {
+    if (h.from || h.own) tracked.gone.push(Object.assign(h, { beside: was }));
+  });
+  // A heading that is there at once with all its words was pasted or brought back: it
+  // is the last one taken out with these words, or the one they were split off from.
+  added.forEach((h) => {
+    const i = tracked.gone.findLastIndex((g) => g.name === h.name);
+    const old =
+      i >= 0
+        ? tracked.gone.splice(i, 1)[0]
+        : tracked.list.find(
+            (o) =>
+              !o.name && (sameWords(o.from, h.key) || sameWords(o.own, h.key)),
+          );
+    if (!old) return;
+    h.from = old.from;
+    h.own = old.own;
+    old.from = old.own = null;
+  });
+}
+
+// Whether two keys are of headings with the same words, whichever of them it is.
+function sameWords(a, b) {
+  return !!a && !!b && a.slice(0, 8) === b.slice(0, 8);
+}
+
+// The headings renamed since the links were last brought up to date, by the key those
+// links have. `links` is "from" or "own"; from here on they count as up to date.
+function takeRenamed(links) {
+  const renamed = new Map();
+  const named = tracked.list.filter((h) => h.name);
+  // The links to a heading that was taken out, or emptied to be written anew, wait for
+  // it. Where others have the same words they must not pass to one of those, so they
+  // get a key of their own meanwhile, "-0" and a number: no heading ever has that.
+  const wait = (h) => {
+    const key = h[links];
+    if (!key || key.includes("-0")) return;
+    if (!named.some((o) => sameWords(o.key, key))) return;
+    h[links] = `${key.slice(0, 8)}-0${Math.floor(Math.random() * 1e6)}`;
+    renamed.set(key, { key: h[links] });
+  };
+  tracked.gone.forEach((h) => {
+    const others = h.beside.filter((o) => o !== h && o.name);
+    if (others.some((o) => sameWords(o.key, h[links]))) wait(h);
+  });
+  tracked.list.forEach((h) => {
+    if (!h.name) return wait(h);
+    const key = h[links];
+    h[links] = h.key;
+    if (key && key !== h.key) renamed.set(key, h);
+  });
+  // The only one with its words was taken out, and they were written again since: the
+  // links lead there now.
+  const keys = new Set(named.map((h) => h.key));
+  tracked.gone = tracked.gone.filter((h) => {
+    if (keys.has(h[links])) h[links] = null;
+    return h.from || h.own;
+  });
+  return renamed;
+}
+
+function withRenamed(md, id, renamed) {
+  return replaceNoteLinks(md, (l) => {
+    const heading = l.id === id && l.key && renamed.get(l.key);
+    if (!heading) return l.whole;
+    const link = { id, mark: l.mark, key: l.key, words: l.plain };
+    if (heading.name && noteLinkNames(link))
+      return noteLinkMarkdown(state.notes.find((n) => n.id === id), heading);
+    return l.whole.replace(/-s[0-9a-f]{8}(-\d+)?\)$/i, `-s${heading.key})`);
+  });
+}
+
+// In the other notes, when the open one is saved. They keep their own time of change:
+// it is LucID that edits them here, not the writer.
+function updateSectionLinks(note) {
+  if (tracked.id !== note.id) return;
+  const renamed = takeRenamed("from");
+  if (!renamed.size) return;
+  let changed = false;
+  state.notes.forEach((n) => {
+    if (n.id === note.id || n.tampered) return;
+    const before = n.content || "";
+    const content = withRenamed(before, note.id, renamed);
+    if (n.conflict)
+      n.conflict.content = withRenamed(n.conflict.content || "", note.id, renamed);
+    if (content === before) return;
+    if (n.title === extractTitleFromContent(before)) {
+      n.title = extractTitleFromContent(content);
+      state.decryptedTitleCache.set(n.id, n.title);
+    }
+    n.content = content;
+    changed = true;
+  });
+  if (changed) renderLinkedFrom();
+}
+
+// In the open note itself, once its editor is left: rewriting the text under the
+// writer's hands would take the cursor, or Ctrl+Z, away from them.
+function updateOwnSectionLinks() {
+  const textarea = document.getElementById("markdown-textarea");
+  if (!textarea || textarea.readOnly || tracked.id !== state.activeNoteId) return;
+  const renamed = takeRenamed("own");
+  if (!renamed.size) return;
+  const text = withRenamed(textarea.value, tracked.id, renamed);
+  if (text === textarea.value) return;
+  replaceEditorText(text);
+  textarea.dispatchEvent(new Event("input", { bubbles: true }));
+  closeNoteList();
 }
 
 // The live notes that link to any of `ids`.
@@ -7231,6 +7572,10 @@ function linkedFromWarning(notes) {
 // What each link was written with is kept here and not in the page, so it can be
 // drawn again when its target is renamed, deleted or restored elsewhere.
 const noteLinkSource = new WeakMap();
+// Between a note and its section. The colon is there for a copy, a print and a screen
+// reader; on screen the chevron stands for it.
+const SECTION_CHEVRON = ICONS.chevron.replace("tree-caret", "section-chevron");
+const SECTION_MARK = `<span class="section-colon">: </span>${SECTION_CHEVRON}`;
 function drawNoteLinks(scope) {
   scope.querySelectorAll('a[href^="#n-"]').forEach((a) => {
     const m = NOTE_LINK_HREF.exec(a.getAttribute("href"));
@@ -7238,6 +7583,7 @@ function drawNoteLinks(scope) {
     noteLinkSource.set(a, {
       id: m[1],
       mark: m[2],
+      key: m[3],
       words: a.textContent.trim(),
       html: a.innerHTML,
     });
@@ -7249,9 +7595,13 @@ function drawNoteLinks(scope) {
     const link = noteLinkSource.get(a);
     if (!link) return;
     const target = state.notes.find((n) => n.id === link.id);
-    const words = noteLinkWords(link.id, link.mark, link.words);
+    const names = noteLinkNames(link);
+    const words = noteLinkWords(link);
+    const lost = target && link.key && !findSection(target, link.key);
     a.className =
-      "note-link" + (!target ? " is-gone" : target.trashed ? " is-trashed" : "");
+      "note-link" +
+      (!target ? " is-gone" : target.trashed ? " is-trashed" : "") +
+      (lost ? " is-lost" : "");
     a.title = !target
       ? "This note was deleted"
       : target.trashed
@@ -7260,13 +7610,18 @@ function drawNoteLinks(scope) {
     // link.html is this note's own text, already sanitized with the rest of it.
     a.innerHTML =
       (target ? ICONS[target.trashed ? "trash" : "note"] : "") +
-      (words === link.words ? link.html : escapeHtml(words));
+      (names && names.name
+        ? escapeHtml(names.title) + SECTION_MARK + escapeHtml(names.name)
+        : words === link.words
+          ? link.html
+          : escapeHtml(words));
   });
 }
 
 function redrawNoteLinks() {
   const preview = document.getElementById("markdown-preview");
   if (preview) drawNoteLinks(preview);
+  checkNoteCard();
 }
 
 // ─── The way back
@@ -7290,7 +7645,8 @@ function clearNoteTrail() {
   renderNoteBack();
 }
 
-function openNote(note, step) {
+// At `step` of the trail, at the section with `key`, or at the top.
+function openNote(note, step, key) {
   if (note.trashed) {
     state.trashPreviewId = note.id;
     renderAll();
@@ -7318,13 +7674,54 @@ function openNote(note, step) {
       };
       scroll("markdown-textarea", step ? step.text : 0);
       scroll("markdown-preview", step ? step.preview : 0);
+      if (key) showSection(key, "instant");
     }),
   );
 }
 
-async function followNoteLink(id) {
+// Brings a section of the note on screen to the top, and draws a line once under its
+// heading: near the end of a note the top is out of its reach. With only the editor
+// on screen, its text is brought there.
+function showSection(key, behavior) {
+  const preview = document.getElementById("markdown-preview");
+  const textarea = document.getElementById("markdown-textarea");
+  const heading = openHeadings.find((h) => h.key === key);
+  if (!heading) return;
+  const room = 1.5 * remPx();
+  if (preview.offsetParent === null) {
+    const place = headingPlaces(textarea.value).find((p) => p.key === key);
+    if (!place) return;
+    const line = caretPoint(textarea, place.start).y;
+    textarea.scrollTop += line - textarea.getBoundingClientRect().top - room;
+    return;
+  }
+  // The preview leads; beside it, the editor follows (initSynchronizedScrolling).
+  isSyncingScroll = "preview";
+  clearTimeout(syncScrollTimer);
+  syncScrollTimer = setTimeout(() => (isSyncingScroll = null), 150);
+  const { el } = heading;
+  preview.scrollTo({
+    top:
+      preview.scrollTop +
+      el.getBoundingClientRect().top -
+      preview.getBoundingClientRect().top -
+      room,
+    behavior,
+  });
+  el.classList.remove("is-landed");
+  void el.offsetWidth; // a second time in a row, the line is drawn again
+  el.classList.add("is-landed");
+  el.onanimationend = (e) => {
+    if (e.animationName === "landed-out") el.classList.remove("is-landed");
+  };
+}
+
+async function followNoteLink(id, key) {
   const from = displayedNote();
-  if (from && from.id === id) return;
+  if (from && from.id === id) {
+    if (key) showSection(key, reducedMotion() ? "instant" : "smooth");
+    return;
+  }
   const step = from && trailStep(from);
   await flushPendingSave(); // never lose the in-flight edit
   const target = state.notes.find((n) => n.id === id);
@@ -7346,7 +7743,7 @@ async function followNoteLink(id) {
     noteTrail.at += 1;
     history.pushState({ trail: noteTrail.key, at: noteTrail.at }, "");
   }
-  openNote(target);
+  openNote(target, null, key);
 }
 
 // The step the back button leads to: only while the note a link led to is still the
@@ -7420,16 +7817,27 @@ function initNoteLinks() {
     const a = e.target.closest && e.target.closest('a[role="link"]');
     return a && noteLinkSource.get(a);
   };
-  preview.addEventListener("click", (e) => {
-    const link = linkAt(e);
-    if (link) followNoteLink(link.id);
+  // In the card as in the preview: a note it shows can have links too.
+  [preview, document.getElementById("note-card")].forEach((scope) => {
+    const follow = (link) => {
+      closeNoteCard();
+      followNoteLink(link.id, link.key);
+    };
+    scope.addEventListener("click", (e) => {
+      const link = linkAt(e);
+      if (link) follow(link);
+    });
+    scope.addEventListener("keydown", (e) => {
+      const link = e.key === "Enter" && linkAt(e);
+      if (!link) return;
+      e.preventDefault();
+      follow(link);
+    });
   });
-  preview.addEventListener("keydown", (e) => {
-    const link = e.key === "Enter" && linkAt(e);
-    if (!link) return;
-    e.preventDefault();
-    followNoteLink(link.id);
-  });
+  initNoteCard(preview, linkAt);
+  document
+    .getElementById("markdown-textarea")
+    .addEventListener("blur", updateOwnSectionLinks);
   ["btn-note-back", "btn-note-back-row"].forEach((id) => {
     const btn = document.getElementById(id);
     if (!btn) return;
@@ -7450,6 +7858,201 @@ function initNoteLinks() {
     if (target) openNote(target, step);
     else renderNoteBack();
   });
+}
+
+// ─── The card
+// A mouse that rests on a link, or the focus on it, opens a card with what it leads
+// to: the section, or the note. It stays while the mouse is on the link or on the
+// card, which scrolls and has working links. A finger cannot rest on a link, so a tap
+// just follows it.
+const CARD_OPENS_AFTER = 350; // so a mouse passing by opens nothing
+const CARD_CLOSES_AFTER = 200; // time to get from the link into the card
+let closeNoteCard = () => {};
+let checkNoteCard = () => {};
+
+function initNoteCard(preview, linkAt) {
+  const card = document.getElementById("note-card");
+  const head = card.querySelector(".note-card-head");
+  const body = card.querySelector(".note-card-body");
+  let shown = null; // the card's link while it is open, its note, and the text read
+  let over = null; // the link under the mouse
+  let mouse = null; // where the mouse was last seen
+  let opening = 0;
+  let closing = 0;
+  let emptying = 0;
+
+  const empty = () => {
+    head.replaceChildren();
+    body.replaceChildren();
+  };
+
+  // `now`: the vault is locking, so what it says goes at once. Otherwise it goes once
+  // the card has faded.
+  closeNoteCard = (now) => {
+    clearTimeout(opening);
+    clearTimeout(closing);
+    if (shown) {
+      shown = null;
+      card.classList.add("hidden");
+      emptying = setTimeout(empty, 300);
+    }
+    if (!now) return;
+    clearTimeout(emptying);
+    empty();
+    card.getAnimations().forEach((a) => a.finish());
+  };
+  const closeSoon = () => {
+    clearTimeout(closing);
+    if (shown) closing = setTimeout(() => closeNoteCard(), CARD_CLOSES_AFTER);
+  };
+
+  // After a change from another device.
+  checkNoteCard = () => {
+    if (!shown) return;
+    const note = state.notes.find((n) => n.id === shown.id);
+    if (!note || note.trashed || noteText(note) !== shown.text) closeNoteCard();
+  };
+
+  const fitFade = () =>
+    card.classList.toggle(
+      "has-more",
+      body.scrollTop + body.clientHeight < body.scrollHeight - 1,
+    );
+
+  function fill(note, link) {
+    const names = noteLinkNames(link);
+    const section = link.key && findSection(note, link.key);
+    const name = section ? section.name : names && names.name;
+    const title = escapeHtml(noteTitle(note));
+    head.innerHTML =
+      ICONS.note +
+      (name
+        ? `<span>${title}</span>${SECTION_MARK}<b>${escapeHtml(name)}</b>`
+        : `<b>${title}</b>`);
+    const lost = link.key && !section;
+    if (!lost) body.replaceChildren(sectionContent(note, link.key));
+    const says = lost
+      ? "This section is no longer in the note. The link opens the note at its top."
+      : body.textContent.trim() || body.querySelector("img, hr, table")
+        ? ""
+        : section
+          ? "Nothing is written under this heading yet."
+          : "Nothing is written in this note yet.";
+    if (says) body.innerHTML = `<p class="note-card-says">${says}</p>`;
+    body.querySelectorAll("pre code").forEach((b) => hljs.highlightElement(b));
+    drawNoteLinks(body);
+  }
+
+  // Under the link, or over it where there is more room.
+  function place(a, y) {
+    const edge = remPx();
+    const gap = edge / 2;
+    // A link that wraps has a box on each line: the one the mouse is on.
+    const boxes = [...a.getClientRects()];
+    const at = boxes.find((b) => y >= b.top && y <= b.bottom) || boxes[0];
+    const under = window.innerHeight - at.bottom - gap - edge;
+    const above = at.top - gap - edge;
+    card.style.maxHeight = "";
+    const below = card.offsetHeight <= under || under >= above;
+    const room = below ? under : above;
+    if (card.offsetHeight > room) card.style.maxHeight = toRem(room);
+    const left = Math.max(
+      edge,
+      Math.min(at.left, window.innerWidth - card.offsetWidth - edge),
+    );
+    card.style.left = toRem(left);
+    card.style.top = below ? toRem(at.bottom + gap) : "auto";
+    card.style.bottom = below ? "auto" : toRem(window.innerHeight - at.top + gap);
+    // It grows out of the link (ENTRANCES AND EXITS, styles.css).
+    card.style.transformOrigin = `${toRem(at.left + 1.5 * edge - left)} ${below ? "top" : "bottom"}`;
+  }
+
+  function open(a) {
+    const link = noteLinkSource.get(a);
+    const note = link && state.notes.find((n) => n.id === link.id);
+    if (!note || note.trashed || note.tampered || !a.isConnected) return;
+    if (document.querySelector(".context-menu:not(.hidden)")) return;
+    closeNoteCard();
+    clearTimeout(emptying);
+    fill(note, link);
+    shown = { a, id: note.id, text: noteText(note) };
+    card.classList.remove("hidden");
+    place(a, mouse ? mouse.y : -1);
+    body.scrollTop = 0;
+    fitFade();
+  }
+  const openSoon = (a) => {
+    clearTimeout(opening);
+    opening = setTimeout(() => open(a), CARD_OPENS_AFTER);
+  };
+
+  preview.addEventListener("pointermove", (e) => {
+    if (e.pointerType !== "mouse" || e.buttons) return;
+    // The page scrolling under a mouse at rest is not the mouse moving.
+    if (mouse && mouse.x === e.clientX && mouse.y === e.clientY) return;
+    mouse = { x: e.clientX, y: e.clientY };
+    const a = linkAt(e) ? e.target.closest('a[role="link"]') : null;
+    if (a === over) return;
+    over = a;
+    clearTimeout(opening);
+    if (a && shown && shown.a === a) {
+      clearTimeout(closing); // back from the card
+      return;
+    }
+    closeSoon();
+    if (a) openSoon(a);
+  });
+  preview.addEventListener("pointerleave", () => {
+    over = null;
+    clearTimeout(opening);
+    closeSoon();
+  });
+  card.addEventListener("pointerenter", () => clearTimeout(closing));
+  // With a button held, the mouse is selecting text.
+  card.addEventListener("pointerleave", (e) => e.buttons || closeSoon());
+  document.addEventListener("pointerup", (e) => {
+    if (shown && !card.contains(e.target) && e.target !== shown.a) closeSoon();
+  });
+  document.addEventListener(
+    "pointerdown",
+    (e) => card.contains(e.target) || closeNoteCard(),
+    true,
+  );
+
+  preview.addEventListener("focusin", (e) => {
+    const a = e.target;
+    if (!noteLinkSource.has(a) || !a.matches(":focus-visible")) return;
+    mouse = null;
+    openSoon(a);
+  });
+  preview.addEventListener(
+    "focusout",
+    () => card.matches(":hover") || closeNoteCard(),
+  );
+
+  // The link moves away from under the card. Coming to a link by keyboard scrolls
+  // too, just before its card opens.
+  preview.addEventListener(
+    "scroll",
+    () => {
+      over = null;
+      if (shown) closeNoteCard();
+      else if (mouse) clearTimeout(opening);
+    },
+    { passive: true },
+  );
+  window.addEventListener("resize", () => closeNoteCard());
+  body.addEventListener("scroll", fitFade, { passive: true });
+  document.addEventListener(
+    "keydown",
+    (e) => {
+      if (e.key !== "Escape" || !shown) return;
+      e.preventDefault();
+      e.stopPropagation();
+      closeNoteCard();
+    },
+    true,
+  );
 }
 
 // ─── EDITOR FORMATTING CONTEXT MENU & SHORTCUTS ───
@@ -7831,7 +8434,32 @@ function pickRow(item, query, id) {
     name.append(item.label.slice(0, at), hit, item.label.slice(at + query.length));
   }
   row.querySelector(".pick-side").textContent = item.side || "";
+  if (item.indent) row.classList.add(`indent-${item.indent}`);
+  if (item.more) {
+    const more = document.createElement("button");
+    more.type = "button";
+    more.className = "pick-more";
+    more.tabIndex = -1;
+    more.title = "Pick a Section";
+    more.setAttribute("aria-label", `Pick a section of ${item.label}`);
+    more.innerHTML = SECTION_CHEVRON;
+    // The field keeps the focus, and with it a phone its keyboard.
+    more.addEventListener("mousedown", (e) => e.preventDefault());
+    more.addEventListener("click", (e) => {
+      e.stopPropagation();
+      item.more();
+    });
+    row.appendChild(more);
+  }
   return row;
+}
+
+// A line of a list that is no choice.
+function pickLine(className, text) {
+  const line = document.createElement("div");
+  line.className = className;
+  line.textContent = text;
+  return line;
 }
 
 function noteRow(note, run) {
@@ -7879,11 +8507,70 @@ function newNoteRow(title, run) {
   };
 }
 
-// Puts a link to `note` where the cursor is, over the selected words if there are any.
-function linkNoteHere(note) {
+// The sections of a note: in its order and stepped in by level, or those that match
+// `query`, the best first.
+function sectionRows(note, query, run) {
+  const sections = noteSections(note);
+  const highest = Math.min(...sections.map((s) => s.level));
+  return sections
+    .map((section) => ({ section, rank: matchRank(section.name, query) }))
+    .filter((hit) => hit.rank >= 0)
+    .sort((a, b) => a.rank - b.rank)
+    .map(({ section }) => ({
+      label: section.name,
+      icon: "",
+      indent: query ? 0 : Math.min(3, section.level - highest),
+      note,
+      section,
+      run: () => run(note, section),
+    }));
+}
+
+// "road#mile": a # after a note's name asks for that note's sections. The note is the
+// one that was picked when the # was typed, or the first that fits, and stays the same
+// while the rest is typed. A # that belongs to a title ("C# notes") finds that title
+// first. `uses` as in findNotes.
+function sectionAsker(uses = () => []) {
+  let last = { query: "", note: null }; // what was picked, before this letter
+  let held = null; // { head, note } from the # on
+  return {
+    picked: (query, note) => (last = { query, note }),
+    hold: (head, note) => (held = { head, note }),
+    reset: () => {
+      last = { query: "", note: null };
+      held = null;
+    },
+    // { note, query } once sections are asked for, otherwise null.
+    read(query) {
+      if (held && !query.startsWith(held.head + "#")) held = null;
+      const at = query.lastIndexOf("#");
+      if (!held && at > 0 && !findNotes(query, 1).length) {
+        const head = query.slice(0, at);
+        const name = head.trim();
+        const note =
+          (last.query === name && last.note) || findNotes(name, 1, uses())[0];
+        if (note) held = { head, note };
+      }
+      return (
+        held && { note: held.note, query: query.slice(held.head.length + 1).trim() }
+      );
+    },
+  };
+}
+
+// In place of rows, when none of a note's sections can be shown.
+function noSections({ note }) {
+  const none = !noteSections(note).length;
+  return pickLine("empty-state", none ? "No headings in this note" : "Nothing matches");
+}
+
+// Puts a link to `note`, or to a section of it, where the cursor is, over the selected
+// words if there are any.
+function linkNoteHere(note, section) {
   const textarea = document.getElementById("markdown-textarea");
   const { selectionStart: start, selectionEnd: end, value } = textarea;
-  editText(textarea, noteLinkMarkdown(note, value.slice(start, end)), start, end);
+  const words = value.slice(start, end);
+  editText(textarea, noteLinkMarkdown(note, section, words), start, end);
 }
 
 // ─── The list at the cursor
@@ -7927,22 +8614,30 @@ function initNoteList() {
   let dismissed = -1; // the [[ whose list was closed with Escape
   let items = [];
   let picked = -1;
+  let query = "";
+  const asker = sectionAsker();
 
   const isOpen = () => from >= 0;
   closeNoteList = () => {
     from = -1;
     items = [];
+    asker.reset();
     list.classList.add("hidden");
     textarea.removeAttribute("aria-activedescendant");
   };
 
   function select(i) {
     picked = i;
-    [...list.children].forEach((row, n) => {
+    list.querySelectorAll(".pick-row").forEach((row, n) => {
       row.classList.toggle("selected", n === i);
       row.setAttribute("aria-selected", String(n === i));
       if (n === i) row.scrollIntoView({ block: "nearest" });
     });
+    const { note, section } = items[i] || {};
+    if (!section) asker.picked(query, note);
+    // It keeps its place, so the list does not change size from row to row.
+    const hint = list.querySelector(".pick-hint");
+    if (hint) hint.classList.toggle("is-off", !note || !noteSections(note).length);
     if (i < 0) textarea.removeAttribute("aria-activedescendant");
     else textarea.setAttribute("aria-activedescendant", `note-list-${i}`);
   }
@@ -7957,10 +8652,10 @@ function initNoteList() {
   }
 
   // The link must not take "[[road" for words to keep, so it is made without them.
-  const put = (note) =>
+  const put = (note, section) =>
     editText(
       textarea,
-      noteLinkMarkdown(note),
+      noteLinkMarkdown(note, section),
       textarea.selectionStart,
       textarea.selectionEnd,
     );
@@ -7987,7 +8682,7 @@ function initNoteList() {
     const before = textarea.value.slice(0, end);
     const typed =
       textarea.selectionStart === end &&
-      /\[\[([^\s[\]\n][^[\]\n]{0,59})?$/.exec(before);
+      /\[\[([^\s[\]\n][^[\]\n]{0,119})?$/.exec(before);
     const start = typed ? typed.index : -1;
     if (start !== dismissed) dismissed = -1;
     const inCode =
@@ -7996,17 +8691,26 @@ function initNoteList() {
       if (isOpen()) closeNoteList();
       return;
     }
-    const query = (typed[1] || "").trim();
+    query = (typed[1] || "").trim();
     from = start;
-    items = findNotes(query, 6).map((n) => noteRow(n, put));
-    if (query) items.push(newNoteRow(query, put));
-    if (!items.length) {
-      closeNoteList();
-      return;
+    const asked = asker.read(query);
+    if (asked) {
+      items = sectionRows(asked.note, asked.query, put);
+    } else {
+      items = findNotes(query, 6).map((n) => noteRow(n, put));
+      if (query) items.push(newNoteRow(query, put));
+      if (!items.length) {
+        closeNoteList();
+        return;
+      }
     }
     list.innerHTML = "";
+    if (asked) {
+      list.appendChild(pickLine("pick-group", noteTitle(asked.note)));
+      if (!items.length) list.appendChild(noSections(asked));
+    }
     items.forEach((item, i) => {
-      const row = pickRow(item, query, `note-list-${i}`);
+      const row = pickRow(item, asked ? asked.query : query, `note-list-${i}`);
       if (item.divider && i) row.classList.add("divided");
       row.addEventListener("click", (e) => {
         e.stopPropagation();
@@ -8014,8 +8718,14 @@ function initNoteList() {
       });
       list.appendChild(row);
     });
+    if (query && items.some((i) => i.note && !i.section && noteSections(i.note).length)) {
+      const hint = pickLine("pick-hint", "");
+      hint.innerHTML = "Type <b>#</b> to pick one of its sections";
+      list.appendChild(hint);
+    }
     list.classList.remove("hidden");
-    select(query ? 0 : -1);
+    list.scrollTop = 0;
+    select(query && items.length ? 0 : -1);
     place();
   }
 
@@ -8029,7 +8739,7 @@ function initNoteList() {
   textarea.addEventListener("keydown", (e) => {
     if (!isOpen() || e.isComposing) return;
     const step = { ArrowDown: 1, ArrowUp: -1 }[e.key];
-    if (step) {
+    if (step && items.length) {
       e.preventDefault();
       const next = picked < 0 && step < 0 ? items.length - 1 : picked + step;
       select((next + items.length) % items.length);
@@ -8218,6 +8928,7 @@ function initPalette() {
   let rows = []; // the items on screen, in order, without their group names
   let picked = 0;
   let releaseFocus = null;
+  const asker = sectionAsker(recentUses);
   const isOpen = () => !palette.classList.contains("hidden");
 
   // "Recently used": the last notes opened and commands run, as far as they can be
@@ -8257,12 +8968,39 @@ function initPalette() {
       : [];
     const out = [];
     const add = (name, items) => items.length && out.push({ name, items });
+    const open = (n, section) => followNoteLink(n.id, section && section.key);
+    const asked = !surely && asker.read(query);
+    if (asked) {
+      const items = sectionRows(asked.note, asked.query, linkOnly ? linkNoteHere : open);
+      if (linkOnly && !asked.query && items.length) {
+        items[0].divider = true;
+        items.unshift({
+          label: "The whole note",
+          icon: "",
+          note: asked.note,
+          run: () => linkNoteHere(asked.note),
+        });
+      }
+      out.push({
+        name: noteTitle(asked.note),
+        items,
+        query: asked.query,
+        none: items.length ? null : noSections(asked),
+      });
+      add("At the cursor", webLink);
+      return out;
+    }
     if (surely) add("At the cursor", webLink);
 
     if (linkOnly) {
+      // The chevron at a row's end asks for its sections, as typing the # does.
+      const withSections = (row) =>
+        noteSections(row.note).length
+          ? { ...row, more: () => askSections(row.note) }
+          : row;
       add(
         query ? "Notes" : "Last changed",
-        findNotes(query, 8).map((n) => noteRow(n, linkNoteHere)),
+        findNotes(query, 8).map((n) => withSections(noteRow(n, linkNoteHere))),
       );
       if (!surely) add("At the cursor", webLink);
       if (query && !surely) add("", [newNoteRow(query, linkNoteHere)]);
@@ -8287,7 +9025,6 @@ function initPalette() {
         ? i
         : { ...i, use: commandUse(i.label) },
     );
-    const open = (n) => followNoteLink(n.id);
     const uses = recentUses();
     if (!query) {
       const recent = recentRows(uses, [...formatting, ...lucid], open);
@@ -8343,6 +9080,15 @@ function initPalette() {
     });
     if (rows[i]) input.setAttribute("aria-activedescendant", `palette-row-${i}`);
     else input.removeAttribute("aria-activedescendant");
+    const { note, section } = rows[i] || {};
+    if (!section) asker.picked(input.value.trim(), note);
+  }
+
+  function askSections(note) {
+    asker.hold(noteTitle(note), note);
+    input.value = `${noteTitle(note)}#`;
+    render();
+    input.focus();
   }
 
   function render() {
@@ -8356,17 +9102,18 @@ function initPalette() {
         name.textContent = group.name;
         list.appendChild(name);
       }
+      if (group.none) list.appendChild(group.none);
       group.items.forEach((item) => {
         const i = rows.push(item) - 1;
-        const row = pickRow(item, query, `palette-row-${i}`);
+        const row = pickRow(item, group.query ?? query, `palette-row-${i}`);
         if (item.divider && i) row.classList.add("divided");
         row.addEventListener("click", () => run(i, false));
         row.addEventListener("pointermove", () => i !== picked && select(i));
         list.appendChild(row);
       });
     });
-    if (!rows.length)
-      list.innerHTML = '<div class="empty-state">Nothing matches</div>';
+    if (!list.children.length)
+      list.appendChild(pickLine("empty-state", "Nothing matches"));
     select(0);
   }
 
@@ -8376,7 +9123,7 @@ function initPalette() {
     if (linkIt && !(item.note && editorWritable())) return;
     closePalette();
     if (item.use) rememberUse(item.use); // a command; a note counts as it opens
-    if (linkIt) linkNoteHere(item.note);
+    if (linkIt) linkNoteHere(item.note, item.section);
     else item.run();
   }
 
@@ -8401,7 +9148,7 @@ function initPalette() {
       : [["Enter", "Run or Open"]];
     if (!linkOnly && editorWritable())
       keys.push([appKeyLabel("Enter"), "Link Here"]);
-    keys.push(["Esc", "Close"]);
+    keys.push(["#", "Sections of a Note"], ["Esc", "Close"]);
     foot.replaceChildren(
       ...keys.map(([key, does]) => {
         const item = document.createElement("span");
@@ -8412,6 +9159,8 @@ function initPalette() {
       }),
     );
     input.value = "";
+    asker.reset();
+    closeNoteCard();
     releaseFocus = trapFocus(palette);
     // Shown before it is filled: filling makes the browser settle the styles, and a
     // menu this was opened from has to leave in the same step (see closePalette).
@@ -8427,6 +9176,7 @@ function initPalette() {
     // of the same step for the dimming to pass from one to the other.
     if (releaseFocus) releaseFocus();
     releaseFocus = null;
+    asker.reset();
     // Opened from the editor's menu, whose row is gone by now: back to the writing.
     if (linkOnly && !isTouchPointer())
       document.getElementById("markdown-textarea").focus();
@@ -10100,6 +10850,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     .getElementById("markdown-textarea")
     .addEventListener("input", (e) => {
       renderPreview(e.target.value);
+      trackHeadings(e.target);
       renderTOC();
       renderMetrics();
       triggerAutoSave();
@@ -10777,6 +11528,8 @@ document.addEventListener("DOMContentLoaded", async () => {
     state.conflictView = null;
     closePalette();
     closeNoteList();
+    closeNoteCard(true);
+    forgetHeadings();
     clearNoteTrail(); // the titles and IDs of the way back go with the key
     lockMarkWordsBack(); // the card's own words, before it shows
     document.getElementById("app").classList.add("hidden");

@@ -1127,6 +1127,7 @@ button {
 .lock-restore .backup-state-detail,
 .context-menu-title,
 .note-back-name,
+.note-card-head > :is(span:first-of-type, b),
 .linked-from-name,
 .linked-from-line,
 .pick-name,
@@ -4930,6 +4931,29 @@ input::-ms-reveal {
   }
 }
 
+/* The card of a note link grows out of the link, a little slower than a menu: nobody
+   is waiting for it. Away from it, it is gone as fast as a menu. */
+.note-card {
+  transition:
+    opacity var(--motion-base) var(--ease-standard),
+    transform var(--motion-base) var(--ease-standard),
+    display var(--motion-base);
+  transition-behavior: allow-discrete;
+}
+.note-card.hidden {
+  opacity: 0;
+  transform: scale(calc(1 - 0.04 * var(--motion-shift)));
+  pointer-events: none;
+  transition-duration: var(--motion-fast);
+  transition-timing-function: var(--ease-exit);
+}
+@starting-style {
+  .note-card:not(.hidden) {
+    opacity: 0;
+    transform: scale(calc(1 - 0.04 * var(--motion-shift)));
+  }
+}
+
 /* A bottom sheet rises from the edge it sits on, under the thumb, and drops back
    there, quicker going than coming. */
 .context-menu.as-sheet,
@@ -5388,8 +5412,124 @@ html[data-morph-right="out"]::view-transition-group(lucid-center) {
 }
 .preview-content .note-link.is-gone {
   color: var(--text-primary);
+}
+.preview-content .note-link:is(.is-gone, .is-lost) {
   text-decoration: underline dashed var(--text-muted);
   text-underline-offset: 0.25em;
+}
+
+/* A section of a note, in a link and on the card: "Roadmap › Risks". The colon is
+   read, copied and printed; on screen the chevron stands for it. */
+.section-colon {
+  font-size: 0;
+}
+.preview-content .note-link > .section-chevron {
+  width: 0.7em;
+  height: 0.7em;
+  margin: 0 0.25em;
+  vertical-align: 0;
+}
+.section-chevron {
+  color: var(--text-muted);
+}
+
+/* The card: what a link leads to, while the mouse rests on it (app.js, initNoteCard). */
+.note-card {
+  position: fixed;
+  z-index: var(--z-overlay);
+  display: flex;
+  flex-direction: column;
+  width: min(28rem, calc(100vw - 2rem));
+  max-height: 21rem;
+  overflow: hidden;
+  background: var(--bg-surface);
+  border: var(--hairline) solid var(--border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-lg);
+}
+.note-card-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-xs);
+  flex-shrink: 0;
+  padding: var(--space-sm) var(--space-md);
+  border-bottom: var(--hairline) solid var(--border);
+  font-size: var(--text-sm);
+  color: var(--text-secondary);
+}
+.note-card-head .icon-svg {
+  flex-shrink: 0;
+}
+.note-card-head .section-chevron {
+  width: var(--space-md);
+  height: var(--space-md);
+}
+/* Out of the row, or the gap before the chevron would be there twice. */
+.note-card-head .section-colon {
+  position: absolute;
+}
+.note-card-head b {
+  font-weight: 600;
+  color: var(--text-primary);
+}
+/* The note as the preview shows it, at the size of the interface. */
+.note-card-body.preview-content {
+  --editor-font-size: var(--text-sm);
+  flex: 1 1 auto;
+  height: auto;
+  min-height: 0;
+  padding: var(--space-md);
+  scrollbar-width: thin;
+  scrollbar-color: var(--scrollbar-thumb) transparent;
+}
+.note-card-body :is(h1, h2) {
+  font-size: var(--text-lg);
+  margin: var(--space-lg) 0 var(--space-sm);
+}
+.note-card-body :is(h3, h4, h5, h6) {
+  font-size: var(--text-base);
+  margin: var(--space-lg) 0 var(--space-xs);
+}
+.note-card-body table {
+  font-size: var(--text-xs);
+}
+.note-card-body th {
+  background: var(--bg-elevated);
+}
+/* It fades at the foot while there is more to scroll to. */
+.note-card.has-more .note-card-body {
+  mask: linear-gradient(to top, transparent, black 3rem);
+}
+.note-card-says {
+  color: var(--text-secondary);
+}
+
+/* Where a link to a section lands: a line runs under the heading once, as on the lock
+   card, and goes when it has been seen. */
+.preview-content > .is-landed {
+  position: relative;
+}
+.preview-content > .is-landed::after {
+  content: "";
+  position: absolute;
+  inset: auto 0 calc(-1 * var(--hairline));
+  height: 0.125rem;
+  border-radius: var(--radius-pill);
+  background: linear-gradient(to right, var(--accent), var(--beam));
+  transform-origin: left;
+  animation:
+    landed-in var(--motion-slow) var(--ease-standard) var(--motion-base) backwards,
+    landed-out var(--motion-slow) var(--ease-exit) 1.45s forwards;
+}
+@keyframes landed-in {
+  from {
+    transform: scaleX(calc(1 - var(--motion-shift)));
+  }
+}
+@keyframes landed-out {
+  to {
+    opacity: 0;
+  }
 }
 
 /* The way back to the note a link was followed from: beside the view tabs, and on a
@@ -5492,6 +5632,7 @@ html[data-morph-right="out"]::view-transition-group(lucid-center) {
 .note-list {
   min-width: 19rem;
   max-width: min(26rem, calc(100vw - 1rem));
+  max-height: min(20rem, calc(var(--vv-height, 100dvh) - 2rem));
   background: var(--bg-surface);
 }
 /* A hidden copy of the editor's text, measured to find the cursor (caretPoint). */
@@ -5561,6 +5702,49 @@ html[data-morph-right="out"]::view-transition-group(lucid-center) {
   padding: var(--space-sm) var(--space-sm) var(--space-2xs);
   font-size: var(--text-xs);
   color: var(--text-secondary);
+}
+/* A note's sections step in by level, as its headings do. */
+.pick-row.indent-1 {
+  padding-left: calc(var(--space-sm) + var(--space-lg));
+}
+.pick-row.indent-2 {
+  padding-left: calc(var(--space-sm) + 2 * var(--space-lg));
+}
+.pick-row.indent-3 {
+  padding-left: calc(var(--space-sm) + 3 * var(--space-lg));
+}
+/* At the end of a note's row in the Link list: to its sections. */
+.pick-more {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: var(--control-sm);
+  height: var(--control-sm);
+  margin: calc(-1 * var(--space-2xs)) 0;
+  border-radius: var(--radius-sm);
+}
+@media (hover: hover) {
+  .pick-more:hover {
+    background: var(--bg-active);
+  }
+  .pick-more:hover .section-chevron {
+    color: var(--text-primary);
+  }
+}
+.pick-hint {
+  flex-shrink: 0;
+  padding: var(--space-xs) var(--space-sm) var(--space-2xs);
+  font-size: var(--text-xs);
+  color: var(--text-secondary);
+}
+.pick-hint b {
+  font-family: var(--font-mono);
+  font-weight: 500;
+  color: var(--text-primary);
+}
+.pick-hint.is-off {
+  visibility: hidden;
 }
 
 .palette {
@@ -5646,7 +5830,7 @@ html[data-morph-right="out"]::view-transition-group(lucid-center) {
   scrollbar-width: thin;
   scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
 }
-.palette-list .empty-state {
+:is(.palette-list, .note-list) .empty-state {
   padding: var(--space-md) var(--space-sm);
 }
 /* Named only where it is a sheet, as the other sheets are. */
@@ -5671,6 +5855,11 @@ html[data-morph-right="out"]::view-transition-group(lucid-center) {
 @media (pointer: coarse) {
   .pick-row {
     min-height: var(--tap-target);
+  }
+  .pick-more {
+    width: var(--tap-target);
+    height: var(--tap-target);
+    margin: calc(-1 * var(--space-xs)) calc(-1 * var(--space-sm));
   }
   .palette-input {
     height: var(--tap-target);
@@ -5807,6 +5996,7 @@ body.focus-mode .app-container > .center-pane .docked-expand-btn {
   .lock-screen,
   .modal-backdrop,
   .context-menu,
+  .note-card,
   .palette,
   .note-back-row,
   .pane-scrim,
@@ -5818,9 +6008,12 @@ body.focus-mode .app-container > .center-pane .docked-expand-btn {
   /* On paper a note link is its words: there is nothing to follow. */
   .preview-content .note-link,
   .preview-content .note-link.is-trashed,
-  .preview-content .note-link.is-gone {
+  .preview-content .note-link:is(.is-gone, .is-lost) {
     color: inherit;
     text-decoration: none;
+  }
+  .section-colon {
+    font-size: inherit;
   }
 
   /* The editor pane and the split handle must be hidden at the SAME specificity as

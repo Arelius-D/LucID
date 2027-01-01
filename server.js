@@ -390,10 +390,13 @@ function newId(prefix) {
 }
 
 // A link to a note as the app writes one (app.js, noteLinkMarkdown): the ID, then a
-// mark of the title, which makes the link follow a rename.
-function noteLink(title, id) {
-  const mark = zlib.crc32(title).toString(16).padStart(8, '0').slice(-4);
-  return `[${title}](#${id}-${mark})`;
+// mark of the words, which makes the link follow a rename, and for a heading of that
+// note, the key made from its words.
+function noteLink(title, id, heading) {
+  const checksum = (text) => zlib.crc32(text).toString(16).padStart(8, '0');
+  const words = heading ? `${title}: ${heading}` : title;
+  const key = heading ? `-s${checksum(heading)}` : '';
+  return `[${words}](#${id}-${checksum(words).slice(-4)}${key})`;
 }
 
 // Initial default data if store file doesn't exist
@@ -427,9 +430,11 @@ function buildInitialData() {
           '',
           '## Notes that link to each other',
           '',
-          `In the editor, type \`[[\` and a few letters of a note's name, then press \`Enter\`. You get a link like this one: ${noteLink('Markdown playground', playgroundId)}. Click it in the preview and you are there, with the way back at the top.`,
+          `In the editor, type \`[[\` and a few letters of a note's name, then press \`Enter\`. You get a link like this one: ${noteLink('Markdown playground', playgroundId)}. In the preview, rest the mouse on it to read that note in a small window, or click it and you are there, with the way back at the top.`,
           '',
-          "Rename a note and the links to it follow. Delete it and they show that it's gone. **Linked From**, in the panel on the right, lists every note that links to the one you are reading.",
+          `You can also link one heading of a note: type \`#\` after the note's name and pick the heading, and you get ${noteLink('Markdown playground', playgroundId, 'Keys')}. On a phone, tap **T**, then **Link**, then the arrow beside the note.`,
+          '',
+          "Rename a note or a heading and the links to it follow. Delete it and they show that it's gone. **Linked From**, in the panel on the right, lists every note that links to the one you are reading.",
           '',
           '## Finding your way',
           '',
@@ -461,7 +466,8 @@ function buildInitialData() {
           '## Try it',
           '',
           '- [ ] Press `Ctrl`+`K` and open **Markdown playground**',
-          '- [ ] Type `[[` on a new line and link a note',
+          '- [ ] Type `[[` on a new line and link a note, then once more with `#` and pick a heading',
+          '- [ ] Rest the mouse on one of those links in the preview',
           '- [ ] Switch `#ideas` on for this note, then off again',
           '- [ ] Delete this note and get it back from the trash',
           '- [ ] Pick a theme and fonts at the bottom of the left pane',
@@ -499,7 +505,7 @@ function buildInitialData() {
           '| Press | To |',
           '| :--- | :--- |',
           '| `Ctrl`+`K` | Find a note or run a command |',
-          '| `[[` | Link another note |',
+          '| `[[` | Link another note, and with `#` after its name, one of its headings |',
           '| `Ctrl`+`B`, `I` or `U` | Make text bold, italic or underlined |',
           '| `Ctrl`+`S` | Save now. LucID also saves by itself while you write |',
           '| Arrow keys and `Enter` | Move through the list of notes and open one |',

@@ -904,6 +904,13 @@
       aria-label="Notes to link"
     ></div>
 
+    <!-- THE CARD: what a note link leads to, while the mouse rests on it
+       (initNoteCard). Empty whenever it is closed. -->
+    <div id="note-card" class="note-card hidden" role="group" aria-label="Linked note">
+      <div class="note-card-head"></div>
+      <div class="note-card-body preview-content"></div>
+    </div>
+
     <!-- THE COMMAND PALETTE, and on a phone the Link sheet (initPalette) -->
     <div
       id="palette"
