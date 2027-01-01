@@ -10,8 +10,20 @@ The format is based on Keep a Changelog, and this project adheres to Semantic Ve
 
 ### Added
 
+- **Links between notes**: type `[[` in the editor and pick a note, or use Link in the formatting menu. The link follows when that note is renamed, and says so when it is in the trash or deleted. A click in the preview opens the note, with the way back at the top, and the inspector shows every note that links to the open one under "Linked From". Links are part of the encrypted text; the server never sees them.
+- **Command palette**: `Ctrl`+`K` (`⌘`+`K` on a Mac) finds a note, runs a command or links a web address from the keyboard. "Change This Shortcut" in the palette sets another key, per browser.
+
+### Changed
+
+- **`Ctrl`/`⌘`+`K` opens the command palette**: it used to insert an empty web link. Paste an address into the palette to link it.
+- **Exported files have plain names**: a Markdown, Word, PDF or ZIP file is named after the note in plain letters, without accents or special characters, so it opens and unpacks the same on every system. The text inside keeps every letter.
+- **The two notes of a new vault are rewritten**: they show the palette, links between notes, the trash and the exports.
+
 ### Fixed
 
+- **Undo works after formatting**: `Ctrl`+`Z` did nothing after Bold or any other entry of the formatting menu.
+- **Notes with the same name no longer overwrite each other in a folder ZIP**: each file gets a name of its own.
+- **PDFs and prints are readable from every theme**: from a dark theme, bold text, small headings, quotes and code came out pale, and the page itself dark when the browser printed backgrounds.
 - **The README credits Iconsax for the icon drawings**: it named only Blade Iconsax, which packages them. Already on `main` since 3.10.2, as a documentation correction.
 
 ---

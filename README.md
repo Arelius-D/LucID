@@ -99,7 +99,7 @@ Enter `y` when prompted for DuckDNS, then supply your domain and token. The inst
 
 ### Step 3: Open LucID in your browser
 
-Open `https://your-subdomain.duckdns.org`, set your master passphrase, and start writing. Moving a vault from another host instead? Choose **Restore from a backup instead** on that first screen (see [Off-site backup](#off-site-backup)).
+Open `https://your-subdomain.duckdns.org`, set your master passphrase, and start writing. The note you land on, **Start here**, shows the things that aren't obvious. Moving a vault from another host instead? Choose **Restore from a backup instead** on that first screen (see [Off-site backup](#off-site-backup)).
 
 Want it as an app? Chrome and Edge install LucID from their menu, on a desktop and on Android; on an iPhone or iPad, use Safari's **Share → Add to Home Screen**.
 
@@ -125,12 +125,14 @@ LucID combines zero-trust client cryptography with transport-layer security:
 
 ## Key Features
 
-<a href="docs/screenshots/#phone-and-tablet"><img src="docs/screenshots/phone-slideshow.webp" alt="LucID on a phone" width="260" align="right"></a>
+<a href="docs/screenshots/mobile/"><img src="docs/screenshots/phone-slideshow.webp" alt="LucID on a phone" width="260" align="right"></a>
 
 - **100% free and open source.** No paid tiers, no locked features, no tracking, no telemetry.
 - **Client-side E2EE.** Native Web Crypto API (`crypto.subtle`) encrypts your data locally before anything is transmitted.
 - **Passphrase guessing is counted.** The server gives the encrypted vault only to its passphrase and counts wrong ones per address: 5 free, then a wait that doubles each time. Allow, deny or unlock addresses from the host, and let the installer add fail2ban bans. See [Who may ask](#who-may-ask).
 - **Live sync between tabs and devices.** A change saved anywhere shows in every other open tab and device the moment it lands, with no reload and no polling. A note changed in two places at once is merged line by line; only when both changed the same lines are you asked which version to keep, and nothing is lost meanwhile. See [Live sync](#live-sync).
+- **Links between notes.** Type `[[` and a few letters to link another note. Rename that note and the link follows; put it in the trash or delete it and the link says so. A click opens it, with the way back at the top, and the inspector lists every note that links to the one you are reading. A link is part of the note's encrypted text, so the server never learns which notes belong together.
+- **Command palette.** `Ctrl`+`K` (`⌘`+`K` on a Mac) opens one field that finds a note, runs a command or links a web address, without touching the mouse. Prefer another key? Set your own.
 - **Motion that shows what happened.** A folder opens from its header, another note comes in from the side of the tree you moved to, panes slide whole to their edge, and whatever leaves goes quicker than it came. Plain CSS and the browser's own View Transitions, no animation library. With the device set to reduce motion, nothing moves.
 - **Phone and tablet.** On a touch screen LucID lays itself out for a finger: the note tree and the inspector become drawers, menus and dialogs rise from the bottom as sheets, every control is finger-sized, and the on-screen keyboard never covers the field you type in or its button. A desktop looks and works exactly as before.
 - **Installs as an app.** Chrome and Edge install LucID as an app with its own icon and window, on a desktop and on Android, and on an iPhone or iPad Safari's Add to Home Screen puts it on the Home Screen. It always loads from your server, so it runs the version your server serves, and closing it locks the vault like closing a tab.
@@ -142,9 +144,9 @@ LucID combines zero-trust client cryptography with transport-layer security:
 - **Eight standalone OKLCH themes.** Dusk Ember (dark), Amber Hour (twilight), Warm Linen (light), Dracula, and four Catppuccin palette flavors (Latte, Frappé, Macchiato, Mocha) grouped in a flyout menu with theme-adaptive scrollbars.
 - **Fonts for the interface, for reading and for code.** The font menu has three choices. The interface: Geist by default, or IBM Plex Sans, Source Sans 3, Inter, Atkinson Hyperlegible Next, Nunito, Roboto Slab, Inconsolata or Cascadia Code. The note as you read it in the preview: IBM Plex Serif by default, or Source Serif 4, Literata, Lora, Atkinson Hyperlegible Next, or the interface font. The editor and code: Geist Mono by default, or IBM Plex Mono, Source Code Pro, JetBrains Mono, Atkinson Hyperlegible Mono, Cascadia Code or Inconsolata. The three defaults share one x-height, so they sit together at the same size. All 18 `@fontsource` packages are served from your own host, with no external requests.
 - **Full-text decrypted search.** Typing searches note titles, tags, and decrypted note contents simultaneously, with a flat-list dedicated search view.
-- **Print & PDF export.** Integrated print button renders note preview into a clean, un-styled printable layout for native browser Save-as-PDF without app chrome. Download offers the PDF too, by the same route, named after the note like its Markdown file.
-- **Markdown & batch ZIP export.** Single-note download as Markdown (`.md`) or PDF, and zero-dependency folder batch `.zip` export.
-- **Word export.** Download offers the note as a real Word file (`.docx`), named after the note like its Markdown and PDF. Headings, lists, checklists, tables, quotes, code and links arrive as Word's own, so the file edits like any Word document. It is made in your browser, like the other downloads, and the converter is fetched from your own host the first time it is needed.
+- **Print & PDF export.** The print button puts the note, and nothing else of the app, on white paper with dark text, whatever theme you use; the browser's print dialog saves it as a PDF. Download offers the PDF too, by the same route.
+- **Markdown & ZIP export.** Download a note as Markdown (`.md`), or a whole folder as a ZIP, where links between its notes become ordinary links to their files. File names are the notes' titles in plain letters, so `Café à Paris` becomes `Cafe a Paris.md` and unpacks the same on every system.
+- **Word export.** Download offers the note as a real Word file (`.docx`). Headings, lists, checklists, tables, quotes, code and web links arrive as Word's own, so the file edits like any Word document. It is made in your browser, like the other downloads, and the converter is fetched from your own host the first time it is needed.
 - **Focus mode.** True fullscreen view hiding OS/browser chrome and side panels for distraction-free writing, on a desktop. A touch screen does not offer it: its panes are drawers already, and an iPhone cannot take a page full screen.
 - **Trash can recovery.** Soft-deletion for notes and folders with read-only trashed preview, restore by drag-and-drop or from the note's menu, or manual empty trash.
 - **Tag library & picker.** Vault-level tag library with toggleable tag picker menu for single or multi-tag assignment without typos.
@@ -153,7 +155,7 @@ LucID combines zero-trust client cryptography with transport-layer security:
 - **E2EE posture & idle auto-lock.** Dynamic lock glyph reporting auto-lock posture (keyhole armed, shield off/60-min floor, X eviction warning) with configurable timeouts (off, 5, 15, or 30 minutes).
 - **Automated dynamic DNS stack.** Integrates [DDNS Updater](https://github.com/qdm12/ddns-updater) for free domain IP syncing, with zero-touch [Caddy](https://github.com/caddyserver/caddy) Let's Encrypt TLS.
 - **Native Markdown.** Full support for code blocks with syntax highlighting, task lists, tables, and blockquotes.
-- **Formatting menu and shortcuts.** Right-click in the editor for 17 clipboard and formatting actions, from bold to tables and checklists; on a touch screen the same menu sits behind the T button, in two columns. `Ctrl`/`⌘` + `B`, `I`, `U` and `K` make bold, italic, underline and a link.
+- **Formatting menu and shortcuts.** Right-click in the editor for 17 clipboard and formatting actions, from bold to tables and checklists; on a touch screen the same menu sits behind the T button, in two columns. `Ctrl`/`⌘` + `B`, `I` and `U` make bold, italic and underline, and undo takes any of it back.
 - **Dual split views.** Toggle between side-by-side and top-bottom editor layouts.
 - **Synchronized scrolling.** In a split view the editor and the preview scroll together, and the preview follows the line you are typing on.
 - **Note text size.** Four sizes for the editor and the preview, from Compact to Extra Large, remembered by the browser.
@@ -268,7 +270,7 @@ sequenceDiagram
 | Stored on the server | State |
 | :--- | :--- |
 | Note titles | Encrypted (AES-256-GCM) |
-| Note contents | Encrypted (AES-256-GCM) |
+| Note contents, links between notes included | Encrypted (AES-256-GCM) |
 | Tags | Encrypted (AES-256-GCM) |
 | Folder names | Encrypted (AES-256-GCM) |
 | Pinned flags | Encrypted (AES-256-GCM) |
