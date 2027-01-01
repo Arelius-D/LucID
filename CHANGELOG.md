@@ -10,6 +10,10 @@ The format is based on Keep a Changelog, and this project adheres to Semantic Ve
 
 ### Added
 
+- **Links to a section of a note**: type `#` after the note's name, in the `[[` list or the command palette, and pick one of its headings. On a phone, tap the arrow beside a note in the Link list. A click opens the note at that heading, and the link follows when the heading is renamed or moved.
+- **See where a link leads**: rest the mouse on a link to a note, and a small window shows that note or section. It scrolls, and links inside it work.
+- **The Start here note of a new install** shows both, with a link of each kind to try.
+
 ### Fixed
 
 ---
