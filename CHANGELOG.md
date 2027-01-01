@@ -12,6 +12,8 @@ The format is based on Keep a Changelog, and this project adheres to Semantic Ve
 
 ### Fixed
 
+- **No more old LucID after an update**: a browser could bring back the version from before the update until you reloaded it. LucID now tells browsers never to keep its page. After this update, reload LucID once.
+
 ---
 
 ## [3.12.0] - 2027-01-01

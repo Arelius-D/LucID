@@ -362,7 +362,18 @@ app.use((req, res, next) => {
 });
 
 app.use(express.json({ limit: '10mb' }));
-app.use(express.static(path.join(__dirname, 'public')));
+// What a browser may keep is decided here: no answer of the API, and not the page,
+// since a kept page ran the old LucID after an update. The page's files may be kept,
+// checked with the server at each use (max-age=0, Express's default).
+app.use(['/api', '/health'], (req, res, next) => {
+  res.set('Cache-Control', 'no-store');
+  next();
+});
+app.use(express.static(path.join(__dirname, 'public'), {
+  setHeaders: (res, file) => {
+    if (path.extname(file) === '.html') res.set('Cache-Control', 'no-store');
+  }
+}));
 
 // Ensure data directory exists
 if (!fs.existsSync(DATA_DIR)) {
