@@ -12,6 +12,7 @@ The format is based on Keep a Changelog, and this project adheres to Semantic Ve
 
 ### Fixed
 
+- **Dependencies updated**: @fontsource/ibm-plex-sans 6.0.2 → 6.0.3, @fontsource/inconsolata 6.0.2 → 6.0.3, @fontsource/inter 6.0.2 → 6.0.3, @fontsource/jetbrains-mono 6.0.2 → 6.0.3, @fontsource/literata 6.0.3 → 6.0.4, @fontsource/lora 6.0.2 → 6.0.3.
 - **No more old LucID after an update**: a browser could bring back the version from before the update until you reloaded it. LucID now tells browsers never to keep its page. After this update, reload LucID once.
 
 ---
